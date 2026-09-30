@@ -31,9 +31,9 @@ import {
   uiTypeIs,
   formatIs,
 } from "@openremote/or-json-forms";
-import { InputType, type OrInputChangedEvent } from "@openremote/or-mwc-components/or-mwc-input";
+import type { OrVaadinSelect, SelectItem } from "@openremote/or-vaadin-components/or-vaadin-select";
 import { html } from "lit";
-import "@openremote/or-mwc-components/or-mwc-input";
+import "@openremote/or-vaadin-components/or-vaadin-select";
 import { i18next } from "@openremote/or-translate";
 import { until } from "lit/directives/until.js";
 
@@ -107,9 +107,9 @@ export function loadAgents(): PromiseLike<Agent[]> {
   return loadingPromise;
 }
 
-/** The agents to pick from for an agent link, as value and label pairs. */
-export function getAgentOptions(agents: Agent[]): [string, string][] {
-  return agents.map((agent) => [agent.id!, agent.name + " (" + agent.id + ")"]);
+/** The agents to pick from for an agent link. */
+export function getAgentOptions(agents: Agent[]): SelectItem[] {
+  return agents.map((agent) => ({ value: agent.id!, label: agent.name + " (" + agent.id + ")" }));
 }
 
 const agentIdTester: RankedTester = rankWith(6, and(uiTypeIs("Control"), formatIs("or-agent-id")));
@@ -140,16 +140,16 @@ const agentIdRenderer = (state: JsonFormsStateContext, props: ControlProps) => {
     const options = getAgentOptions(agents);
 
     return html`
-      <or-mwc-input
-        .label="${i18next.t("agentId")}"
+      <or-vaadin-select
+        label="${i18next.t("agentId")}"
         required
         class="agent-id-picker"
-        @or-mwc-input-changed="${(ev: OrInputChangedEvent) => onAgentChanged(agents.find((agent) => agent.id === ev.detail.value))}"
-        type="${InputType.SELECT}"
+        @change="${(ev: Event) =>
+          onAgentChanged(agents.find((agent) => agent.id === (ev.currentTarget as OrVaadinSelect).value))}"
         .value="${props.data}"
-        .placeholder="${i18next.t("selectAgent")}"
-        .options="${options}"
-      ></or-mwc-input>
+        placeholder="${i18next.t("selectAgent")}"
+        .items="${options}"
+      ></or-vaadin-select>
     `;
   });
 
@@ -161,7 +161,7 @@ const agentIdRenderer = (state: JsonFormsStateContext, props: ControlProps) => {
         width: 100%;
       }
     </style>
-    ${until(loadedTemplatePromise, html`<or-mwc-input class="agent-id-picker" .type="${InputType.SELECT}"></or-mwc-input>`)}
+    ${until(loadedTemplatePromise, html`<or-vaadin-select class="agent-id-picker"></or-vaadin-select>`)}
   `;
 
   return getTemplateWrapper(template, undefined);

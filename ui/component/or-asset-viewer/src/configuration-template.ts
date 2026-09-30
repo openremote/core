@@ -765,11 +765,11 @@ function getAgentIdTemplate(
       ?disabled=${!agents || noAgentOfType}
       ?invalid=${!!errorMessage}
       error-message=${errorMessage}
-      .items=${options.map(([value, optionLabel]) => ({ value, label: optionLabel }))}
+      .items=${options}
       .value=${live(parameter.value ?? "")}
       @value-changed=${(ev: CustomEvent<{ value: string }>) => {
         parameter.value = ev.detail.value || undefined;
-        parameter.valid = options.some(([id]) => id === parameter.value);
+        parameter.valid = options.some((option) => option.value === parameter.value);
         onChange();
       }}
     ></or-vaadin-select>
