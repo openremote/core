@@ -1085,7 +1085,7 @@ class SimulatorProtocolTest extends Specification implements ManagerContainerTra
       protocol.linkedAttributes.get(attributeRef) == attribute
     }
 
-    and: "the delay counts down to 03:30 local time, where the clocks landed on the skipped 02:30"
+    and: "the delay counts down to 03:30 local time, the skipped 02:30 moved later by the length of the gap"
     conditions.eventually {
       scheduledFor(attributeRef)?.delay == MINUTE_IN_MILLIS * 20
     }

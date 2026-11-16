@@ -197,7 +197,7 @@ class SimulatorAgentProtocolScheduleTest extends Specification {
     delays(schedule, recurringDelayExpectations())
   }
 
-  def "a daily recurrence starting in an hour skipped by daylight saving starts where the clocks land"() {
+  def "a daily recurrence starting in an hour skipped by daylight saving starts later by the length of the gap"() {
     given: "a daily occurrence at 02:30, which Europe/Amsterdam skips on the 29th of March 2026"
     def timezone = ZoneId.of("Europe/Amsterdam")
     def schedule = schedule(instant("2026-03-01T02:30:00.000Z"), null, "FREQ=DAILY")

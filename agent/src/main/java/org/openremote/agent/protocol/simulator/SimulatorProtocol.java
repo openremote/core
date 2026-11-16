@@ -239,19 +239,16 @@ public class SimulatorProtocol extends AbstractProtocol<SimulatorAgent, Simulato
 
     // The next run is a distance between local times, which is an hour short or long across a
     // daylight saving transition, so it is resolved to the instant it occurs on
-    long nextRunUTC = toEpochMillis(now + nextRun.getAsLong(), timezone, nowUTC);
+    long nextRunLocal = now + nextRun.getAsLong();
+    long nextRunUTC = toEpochMillis(nextRunLocal, timezone, nowUTC);
 
-    // Datapoints resolving to the same instant take effect together, so the last of them holds
+    // A run in a daylight saving gap lands where the clocks do, so it replays the last datapoint
+    // up to that point of the occurrence
+    long landsAt =
+        nextDatapoint.timestamp * 1000 + toLocalMillis(nextRunUTC, timezone) - nextRunLocal;
     SimulatorReplayDatapoint replayDatapoint =
         Arrays.stream(simulatorReplayDatapoints)
-            .filter(datapoint -> datapoint.timestamp >= nextDatapoint.timestamp)
-            .takeWhile(
-                datapoint ->
-                    schedule.getDelay(datapoint.timestamp, timeSinceOccurrenceStart).stream()
-                        .anyMatch(
-                            datapointDelay ->
-                                toEpochMillis(now + datapointDelay, timezone, nowUTC)
-                                    == nextRunUTC))
+            .filter(datapoint -> datapoint.timestamp * 1000 <= landsAt)
             .reduce((previous, datapoint) -> datapoint)
             .orElse(nextDatapoint);
 
@@ -388,7 +385,8 @@ public class SimulatorProtocol extends AbstractProtocol<SimulatorAgent, Simulato
             return predictedDatapoints;
           }
           long UTCTimestamp = toEpochMillis(timestamp, timezone, nowUTC);
-          addPredictedDatapoint(predictedDatapoints, UTCTimestamp, datapoint.value);
+          predictedDatapoints.add(
+              new SimulatorReplayDatapoint(UTCTimestamp, datapoint.value).toValueDatapoint());
         }
       }
     }
@@ -413,27 +411,12 @@ public class SimulatorProtocol extends AbstractProtocol<SimulatorAgent, Simulato
           return predictedDatapoints;
         }
         long UTCTimestamp = toEpochMillis(timestamp, timezone, nowUTC);
-        addPredictedDatapoint(predictedDatapoints, UTCTimestamp, datapoint.value);
+        predictedDatapoints.add(
+            new SimulatorReplayDatapoint(UTCTimestamp, datapoint.value).toValueDatapoint());
       }
     }
 
     return predictedDatapoints;
-  }
-
-  /**
-   * Adds a predicted datapoint, replacing the previous one when both resolve to the same instant,
-   * as the last of them is the value that holds.
-   */
-  private static void addPredictedDatapoint(
-      List<ValueDatapoint<?>> predictedDatapoints, long timestamp, Object value) {
-    ValueDatapoint<?> predictedDatapoint =
-        new SimulatorReplayDatapoint(timestamp, value).toValueDatapoint();
-    if (!predictedDatapoints.isEmpty()
-        && predictedDatapoints.getLast().getTimestamp() == timestamp) {
-      predictedDatapoints.set(predictedDatapoints.size() - 1, predictedDatapoint);
-    } else {
-      predictedDatapoints.add(predictedDatapoint);
-    }
   }
 
   /** Determines for what occurrence window to create predicted datapoints */
