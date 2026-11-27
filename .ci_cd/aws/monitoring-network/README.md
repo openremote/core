@@ -48,9 +48,12 @@ the same operation. No separate customer workflow or repository access token is 
 [monitoring-network.example.json](monitoring-network.example.json) describes the
 **resolved operation input**, with illustrative IDs/ARNs. It is not a CloudFormation
 parameter file and is not installed in each customer repository. Maintain the approved
-connection settings centrally; choose their storage/lookup mechanism when implementing
-the entry point, using existing account provisioning conventions where practical.
-Do not add a new private-repository checkout dependency merely to read this input.
+connection settings in central Parameter Store at
+`/Monitoring/Connections/<account-name>`, as a Standard `String` with data type `text`
+containing that JSON. The initial lookup region is `eu-west-1`; the JSON region must
+match. This follows the central `/Account-Ids/<account-name>` convention used by
+[get_account_id.sh](../get_account_id.sh), without its write/fallback behavior.
+There is no private-repository checkout dependency or deployment journal.
 
 | Input | Source / responsibility |
 | --- | --- |
@@ -81,6 +84,65 @@ It does not replay a previous preview: use the same reviewed core revision and a
 connection settings. Record the revision and resolved non-secret input in the run's
 artifacts. Separate account steps are not atomic; report successful stages and failed
 stack/events for operator review, without automatic cross-account undo.
+
+## Publishing connection settings
+
+An authorized operator creates or edits the parameter in the **central developers
+account**, after reviewing the VPC/table inventory and IAM stack outputs. The future
+account-provisioning integration will assemble the same JSON after creating those
+prerequisites. Routine Preview/Apply runs only read it; missing configuration is an
+error, not a request to discover resources and create a parameter automatically.
+
+In the AWS console, select `eu-west-1`, open Systems Manager → Parameter Store, and
+create `/Monitoring/Connections/<account-name>` with tier **Standard**, type **String**,
+data type **text**, and the reviewed JSON as its value. Use **Edit** for later changes.
+This setting contains identifiers, not passwords; Alloy credentials remain separate.
+
+Alternatively, from the core repository root, copy the example to a local file:
+
+```sh
+cp .ci_cd/aws/monitoring-network/monitoring-network.example.json /tmp/connection.json
+```
+
+Replace **every illustrative ID/ARN and stack name** with the reviewed values before
+publishing. Set `CENTRAL_PROFILE` to your authorized central AWS CLI profile and
+`CONNECTION_NAME` to the approved account/connection name. Use a single name without
+slashes, colons or wildcard characters. Validate JSON syntax, then create it:
+
+```sh
+python3 -m json.tool /tmp/connection.json > /dev/null
+aws --profile "${CENTRAL_PROFILE:?Set the central AWS profile}" --region eu-west-1 \
+  ssm put-parameter \
+  --name "/Monitoring/Connections/${CONNECTION_NAME:?Set the connection name}" \
+  --type String --data-type text --tier Standard \
+  --value file:///tmp/connection.json --no-overwrite
+```
+
+Syntax validation does not verify AWS identities or topology. For an existing parameter,
+first read its current value into a separate local file:
+
+```sh
+aws --profile "${CENTRAL_PROFILE:?}" --region eu-west-1 ssm get-parameter \
+  --name "/Monitoring/Connections/${CONNECTION_NAME:?}" \
+  --query Parameter.Value --output text > /tmp/connection-before.json
+cp /tmp/connection-before.json /tmp/connection.json
+```
+
+Edit `/tmp/connection.json`, validate it and review
+`diff -u /tmp/connection-before.json /tmp/connection.json`. Then repeat the put command
+with `--overwrite` instead of `--no-overwrite`. Coordinate edits with other operators:
+this is an overwrite, not a conditional update against the version you read.
+Publishing creates a new parameter version; it does **not** change peering or routes.
+Run Preview and review its input/change sets before Apply once the workflow is ready.
+
+Infrastructure's `grafana/networking/cloudformation-config-reader-role.yml` supplies
+one shared read-only OIDC role. Its ARN goes in the protected core environment variable
+`MONITORING_NETWORK_CONFIG_ROLE_ARN`. The workflow will read the named parameter once
+per run, retain its name/version and resolved non-secret input in the run artifacts,
+then obtain customer and central deployment credentials separately through OIDC.
+It will not reread a newer parameter halfway through an operation. Preview and Apply
+are separate runs; Apply must report the version it uses. The reader cannot write
+parameters or assume the deployment roles. The lookup implementation remains pending.
 
 ## Identities and ownership
 
@@ -117,9 +179,11 @@ create or update its own role.
    ordering before the customer role exists. Retain the acceptance-role ARN output.
 3. In the customer account, review and deploy `cloudformation-customer-role.yml` with
    that ARN and the approved parameters. This requires `CAPABILITY_NAMED_IAM`.
-4. Later, use the returned role ARN from the centrally run core workflow. Verify OIDC
-   identity, role assumption and the actual CloudFormation path on a disposable connection
-   before migrating the existing shared peering.
+4. In the central account, provision the connection's central route role and the shared
+   configuration reader from infrastructure. Set the reader ARN in the protected core
+   environment and publish the connection JSON using the reviewed role outputs.
+5. Later, validate OIDC identities, parameter lookup and the actual CloudFormation path
+   on a disposable connection before migrating the existing shared peering.
 
 The networking stack name must differ from the IAM prerequisite stack name, the
 standard VPC stack and application stacks. It must be new, or demonstrably owned by
@@ -289,3 +353,5 @@ References:
 - [CloudFormation action/resource scopes](https://docs.aws.amazon.com/service-authorization/latest/reference/list_cloudformation.html)
 - [Native CloudFormation route iteration](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/intrinsic-function-reference-foreach.html)
 - [Language transform update considerations](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/transform-aws-languageextensions.html)
+- [Creating Parameter Store parameters](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-create-console.html)
+- [CLI parameter creation and updates](https://docs.aws.amazon.com/cli/latest/reference/ssm/put-parameter.html)
