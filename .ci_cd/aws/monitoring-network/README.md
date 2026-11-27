@@ -9,6 +9,67 @@ Available: the customer provisioning role and customer peering/routes template.
 Central return routes, their permissions and the reusable workflow follow separately.
 Do not run a live migration from this directory yet.
 
+## Operator interface and customer configuration
+
+The following is the interface to implement; the networking workflow is not available
+yet. CloudFormation parameters are an internal interface, not a form operators fill
+out on every run.
+
+The customer workflow form should contain only:
+
+| Control                                      | Operator choice                |
+| -------------------------------------------- | ------------------------------ |
+| GitHub's existing workflow revision selector | The reviewed customer revision |
+| Action                                       | `preview` (default) or `apply` |
+
+The thin caller fixes the configuration path to `.ci_cd/aws/monitoring-network.json`,
+the GitHub environment to `monitoring-network`, and the reusable core workflow to a
+reviewed commit. Those are maintained in Git, not entered per run. There is no
+staging/production choice, free-form AWS resource input or teardown action.
+
+Copy [monitoring-network.example.json](monitoring-network.example.json) into the
+customer repository at that configuration path during onboarding. All IDs/ARNs in
+the example are illustrative. Maintain one file for the shared customer connection;
+it changes when the intended topology or approved roles change, not when a VM is
+replaced. The example describes the proposed workflow configuration, not a file
+accepted by CloudFormation directly.
+
+| Configuration                  | Set once / maintained by                   | Workflow responsibility                                                                        |
+| ------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Region and VPC IDs             | Account/network owner                      | Verify both VPCs exist in the intended accounts and region                                     |
+| Explicit route-table lists     | Account/network owner                      | Verify membership, uniqueness and existing route ownership; never silently include every table |
+| Stack names                    | Provisioning setup                         | Match IAM scopes; reject unrelated stacks or stored service roles                              |
+| Customer provisioning-role ARN | Customer IAM stack output                  | Authenticate and verify the expected account/role                                              |
+| Central provisioning-role ARN  | Central IAM setup, still to be implemented | Obtain separate central inspection/route permissions; do not reuse the acceptance role         |
+| Acceptance-role ARN            | Central acceptance stack output            | Pass to the customer peering template; verify its account matches the monitoring account       |
+
+Do not duplicate account IDs, CIDRs or the peering ID in this file. Account IDs can
+be derived from the role ARNs and checked against authenticated identities. Read the
+actual IPv4 VPC CIDRs from AWS, check for overlap and include them in the preview.
+Pass the new peering ID from the customer stack output to the central route stack.
+The first version supports one IPv4 CIDR per VPC; ambiguous/multiple CIDRs require
+an explicit design decision rather than selecting the first returned value.
+
+The central provisioning-role field identifies the separate identity needed by the
+workflow; its trust and permission design is still pending. This example neither
+grants that access nor settles how the workflow acquires it. The account-level
+GitHub environment and IAM prerequisites are one-time setup, like the configuration.
+
+`preview` validates the configuration and live state, then reports the VPC pair,
+destinations, exact route tables and CloudFormation changes without executing them.
+For a new connection, the central change set needs the new peering ID: preview must
+show the intended return routes and clearly mark that change set as pending.
+
+`apply` revalidates the selected committed configuration against current AWS state
+and creates/executes change sets in customer-then-central order. It does not replay a
+previous preview run: operators should select the same reviewed customer revision,
+whose caller also pins core. Each run reports both revisions. Separate account steps
+are not atomic; a failure reports the completed stage and failed stack/events for
+operator review. No automatic cross-account undo is added.
+
+Initial IAM setup and the one-time migration remain separate reviewed operations.
+Routine runs should require only an action choice and review of the resulting report.
+
 ## Identities and ownership
 
 Use one dedicated GitHub OIDC role per customer connection. Its exact repository and
@@ -113,14 +174,14 @@ customer stack success alone does not establish working connectivity.
 Use the exact `NetworkStackName` approved in the customer IAM stack. The peering's
 ownership tag uses that stack name. Supply these parameters, without defaults:
 
-| Parameter | Meaning |
-| --- | --- |
-| `CustomerVpcId` | Same requester VPC as the provisioning role |
-| `CustomerRouteTableIds` | Nonempty list of unique, approved customer table IDs |
-| `MonitoringAccountId` | Central account owning the monitoring VPC |
-| `MonitoringVpcId` | Accepter VPC; account, region and ID must match the role's `MonitoringVpcArn` |
-| `MonitoringVpcCidr` | Exact canonical IPv4 CIDR of that VPC, /16 through /28 |
-| `AcceptanceRoleArn` | Same central acceptance role approved in the customer IAM stack |
+| Parameter               | Meaning                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `CustomerVpcId`         | Same requester VPC as the provisioning role                                   |
+| `CustomerRouteTableIds` | Nonempty list of unique, approved customer table IDs                          |
+| `MonitoringAccountId`   | Central account owning the monitoring VPC                                     |
+| `MonitoringVpcId`       | Accepter VPC; account, region and ID must match the role's `MonitoringVpcArn` |
+| `MonitoringVpcCidr`     | Exact canonical IPv4 CIDR of that VPC, /16 through /28                        |
+| `AcceptanceRoleArn`     | Same central acceptance role approved in the customer IAM stack               |
 
 The template supports same-region commercial AWS connections and one monitoring IPv4
 CIDR. Parameter patterns check syntax, not live ownership, CIDR overlap or existing

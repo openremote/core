@@ -1,0 +1,22 @@
+{
+  "region": "eu-west-1",
+  "customer": {
+    "stack_name": "monitoring-network-primary",
+    "provisioning_role_arn": "arn:aws:iam::111111111111:role/monitoring-network-provisioning",
+    "vpc_id": "vpc-11111111111111111",
+    "route_table_ids": [
+      "rtb-11111111111111111",
+      "rtb-22222222222222222"
+    ]
+  },
+  "monitoring": {
+    "stack_name": "monitoring-network-customer-primary",
+    "provisioning_role_arn": "arn:aws:iam::222222222222:role/monitoring-network-customer-primary",
+    "acceptance_role_arn": "arn:aws:iam::222222222222:role/monitoring-acceptance-customer-primary",
+    "vpc_id": "vpc-22222222222222222",
+    "route_table_ids": [
+      "rtb-33333333333333333",
+      "rtb-44444444444444444"
+    ]
+  }
+}
