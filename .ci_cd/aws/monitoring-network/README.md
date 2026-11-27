@@ -5,8 +5,8 @@ Shared peering/routes are account/VPC infrastructure. Staging and production reu
 one connection; no per-environment enable flag belongs here. Per-host access is
 [#3402](https://github.com/openremote/core/issues/3402).
 
-Available: the customer provisioning role and customer peering/routes template.
-Central return routes, their permissions and the reusable workflow follow separately.
+Available: the customer provisioning role, customer peering/routes template and central
+return-routes template. Central route permissions and the reusable workflow follow separately.
 Do not run a live migration from this directory yet.
 
 ## Operator interface and customer configuration
@@ -207,13 +207,49 @@ Keep the standard developers-VPC connection and all unrelated routes untouched. 
 failed operation is inspected through CloudFormation events; follow the reviewed
 operator recovery procedure rather than deleting routes or retrying blindly.
 
+## Central return-routes template
+
+`cloudformation-central-routes.yml` runs in the monitoring account, with a separate
+stack for each customer connection. It creates only route entries in the explicitly
+approved monitoring tables. It neither owns nor deletes the customer peering, route
+tables, VPCs or security groups.
+
+The workflow will supply its three parameters automatically:
+
+| Parameter                 | Source                                                        |
+| ------------------------- | ------------------------------------------------------------- |
+| `MonitoringRouteTableIds` | `monitoring.route_table_ids` in customer configuration        |
+| `CustomerVpcCidr`         | Verified customer VPC CIDR read from AWS                      |
+| `PeeringConnectionId`     | `PeeringConnectionId` output of the customer networking stack |
+
+Before execution, verify the authenticated monitoring account, table membership,
+canonical customer CIDR and an **active** peering with the expected customer requester
+and monitoring accepter VPCs. Refuse unmanaged/conflicting routes for that destination;
+manual migration remains separate. The template's parameter patterns cannot check
+these live facts. Since the peering is in another account/stack, its ID is an input,
+not a CloudFormation dependency or cross-account export.
+
+Use `monitoring.stack_name` for this stack. Submit the source template on every update,
+as for the customer template. Reordering tables preserves route identities; removing
+a table removes that managed route. Changing the destination replaces route resources;
+changing the peering target redirects them and requires an explicit connectivity review.
+CloudFormation failure/rollback affects this stack, not the already completed customer
+stack. Inspect both accounts before retrying. For eventual teardown, remove central
+return routes before deleting the customer connection using an authorized operator session.
+
+The central provisioning role is **not implemented yet**. EC2 route authorization is
+at table level here too: approved tables can also hold routes for other customers.
+The IAM/trust design must make that shared-table access explicit; a customer-specific
+stack name alone does not restrict direct EC2 writes to one customer's CIDR. Keep this
+permission review separate from the acceptance role and from the route-only template.
+
 ## Validation and next steps
 
 From the core repository root:
 
 ```sh
 uv run --no-project --with-requirements .ci_cd/aws/monitoring-network/tests/requirements.txt python -B -m unittest discover -s .ci_cd/aws/monitoring-network/tests -v
-uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-customer-*.yml
+uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-*.yml
 ```
 
 Offline tests protect the intended trust, permission and resource boundaries. Lint
