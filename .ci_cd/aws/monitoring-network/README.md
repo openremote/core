@@ -5,9 +5,9 @@ Shared peering/routes are account/VPC infrastructure. Staging and production reu
 one connection; no per-environment enable flag belongs here. Per-host access is
 [#3402](https://github.com/openremote/core/issues/3402).
 
-Current slice: the customer provisioning role and its offline validation. Peering and
-route templates, central return-route permissions and the reusable workflow follow
-separately. Do not run a live migration from this directory yet.
+Available: the customer provisioning role and customer peering/routes template.
+Central return routes, their permissions and the reusable workflow follow separately.
+Do not run a live migration from this directory yet.
 
 ## Identities and ownership
 
@@ -82,7 +82,7 @@ are non-secret but are approval boundaries: changing them can broaden permission
 - `sts:AssumeRole` targets only the approved central acceptance role ARN.
 - Peering creation is constrained to the customer requester VPC and exact monitoring
   accepter VPC. It must include the tag `openremote:monitoring-network` with the
-  networking stack name. The later connection template must supply that tag on creation.
+  networking stack name. The connection template supplies that tag on creation.
 - Peering deletion requires the same VPC pair and ownership tag. This deliberately does
   not authorize deleting the old, untagged, reverse-direction experimental peering.
   Its migration remains a separate reviewed operator action.
@@ -102,17 +102,61 @@ It cannot modify IAM, secrets, host services or central routes with the policies
 Do not add an administrator policy or reuse a broad existing deployment role to bypass
 validation failures.
 
+## Customer connection template
+
+`cloudformation-customer-network.yml` creates one peering requested by the customer
+VPC and one IPv4 route per explicitly listed customer route table. It references
+existing VPCs/tables; it creates no security groups, default routes or host resources.
+Staging and production share this stack. Central return routes are a separate stack;
+customer stack success alone does not establish working connectivity.
+
+Use the exact `NetworkStackName` approved in the customer IAM stack. The peering's
+ownership tag uses that stack name. Supply these parameters, without defaults:
+
+| Parameter | Meaning |
+| --- | --- |
+| `CustomerVpcId` | Same requester VPC as the provisioning role |
+| `CustomerRouteTableIds` | Nonempty list of unique, approved customer table IDs |
+| `MonitoringAccountId` | Central account owning the monitoring VPC |
+| `MonitoringVpcId` | Accepter VPC; account, region and ID must match the role's `MonitoringVpcArn` |
+| `MonitoringVpcCidr` | Exact canonical IPv4 CIDR of that VPC, /16 through /28 |
+| `AcceptanceRoleArn` | Same central acceptance role approved in the customer IAM stack |
+
+The template supports same-region commercial AWS connections and one monitoring IPv4
+CIDR. Parameter patterns check syntax, not live ownership, CIDR overlap or existing
+routes. Before execution, the operator/future workflow must verify those facts and
+that the acceptance role belongs to the monitoring account. In particular, reject an
+existing connection between the VPCs or a route for the monitoring destination unless
+it is already owned by this stack. Existing manual resources require the separately
+reviewed migration; this template does not adopt them or delete conflicts.
+
+Routes use CloudFormation's built-in `Fn::ForEach` with `AWS::LanguageExtensions`.
+Logical IDs derive from table IDs rather than list positions. Reordering a list
+therefore keeps resource identities; removing a table deletes its managed route.
+The peering reference makes routes depend on the connection. Changing either VPC
+replaces the peering and can interrupt monitoring; review such changes explicitly.
+
+For every create/update, supply the **source template** when creating the change set.
+Do not select “Use existing template” or use `--use-previous-template`: the language
+transform can otherwise reuse the old resolved parameter values. Review the processed
+change set for one peering plus the intended routes. No custom macro, Lambda or
+local template generator is required. The networking template creates no IAM resources.
+
+Keep the standard developers-VPC connection and all unrelated routes untouched. A
+failed operation is inspected through CloudFormation events; follow the reviewed
+operator recovery procedure rather than deleting routes or retrying blindly.
+
 ## Validation and next steps
 
 From the core repository root:
 
 ```sh
 uv run --no-project --with-requirements .ci_cd/aws/monitoring-network/tests/requirements.txt python -B -m unittest discover -s .ci_cd/aws/monitoring-network/tests -v
-uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-customer-role.yml
+uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-customer-*.yml
 ```
 
-Offline tests protect the intended trust and permission boundaries. Lint validates
-the CloudFormation schema. They do not prove AWS authorization, SCPs, the provider's
+Offline tests protect the intended trust, permission and resource boundaries. Lint
+validates the CloudFormation schema. They do not prove AWS authorization, SCPs, the provider's
 tag-on-create behavior, rollback or role-assumption behavior. Validate those using the
 actual role and disposable resources when the connection template/workflow are ready.
 Do not broaden permissions preemptively when diagnosing a failed check.
@@ -127,3 +171,5 @@ References:
 - [CloudFormation temporary credentials and service roles](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-iam-servicerole.html)
 - [EC2 resource and condition-key support](https://docs.aws.amazon.com/service-authorization/latest/reference/list_ec2.html)
 - [CloudFormation action/resource scopes](https://docs.aws.amazon.com/service-authorization/latest/reference/list_cloudformation.html)
+- [Native CloudFormation route iteration](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/intrinsic-function-reference-foreach.html)
+- [Language transform update considerations](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/transform-aws-languageextensions.html)
