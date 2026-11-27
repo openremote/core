@@ -6,8 +6,8 @@ one connection; no per-environment enable flag belongs here. Per-host access is
 [#3402](https://github.com/openremote/core/issues/3402).
 
 Available: the customer provisioning role, customer peering/routes template and central
-return-routes template. Central IAM templates are prepared in infrastructure; workflow
-execution and live validation remain pending.
+return-routes template, plus read-only configuration lookup. Central IAM templates are
+prepared in infrastructure; workflow execution and live validation remain pending.
 Do not run a live migration from this directory yet.
 
 ## Provisioning ownership
@@ -142,7 +142,47 @@ per run, retain its name/version and resolved non-secret input in the run artifa
 then obtain customer and central deployment credentials separately through OIDC.
 It will not reread a newer parameter halfway through an operation. Preview and Apply
 are separate runs; Apply must report the version it uses. The reader cannot write
-parameters or assume the deployment roles. The lookup implementation remains pending.
+parameters or assume the deployment roles. The read-only lookup is implemented below; workflow integration remains pending.
+
+## Read-only configuration lookup
+
+`connection.py` uses Python's standard library and the AWS CLI. It reads the caller
+account and exactly one named parameter in `eu-west-1`, validates the JSON, and prints
+one resolved JSON object containing `parameter` (name, ARN, version), derived
+`accounts`, and `connection`. It writes no files or AWS resources, assumes no roles,
+and does not change application or monitoring containers.
+
+After the reader role and a reviewed parameter exist, a local operator can run from
+the core repository root with an authorized central profile:
+
+```sh
+python3 -B .ci_cd/aws/monitoring-network/connection.py \
+  "${CONNECTION_NAME:?Set the approved connection name}" \
+  --profile "${CENTRAL_PROFILE:?Set the central AWS profile}"
+```
+
+The future workflow will first authenticate as the configuration-reader role through
+OIDC and call the same command without `--profile`. It will retain the successful JSON
+output as its input artifact. `MONITORING_NETWORK_CONFIG_ROLE_ARN` is used by that
+future authentication step; this script does not log in or read that variable itself.
+
+Exit `0` means configuration lookup and structural validation succeeded. Exit `2`
+means an invalid name, AWS read failure, or rejected configuration; diagnostics go to
+stderr and no resolved JSON is printed. There is no automatic parameter creation,
+account discovery or fallback. AWS failures identify the failed operation without
+printing raw parameter values; investigate the named read with ordinary AWS tools.
+
+Validation rejects missing/unknown or duplicate JSON fields, invalid stack/role/VPC
+IDs, empty/duplicate route-table lists, unsupported regions, and account mismatches.
+All roles currently use pathless names, matching the prerequisite templates. Customer
+and monitoring accounts must differ; the monitoring and acceptance roles must belong
+to the authenticated configuration account and be separate roles. The parameter must
+be `String`/`text` with the requested name, account and region and a positive version.
+
+This is **not a networking Preview**. It does not verify role existence/permissions,
+VPC CIDRs, route-table ownership, existing peerings/routes, or CloudFormation state.
+Those live checks belong to the next operation slice. Neither a successful lookup nor
+a parameter update authorizes skipping review of the eventual change sets.
 
 ## Identities and ownership
 
