@@ -6,7 +6,8 @@ one connection; no per-environment enable flag belongs here. Per-host access is
 [#3402](https://github.com/openremote/core/issues/3402).
 
 Available: the customer provisioning role, customer peering/routes template and central
-return-routes template. Central route permissions and the reusable workflow follow separately.
+return-routes template. Central IAM templates are prepared in infrastructure; workflow
+execution and live validation remain pending.
 Do not run a live migration from this directory yet.
 
 ## Provisioning ownership
@@ -57,7 +58,7 @@ Do not add a new private-repository checkout dependency merely to read this inpu
 | Explicit route-table lists | Approved topology; validate membership and uniqueness |
 | Stack names | Provisioning conventions, matching the dedicated IAM scopes |
 | Customer provisioning-role ARN | Customer IAM prerequisite output |
-| Central provisioning-role ARN | Central IAM prerequisite output; design pending |
+| Central provisioning-role ARN | Central infrastructure IAM stack output |
 | Acceptance-role ARN | Central acceptance stack output |
 
 For a new account, resolve the connection after its VPC and IAM prerequisites exist.
@@ -94,12 +95,15 @@ The customer role operates one customer networking stack with temporary caller
 credentials, without a CloudFormation service role. It is the `RequesterRoleName`
 trusted by the central acceptance role. The acceptance role only accepts the approved
 VPC pair; a separate central provisioning identity operates the return-route stack.
-Its authentication and scoped permissions remain to be implemented and validated.
+Infrastructure's `grafana/networking/cloudformation-central-route-role.yml` defines
+that identity with exact core/environment OIDC trust; deployment and live validation
+remain pending. The workflow obtains each account's credentials separately through
+OIDC; the central role does not assume the customer role.
 
 `cloudformation-customer-role.yml` supports exact repository/environment trust. For
 this centrally run design, set `GitHubRepository` to `openremote/core`, even though
 the role is deployed in the customer account. The account-local OIDC provider is a
-prerequisite. The central acceptance template and future central provisioning IAM
+prerequisite. The central acceptance and route-provisioning IAM templates
 live in infrastructure. Application and Alloy identities remain unchanged.
 
 ## Bootstrap order
@@ -250,8 +254,9 @@ CloudFormation failure/rollback affects this stack, not the already completed cu
 stack. Inspect both accounts before retrying. For eventual teardown, remove central
 return routes before deleting the customer connection using an authorized operator session.
 
-The central provisioning role is **not implemented yet**. EC2 route authorization is
-at table level here too: approved tables can also hold routes for other customers.
+The central provisioning-role template is prepared in infrastructure. EC2 route
+authorization is at table level here too: approved tables can also hold routes for
+other customers.
 Restrict this access to the centrally controlled provisioning workflow. A customer-specific
 stack name alone does not restrict direct EC2 writes to one customer's CIDR. Keep this
 permission review separate from the acceptance role and from the route-only template.
