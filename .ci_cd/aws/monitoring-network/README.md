@@ -1,6 +1,6 @@
 # Shared customer monitoring network
 
-This implements the customer side of [#3365](https://github.com/openremote/core/issues/3365).
+This implements shared customer-to-monitoring networking for [#3365](https://github.com/openremote/core/issues/3365).
 Shared peering/routes are account/VPC infrastructure. Staging and production reuse
 one connection; no per-environment enable flag belongs here. Per-host access is
 [#3402](https://github.com/openremote/core/issues/3402).
@@ -9,99 +9,112 @@ Available: the customer provisioning role, customer peering/routes template and 
 return-routes template. Central route permissions and the reusable workflow follow separately.
 Do not run a live migration from this directory yet.
 
-## Operator interface and customer configuration
+## Provisioning ownership
 
-The following is the interface to implement; the networking workflow is not available
-yet. CloudFormation parameters are an internal interface, not a form operators fill
-out on every run.
+The operation is centrally initiated in **core**, following the existing
+[Provision Account workflow](../../../.github/workflows/provision-account.yml)
+and [account provisioning script](../provision_account.sh). Infrastructure owns
+central IAM prerequisites; core owns the reusable networking templates and operation
+for both AWS accounts. A template's target account does not determine its repository.
 
-The customer workflow form should contain only:
+Today, account provisioning creates the standard customer VPC and its developers-VPC
+peering through CloudFormation. It then adds the developers-side return route directly
+with the AWS CLI. That block runs only when creating a new VPC, and its peering lookup
+selects the first match for the requester. Monitoring integration must handle existing
+VPCs too and identify the exact connection, preserving the standard developers peering.
+Both sides of the new monitoring connection will be managed by CloudFormation.
 
-| Control                                      | Operator choice                |
-| -------------------------------------------- | ------------------------------ |
-| GitHub's existing workflow revision selector | The reviewed customer revision |
-| Action                                       | `preview` (default) or `apply` |
+The target is one operation called from account provisioning, plus a standalone core
+workflow for existing accounts and retries. Customer application/Alloy workflows do
+not provision this shared connection or receive central route-writing permissions.
+The earlier customer-repository caller design is superseded. The workflow and account
+integration are not implemented yet; the existing account workflow is unchanged.
 
-The thin caller fixes the configuration path to `.ci_cd/aws/monitoring-network.json`,
-the GitHub environment to `monitoring-network`, and the reusable core workflow to a
-reviewed commit. Those are maintained in Git, not entered per run. There is no
-staging/production choice, free-form AWS resource input or teardown action.
+## Operator interface and connection configuration
 
-Copy [monitoring-network.example.json](monitoring-network.example.json) into the
-customer repository at that configuration path during onboarding. All IDs/ARNs in
-the example are illustrative. Maintain one file for the shared customer connection;
-it changes when the intended topology or approved roles change, not when a VM is
-replaced. The example describes the proposed workflow configuration, not a file
-accepted by CloudFormation directly.
+The standalone core workflow will expose:
 
-| Configuration                  | Set once / maintained by                   | Workflow responsibility                                                                        |
-| ------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Region and VPC IDs             | Account/network owner                      | Verify both VPCs exist in the intended accounts and region                                     |
-| Explicit route-table lists     | Account/network owner                      | Verify membership, uniqueness and existing route ownership; never silently include every table |
-| Stack names                    | Provisioning setup                         | Match IAM scopes; reject unrelated stacks or stored service roles                              |
-| Customer provisioning-role ARN | Customer IAM stack output                  | Authenticate and verify the expected account/role                                              |
-| Central provisioning-role ARN  | Central IAM setup, still to be implemented | Obtain separate central inspection/route permissions; do not reuse the acceptance role         |
-| Acceptance-role ARN            | Central acceptance stack output            | Pass to the customer peering template; verify its account matches the monitoring account       |
+| Control | Operator choice |
+| --- | --- |
+| GitHub's workflow revision selector | Reviewed core revision |
+| Account/connection | Approved customer connection, normally identified by account name |
+| Action | `preview` (default) or `apply` |
 
-Do not duplicate account IDs, CIDRs or the peering ID in this file. Account IDs can
-be derived from the role ARNs and checked against authenticated identities. Read the
-actual IPv4 VPC CIDRs from AWS, check for overlap and include them in the preview.
-Pass the new peering ID from the customer stack output to the central route stack.
-The first version supports one IPv4 CIDR per VPC; ambiguous/multiple CIDRs require
-an explicit design decision rather than selecting the first returned value.
+There is no staging/production selector, free-form AWS resource form or teardown action.
+Normal account provisioning already knows the customer account and should pass it to
+the same operation. No separate customer workflow or repository access token is needed.
 
-The central provisioning-role field identifies the separate identity needed by the
-workflow; its trust and permission design is still pending. This example neither
-grants that access nor settles how the workflow acquires it. The account-level
-GitHub environment and IAM prerequisites are one-time setup, like the configuration.
+[monitoring-network.example.json](monitoring-network.example.json) describes the
+**resolved operation input**, with illustrative IDs/ARNs. It is not a CloudFormation
+parameter file and is not installed in each customer repository. Maintain the approved
+connection settings centrally; choose their storage/lookup mechanism when implementing
+the entry point, using existing account provisioning conventions where practical.
+Do not add a new private-repository checkout dependency merely to read this input.
 
-`preview` validates the configuration and live state, then reports the VPC pair,
-destinations, exact route tables and CloudFormation changes without executing them.
-For a new connection, the central change set needs the new peering ID: preview must
-show the intended return routes and clearly mark that change set as pending.
+| Input | Source / responsibility |
+| --- | --- |
+| Region and VPC IDs | Existing account/VPC records or new VPC provisioning results |
+| Explicit route-table lists | Approved topology; validate membership and uniqueness |
+| Stack names | Provisioning conventions, matching the dedicated IAM scopes |
+| Customer provisioning-role ARN | Customer IAM prerequisite output |
+| Central provisioning-role ARN | Central IAM prerequisite output; design pending |
+| Acceptance-role ARN | Central acceptance stack output |
 
-`apply` revalidates the selected committed configuration against current AWS state
-and creates/executes change sets in customer-then-central order. It does not replay a
-previous preview run: operators should select the same reviewed customer revision,
-whose caller also pins core. Each run reports both revisions. Separate account steps
-are not atomic; a failure reports the completed stage and failed stack/events for
-operator review. No automatic cross-account undo is added.
+For a new account, resolve the connection after its VPC and IAM prerequisites exist.
+For an existing account, use approved existing resources. Both paths pass the same
+input structure to the networking operation. Resolving new resource IDs must not
+silently add every table in a VPC or broaden existing IAM scopes.
 
-Initial IAM setup and the one-time migration remain separate reviewed operations.
-Routine runs should require only an action choice and review of the resulting report.
+Derive account IDs from the role ARNs and verify authenticated identities. Read IPv4
+CIDRs from AWS rather than duplicating them in configuration; check overlap and show
+them in preview. Initially support one IPv4 CIDR per VPC. Pass the resulting peering
+ID from the customer stack output to the central stack automatically.
+
+`preview` validates live state and reports both accounts, the VPC pair, tables,
+destinations and available change sets without executing them. For a new connection,
+the central change set needs the new peering ID; show its intended routes and mark
+that change set as pending until the ID exists.
+
+`apply` revalidates and creates/executes change sets in customer-then-central order.
+It does not replay a previous preview: use the same reviewed core revision and approved
+connection settings. Record the revision and resolved non-secret input in the run's
+artifacts. Separate account steps are not atomic; report successful stages and failed
+stack/events for operator review, without automatic cross-account undo.
 
 ## Identities and ownership
 
-Use one dedicated GitHub OIDC role per customer connection. Its exact repository and
-GitHub environment are trusted; `monitoring-network` is the proposed environment name.
-The existing account OIDC provider is a prerequisite, normally deployed through CfCT.
-Protect the environment and its deployment branches in GitHub: environment-based OIDC
-trust does not itself restrict a job to main or to one workflow file. There are no PATs
-or AWS keys in this design.
+Use dedicated network-provisioning identities controlled by the central core workflow.
+The target authentication is GitHub OIDC with an exact `openremote/core` repository
+and protected `monitoring-network` environment. Environment/branch protection is
+configured separately. Do not add AWS keys or grant customer-repository jobs access
+to the central route role. The existing account workflow currently uses AWS credential
+secrets; adopting OIDC for its broader account-creation duties is a separate decision.
 
-The role operates one named CloudFormation networking stack using the role's temporary
-credentials. No CloudFormation service role is used or passed. This same customer role
-is the `RequesterRoleName` in the central acceptance template. A separate central role
-accepts the peering; it does not administer routes. Central return routes need separate
-permissions and their own stack, which this template does not grant.
+The customer role operates one customer networking stack with temporary caller
+credentials, without a CloudFormation service role. It is the `RequesterRoleName`
+trusted by the central acceptance role. The acceptance role only accepts the approved
+VPC pair; a separate central provisioning identity operates the return-route stack.
+Its authentication and scoped permissions remain to be implemented and validated.
 
-The central acceptance template lives in the infrastructure repository. This core template neither
-copies it nor provisions IAM in the central account. Application and Alloy deployment
-roles are unchanged.
+`cloudformation-customer-role.yml` supports exact repository/environment trust. For
+this centrally run design, set `GitHubRepository` to `openremote/core`, even though
+the role is deployed in the customer account. The account-local OIDC provider is a
+prerequisite. The central acceptance template and future central provisioning IAM
+live in infrastructure. Application and Alloy identities remain unchanged.
 
 ## Bootstrap order
 
 A privileged operator provisions IAM prerequisites; the networking workflow cannot
 create or update its own role.
 
-1. Agree the customer role name, customer stack name and protected GitHub environment.
+1. Agree the connection, customer role/stack names and protected core GitHub environment.
 2. In the central account, provision the acceptance stack for this customer account,
    exact role name and VPC pair. Its account-plus-PrincipalArn trust permits this
    ordering before the customer role exists. Retain the acceptance-role ARN output.
 3. In the customer account, review and deploy `cloudformation-customer-role.yml` with
    that ARN and the approved parameters. This requires `CAPABILITY_NAMED_IAM`.
-4. Later, use the returned role ARN from the customer workflow. Verify OIDC identity,
-   role assumption and the actual CloudFormation path on a disposable connection
+4. Later, use the returned role ARN from the centrally run core workflow. Verify OIDC
+   identity, role assumption and the actual CloudFormation path on a disposable connection
    before migrating the existing shared peering.
 
 The networking stack name must differ from the IAM prerequisite stack name, the
@@ -115,7 +128,7 @@ service role; the future workflow must reject that situation before writes.
 | Parameter               | Meaning                                                                    |
 | ----------------------- | -------------------------------------------------------------------------- |
 | `RoleName`              | Exact pathless customer role name; must match the central acceptance trust |
-| `GitHubRepository`      | Exact customer `owner/repository`, not the reusable core repository        |
+| `GitHubRepository`      | `openremote/core` for the centrally initiated workflow        |
 | `GitHubEnvironment`     | Protected account-level environment; default `monitoring-network`          |
 | `NetworkStackName`      | Exact dedicated customer peering/routes stack name                         |
 | `CustomerVpcId`         | Existing customer VPC in this account/region                               |
@@ -218,7 +231,7 @@ The workflow will supply its three parameters automatically:
 
 | Parameter                 | Source                                                        |
 | ------------------------- | ------------------------------------------------------------- |
-| `MonitoringRouteTableIds` | `monitoring.route_table_ids` in customer configuration        |
+| `MonitoringRouteTableIds` | `monitoring.route_table_ids` in resolved connection input        |
 | `CustomerVpcCidr`         | Verified customer VPC CIDR read from AWS                      |
 | `PeeringConnectionId`     | `PeeringConnectionId` output of the customer networking stack |
 
@@ -239,7 +252,7 @@ return routes before deleting the customer connection using an authorized operat
 
 The central provisioning role is **not implemented yet**. EC2 route authorization is
 at table level here too: approved tables can also hold routes for other customers.
-The IAM/trust design must make that shared-table access explicit; a customer-specific
+Restrict this access to the centrally controlled provisioning workflow. A customer-specific
 stack name alone does not restrict direct EC2 writes to one customer's CIDR. Keep this
 permission review separate from the acceptance role and from the route-only template.
 
@@ -258,9 +271,10 @@ tag-on-create behavior, rollback or role-assumption behavior. Validate those usi
 actual role and disposable resources when the connection template/workflow are ready.
 Do not broaden permissions preemptively when diagnosing a failed check.
 
-This change has no downstream application/API effect and requires no changes to
-Extensions or existing application workflows. A generic custom-project caller/example
-and maintained operator documentation accompany the later reusable networking workflow.
+These templates have no downstream application/API effect and require no changes to
+Extensions or customer application/Alloy callers. The account-provisioning integration
+and standalone core workflow will share this operation. This README is their maintained
+operator reference; no customer-project caller is required for shared networking.
 
 References:
 
