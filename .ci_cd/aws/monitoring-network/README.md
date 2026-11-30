@@ -7,7 +7,8 @@ one connection; no per-environment enable flag belongs here. Per-host access is
 
 Available: the customer provisioning role, customer peering/routes template and central
 return-routes template, plus read-only configuration lookup. Central IAM templates are
-prepared in infrastructure; workflow execution and live validation remain pending.
+prepared in infrastructure. A manual core workflow can check configuration; network
+Preview/Apply and live validation remain pending.
 Do not run a live migration from this directory yet.
 
 ## Provisioning ownership
@@ -28,8 +29,9 @@ Both sides of the new monitoring connection will be managed by CloudFormation.
 The target is one operation called from account provisioning, plus a standalone core
 workflow for existing accounts and retries. Customer application/Alloy workflows do
 not provision this shared connection or receive central route-writing permissions.
-The earlier customer-repository caller design is superseded. The workflow and account
-integration are not implemented yet; the existing account workflow is unchanged.
+The earlier customer-repository caller design is superseded. The workflow currently
+checks configuration only; network operations and account integration are not
+implemented yet. The existing account workflow is unchanged.
 
 ## Operator interface and connection configuration
 
@@ -142,7 +144,8 @@ per run, retain its name/version and resolved non-secret input in the run artifa
 then obtain customer and central deployment credentials separately through OIDC.
 It will not reread a newer parameter halfway through an operation. Preview and Apply
 are separate runs; Apply must report the version it uses. The reader cannot write
-parameters or assume the deployment roles. The read-only lookup is implemented below; workflow integration remains pending.
+parameters or assume the deployment roles. The read-only lookup and its manual
+workflow are implemented below.
 
 ## Read-only configuration lookup
 
@@ -161,10 +164,10 @@ python3 -B .ci_cd/aws/monitoring-network/connection.py \
   --profile "${CENTRAL_PROFILE:?Set the central AWS profile}"
 ```
 
-The future workflow will first authenticate as the configuration-reader role through
-OIDC and call the same command without `--profile`. It will retain the successful JSON
-output as its input artifact. `MONITORING_NETWORK_CONFIG_ROLE_ARN` is used by that
-future authentication step; this script does not log in or read that variable itself.
+The manual workflow authenticates as the configuration-reader role through OIDC and
+calls the same command without `--profile`. It retains successful JSON output as an
+artifact. `MONITORING_NETWORK_CONFIG_ROLE_ARN` is used by the workflow authentication
+step; this script does not log in or read that variable itself.
 
 Exit `0` means configuration lookup and structural validation succeeded. Exit `2`
 means an invalid name, AWS read failure, or rejected configuration; diagnostics go to
@@ -183,6 +186,58 @@ This is **not a networking Preview**. It does not verify role existence/permissi
 VPC CIDRs, route-table ownership, existing peerings/routes, or CloudFormation state.
 Those live checks belong to the next operation slice. Neither a successful lookup nor
 a parameter update authorizes skipping review of the eventual change sets.
+
+## Manual workflow: configuration check
+
+[Monitoring Network](../../../.github/workflows/monitoring-network.yml) is the initial
+entry point for the eventual Preview/Apply operation. Currently it **only reads and
+validates configuration**. It is manually dispatched in `openremote/core`, uses the
+fixed `monitoring-network` GitHub environment, and has one input: `ACCOUNT_NAME`.
+There is no network action selector yet, no automatic push/PR trigger, and no customer
+caller. Network deployment roles are not assumed by this job.
+
+Before the first live run:
+
+1. Review and deploy infrastructure's configuration-reader IAM template in the central
+   account in `eu-west-1`, using the existing GitHub OIDC provider. Verify the exact
+   core/environment subject format; the template uses the repository-name subject.
+   If core uses immutable-ID subjects, review the exact trust adjustment first.
+2. Create/protect core's `monitoring-network` GitHub environment. Restrict deployment
+   branches to reviewed code and configure the required operator review. Set its
+   variable `MONITORING_NETWORK_CONFIG_ROLE_ARN` to the reader stack's output. Match
+   this workflow's fixed environment when provisioning the reader role.
+3. Publish the approved connection parameter as described above. The complete schema
+   is required. This check does not confirm that the deployment roles or VPCs exist;
+   use reviewed prerequisite outputs for the actual connection, not example values.
+4. Make the workflow available on core's default branch through normal review/merge.
+   GitHub requires that for `workflow_dispatch`. A branch-only workflow cannot be
+   dispatched just by adding `--ref`; after it exists on the default branch, select a
+   reviewed test branch allowed by the environment. Do not add a push trigger or widen
+   OIDC trust to bypass this prerequisite.
+
+In core's Actions tab select **Monitoring Network → Run workflow**, choose the reviewed
+branch and enter the approved account/connection name. Approve the environment job if
+required. The job authenticates through OIDC, reads the parameter once and produces:
+
+- A successful **Read and validate connection settings** step.
+- A summary showing the parameter name/version, core revision and both accounts.
+- An artifact containing `monitoring-connection.json` and `monitoring-core-revision.txt`,
+  retained for seven days. These contain non-secret infrastructure identifiers and are
+  visible to users with access to the run/artifacts; never put credentials in this JSON.
+
+Compare these results with the approved parameter. There is no CloudFormation change
+set, route modification, peering operation or host restart in this workflow. A failed
+lookup stops the job before summary/artifact upload. Correct the reported prerequisite
+or parameter before rerunning; failure is not a reason to broaden IAM permissions.
+
+Once a successful read is confirmed, dispatch a **nonexistent name under the same
+namespace**: authentication should succeed, lookup should fail, and no resolved-input
+artifact should be uploaded. An invalid name such as `invalid/name` should also fail.
+These checks do not prove denial outside the prefix, because the script rejects such
+names before calling AWS. Review the deployed reader policy and validate forbidden
+reads/writes separately using IAM policy simulation; do not attempt a real write as
+an authorization test. Live validation is pending and must be recorded before this
+workflow is accepted for operational use.
 
 ## Identities and ownership
 
@@ -372,6 +427,7 @@ From the core repository root:
 ```sh
 uv run --no-project --with-requirements .ci_cd/aws/monitoring-network/tests/requirements.txt python -B -m unittest discover -s .ci_cd/aws/monitoring-network/tests -v
 uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-*.yml
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes= .github/workflows/monitoring-network.yml
 ```
 
 Offline tests protect the intended trust, permission and resource boundaries. Lint
@@ -395,3 +451,4 @@ References:
 - [Language transform update considerations](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/transform-aws-languageextensions.html)
 - [Creating Parameter Store parameters](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-create-console.html)
 - [CLI parameter creation and updates](https://docs.aws.amazon.com/cli/latest/reference/ssm/put-parameter.html)
+- [Manual dispatch and default-branch prerequisite](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
