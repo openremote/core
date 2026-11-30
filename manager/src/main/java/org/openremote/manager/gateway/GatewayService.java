@@ -140,11 +140,20 @@ public class GatewayService extends RouteBuilder implements ContainerService {
             (PersistenceEvent<Asset<?>>) exchange.getIn().getBody(PersistenceEvent.class);
         Asset<?> asset = persistenceEvent.getEntity();
 
-        // Check if asset parent is a gateway or a gateway descendant, if so ignore it
-        // Need to look at parent as this asset may not have been acknowledged by the gateway
-        // service yet
-        return gatewayService.getLocallyRegisteredGatewayId(asset.getId(), asset.getParentId())
-            == null;
+        // Local consumers can receive the event before the gateway cache processes it.
+        if (asset.getPath() != null) {
+          return gatewayService.getRegisteredGatewayAncestor(asset.getPath()) == null;
+        }
+        if (gatewayService.getLocallyRegisteredGatewayId(asset.getId(), asset.getParentId())
+            != null) {
+          return false;
+        }
+        if (asset.getParentId() == null || gatewayService.gatewayConnectorMap.isEmpty()) {
+          return true;
+        }
+        Asset<?> persisted = gatewayService.assetStorageService.find(asset.getId(), false);
+        return persisted == null
+            || gatewayService.getRegisteredGatewayAncestor(persisted.getPath()) == null;
       }
       if (isPersistenceEventForEntityType(Realm.class).matches(exchange)) {
         PersistenceEvent<Realm> persistenceEvent =
@@ -391,45 +400,7 @@ public class GatewayService extends RouteBuilder implements ContainerService {
                 @SuppressWarnings("unchecked")
                 PersistenceEvent<Asset<?>> persistenceEvent =
                     exchange.getIn().getBody(PersistenceEvent.class);
-                Asset<?> eventAsset = persistenceEvent.getEntity();
-
-                if (!(eventAsset instanceof GatewayAsset) && gatewayConnectorMap.isEmpty()) {
-                  return;
-                }
-
-                // Only gateways locally registered to this manager are of interest or gateway
-                // descendant assets
-                if (eventAsset instanceof GatewayAsset
-                    && (isLocallyRegisteredGateway(eventAsset.getId())
-                        || getLocallyRegisteredGatewayId(
-                                eventAsset.getId(), eventAsset.getParentId())
-                            == null)) {
-
-                  if (persistenceEvent.getCause() != PersistenceEvent.Cause.DELETE) {
-                    eventAsset = assetStorageService.find(eventAsset.getId(), true);
-                    if (eventAsset == null) {
-                      return;
-                    }
-                  }
-
-                  processGatewayChange((GatewayAsset) eventAsset, persistenceEvent);
-
-                } else {
-
-                  String gatewayId =
-                      getLocallyRegisteredGatewayId(eventAsset.getId(), eventAsset.getParentId());
-                  if (gatewayId != null) {
-
-                    if (persistenceEvent.getCause() != PersistenceEvent.Cause.DELETE) {
-                      eventAsset = assetStorageService.find(eventAsset.getId(), true);
-                      if (eventAsset == null) {
-                        return;
-                      }
-                    }
-
-                    processGatewayChildAssetChange(gatewayId, eventAsset, persistenceEvent);
-                  }
-                }
+                processAssetPersistenceEvent(persistenceEvent);
               });
     }
   }
@@ -580,7 +551,12 @@ public class GatewayService extends RouteBuilder implements ContainerService {
       return false;
     }
 
+    Asset<?> persisted = em.find(Asset.class, event.getId());
     String gatewayId = assetIdGatewayIdMap.get(event.getId());
+    if (gatewayId == null && persisted.getPath() != null) {
+      // The asset may already be committed while its cache update is still queued.
+      gatewayId = getRegisteredGatewayAncestor(persisted.getPath());
+    }
 
     if (gatewayId != null) {
       LOG.fine(
@@ -619,7 +595,6 @@ public class GatewayService extends RouteBuilder implements ContainerService {
               + ", gatewayId="
               + gatewayId
               + ")");
-      Asset<?> persisted = em.find(Asset.class, event.getId());
       em.refresh(persisted, LockModeType.PESSIMISTIC_READ);
       assetStorageService.requireGatewayOwnership(em, persisted, gatewayId, false);
       connector.sendMessageToGateway(
@@ -656,16 +631,7 @@ public class GatewayService extends RouteBuilder implements ContainerService {
       connector.setDisabled(true);
     }
 
-    // Get all child gateway assets
-    List<String> gatewayAssetIds =
-        assetIdGatewayIdMap.entrySet().stream()
-            .filter(entry -> entry.getValue().equals(gatewayId))
-            .map(Map.Entry::getKey)
-            .collect(Collectors.toList());
-
-    gatewayAssetIds.add(gatewayId);
-    LOG.info("Deleting gateway asset and descendants: IDs=" + String.join(",", gatewayAssetIds));
-    return assetStorageService.deleteWithResult(gatewayAssetIds, true);
+    return assetStorageService.deleteGatewayTree(connector.gatewayId);
   }
 
   public Collection<GatewayTunnelInfo> getTunnelInfos() {
@@ -838,9 +804,51 @@ public class GatewayService extends RouteBuilder implements ContainerService {
     }
   }
 
+  /** Whether the asset represents a gateway when incoming gateway connections are enabled. */
+  public boolean isGatewayRegistration(Asset<?> asset) {
+    return active && asset instanceof GatewayAsset;
+  }
+
+  /**
+   * Checks whether an asset is a gateway or one of its descendants. On a cache miss, the asset's
+   * persisted path supplies ancestry without loading its attributes.
+   */
+  public boolean isGatewayAssetOrDescendant(String assetId) {
+    if (!active || TextUtil.isNullOrEmpty(assetId)) {
+      return false;
+    }
+    if (isLocallyRegisteredGateway(assetId)
+        || getLocallyRegisteredGatewayId(assetId, null) != null) {
+      return true;
+    }
+    Asset<?> asset = assetStorageService.find(assetId, false);
+    return asset != null
+        && (isGatewayRegistration(asset) || getRegisteredGatewayAncestor(asset.getPath()) != null);
+  }
+
   /** Check if asset ID is a gateway asset registered locally on this manager */
   public boolean isLocallyRegisteredGateway(String assetId) {
     return gatewayConnectorMap.containsKey(assetId.toLowerCase(Locale.ROOT));
+  }
+
+  /**
+   * Returns the outermost registered gateway in a persisted asset path. The last element is the
+   * asset itself and is excluded.
+   *
+   * @param path the persisted path from the root through the asset
+   * @return the registered ancestor's ID, or {@code null} if there is none
+   */
+  public String getRegisteredGatewayAncestor(String[] path) {
+    if (path == null || gatewayConnectorMap.isEmpty()) {
+      return null;
+    }
+    for (int index = 0; index < path.length - 1; index++) {
+      GatewayConnector connector = gatewayConnectorMap.get(path[index].toLowerCase(Locale.ROOT));
+      if (connector != null) {
+        return connector.gatewayId;
+      }
+    }
+    return null;
   }
 
   /**
@@ -1019,14 +1027,39 @@ public class GatewayService extends RouteBuilder implements ContainerService {
     }
   }
 
-  protected void processGatewayChildAssetChange(
-      String gatewayId, Asset<?> childAsset, PersistenceEvent<Asset<?>> persistenceEvent) {
-    // The asset would have been modified by the gateway connector so all we need to do here is
-    // update the id map
-    switch (persistenceEvent.getCause()) {
-      // ConcurrentHashMap operations are individually thread safe so no synchronization needed
-      case CREATE, UPDATE -> assetIdGatewayIdMap.put(childAsset.getId(), gatewayId);
-      case DELETE -> assetIdGatewayIdMap.remove(childAsset.getId());
+  protected void processAssetPersistenceEvent(PersistenceEvent<Asset<?>> event) {
+    // The soft-delete event already reconciles ownership when the asset becomes pending.
+    if (event.getCause() == PersistenceEvent.Cause.DELETE_FINISHED) {
+      return;
+    }
+    Asset<?> eventAsset = event.getEntity();
+    String assetId = eventAsset.getId();
+    boolean gatewayAsset = eventAsset instanceof GatewayAsset;
+    if (!gatewayAsset
+        && !assetIdGatewayIdMap.containsKey(assetId)
+        && (gatewayConnectorMap.isEmpty()
+            || eventAsset.getParentId() == null
+            || (eventAsset.getPath() != null
+                && getRegisteredGatewayAncestor(eventAsset.getPath()) == null))) {
+      return;
+    }
+
+    // Resolve ownership from the latest persisted path. The parent event may still be queued,
+    // and the asset may have been restored since an earlier delete event was queued.
+    Asset<?> persisted = assetStorageService.find(assetId, gatewayAsset);
+    String gatewayId = persisted == null ? null : getRegisteredGatewayAncestor(persisted.getPath());
+    if (gatewayId == null) {
+      assetIdGatewayIdMap.remove(assetId);
+      if (persisted instanceof GatewayAsset gateway
+          && event.getCause() != PersistenceEvent.Cause.DELETE) {
+        processGatewayChange(gateway, event);
+      } else if (persisted == null
+          && eventAsset instanceof GatewayAsset gateway
+          && event.getCause() == PersistenceEvent.Cause.DELETE) {
+        processGatewayChange(gateway, event);
+      }
+    } else {
+      assetIdGatewayIdMap.put(assetId, gatewayId);
     }
   }
 

@@ -18,6 +18,8 @@
  */
 package org.openremote.test.gateway
 
+import org.openremote.manager.agent.AgentService
+import org.openremote.manager.asset.AssetModelService
 import org.openremote.manager.asset.AssetProcessingException
 import org.openremote.manager.asset.AssetStorageService
 import org.openremote.manager.asset.AssetProcessingService
@@ -27,11 +29,15 @@ import org.openremote.container.persistence.PersistenceService
 import org.openremote.manager.system.ApplicationVersionService
 import org.openremote.manager.setup.SetupService
 import org.openremote.manager.system.VersionInfo
+import org.openremote.model.PersistenceEvent
+import org.openremote.model.asset.AssetEvent
+import org.openremote.model.asset.agent.Agent
 import org.openremote.model.asset.impl.GatewayAsset
 import org.openremote.model.asset.impl.RoomAsset
 import org.openremote.model.asset.impl.ThingAsset
 import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeEvent
+import org.openremote.model.protocol.ProtocolInstanceDiscovery
 import org.openremote.model.util.UniqueIdentifierGenerator
 import org.openremote.model.value.ValueType
 import org.openremote.setup.integration.ManagerTestSetup
@@ -39,6 +45,11 @@ import org.openremote.test.ManagerContainerTrait
 import spock.lang.Specification
 import spock.lang.Timeout
 import spock.util.concurrent.PollingConditions
+
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.function.Consumer
 
 import static org.openremote.manager.gateway.GatewayService.ASSET_ID_MAPPING_V2_VERSION
 
@@ -176,6 +187,329 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     }
     if (other != null && gateways.isLocallyRegisteredGateway(other.id)) {
       gateways.deleteGatewayUntilFinished(other.id).completion().join()
+    }
+  }
+
+  @Timeout(30)
+  def "routing and gateway deletion use persisted descendants when the cache is missing an entry"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def gateways = container.getService(GatewayService)
+    def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
+    def gateway = storage.merge(new GatewayAsset("Uncached descendant gateway").setRealm(realm))
+    def conditions = new PollingConditions(timeout: 15)
+    conditions.eventually {
+      assert gateways.isLocallyRegisteredGateway(gateway.id)
+    }
+    def parent = storage.merge(new ThingAsset("Uncached parent")
+            .setId(UniqueIdentifierGenerator.generateId())
+            .setParentId(gateway.id).setRealm(realm), true, gateway, null)
+    def child = storage.merge(new ThingAsset("Uncached descendant")
+            .setId(UniqueIdentifierGenerator.generateId())
+            .setParentId(parent.id)
+            .setRealm(realm)
+            .addAttributes(new Attribute<>("test", ValueType.TEXT, "original")), true, gateway, null)
+    conditions.eventually {
+      assert gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+    }
+    def connector = gateways.gatewayConnectorMap[gateway.id.toLowerCase(Locale.ROOT)]
+    def sent = []
+    connector.@sessionId.set("test-session")
+    connector.gatewayMessageConsumer = { sent.add(it) }
+    // Remove the entries after the child is cached to simulate lag without relying on timing.
+    gateways.assetIdGatewayIdMap.remove(child.id)
+    gateways.assetIdGatewayIdMap.remove(parent.id)
+
+    when: "an ordinary merge attempts to modify the uncached descendant"
+    storage.merge(child.setName("Central edit"), true)
+
+    then:
+    thrown(IllegalStateException)
+    storage.find(child.id, true).name == "Uncached descendant"
+
+    when: "an ordinary merge attempts to create an asset under the uncached parent"
+    storage.merge(new ThingAsset("Central creation").setParentId(parent.id).setRealm(realm))
+
+    then:
+    thrown(IllegalStateException)
+
+    when: "an ordinary delete attempts to delete the uncached descendant"
+    storage.deleteWithResult([child.id], false)
+
+    then:
+    thrown(IllegalStateException)
+    storage.find(child.id, true) != null
+
+    when: "a mixed delete requests a gateway and an uncached descendant"
+    storage.deleteWithResult([gateway.id, child.id], false)
+
+    then:
+    thrown(IllegalStateException)
+    storage.find(gateway.id, true) != null
+    storage.find(child.id, true) != null
+
+    when: "the connector receives a live update while both cache entries are missing"
+    def edgeChildId = connector.mapAssetId(child.id, true)
+    connector.onGatewayEvent(new AttributeEvent(edgeChildId, "test", "inbound",
+            child.getAttribute("test").get().timestamp.get() + 1L))
+
+    then:
+    conditions.eventually {
+      assert storage.find(child.id, true).getAttribute("test").get().value.get() == "inbound"
+    }
+
+    when: "the manager routes a local write to the uncached descendant"
+    container.getService(AssetProcessingService).processAttributeEvent(
+            new AttributeEvent(child.id, "test", "outbound"))
+
+    then:
+    sent.size() == 1
+    sent.first().id == connector.mapAssetId(child.id, true)
+    sent.first().value.orElseThrow() == "outbound"
+    storage.find(child.id, true).getAttribute("test").get().value.get() == "inbound"
+
+    when: "the child persistence event is processed before the parent is in the cache"
+    gateways.processAssetPersistenceEvent(new PersistenceEvent<>(
+                    PersistenceEvent.Cause.CREATE, storage.find(child.id, true), null, null))
+
+    then:
+    gateways.getLocallyRegisteredGatewayId(parent.id, null) == null
+    gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+
+    when: "the gateway is deleted while the descendant cache entries are missing"
+    gateways.assetIdGatewayIdMap.remove(child.id)
+    connector.@sessionId.set(null)
+    def deletion = gateways.deleteGatewayUntilFinished(gateway.id)
+
+    then:
+    deletion.accepted()
+    deletion.completion().join()
+    storage.find(child.id, true) == null
+    storage.find(gateway.id, true) == null
+
+    cleanup:
+    if (connector != null) {
+      connector.@sessionId.set(null)
+    }
+    if (gateway != null && storage.find(gateway.id, true) != null
+            && gateways.isLocallyRegisteredGateway(gateway.id)) {
+      if (child != null && storage.find(child.id, true) != null) {
+        gateways.assetIdGatewayIdMap.put(child.id, gateway.id)
+      }
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
+  }
+
+  @Timeout(30)
+  def "soft deletion removes cached ownership and a delayed delete preserves restored ownership"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def persistence = container.getService(PersistenceService)
+    def gateways = container.getService(GatewayService)
+    def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
+    def gateway = storage.merge(new GatewayAsset("Restoration gateway").setRealm(realm))
+    def conditions = new PollingConditions(timeout: 15)
+    conditions.eventually {
+      assert gateways.isLocallyRegisteredGateway(gateway.id)
+    }
+    def child = storage.merge(new ThingAsset("Restored descendant")
+            .setId(UniqueIdentifierGenerator.generateId()).setParentId(gateway.id)
+            .setRealm(realm), true, gateway, null)
+    conditions.eventually {
+      assert gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+    }
+    def setPending = { boolean pending ->
+      // Set the flag without queueing deletion so the test controls event delivery and restoration.
+      persistence.doTransaction { em ->
+        em.createNativeQuery("UPDATE asset SET delete_pending = :pending WHERE id = :id")
+                .setParameter("pending", pending).setParameter("id", child.id).executeUpdate()
+      }
+    }
+    def deleteEvent = new PersistenceEvent<>(PersistenceEvent.Cause.DELETE, child, null, null)
+
+    when:
+    setPending(true)
+    gateways.processAssetPersistenceEvent(deleteEvent)
+
+    then:
+    gateways.getLocallyRegisteredGatewayId(child.id, null) == null
+
+    when:
+    setPending(false)
+    gateways.processAssetPersistenceEvent(new PersistenceEvent<>(
+                    PersistenceEvent.Cause.UPDATE, storage.find(child.id, true), null, null))
+
+    then:
+    gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+
+    when:
+    gateways.processAssetPersistenceEvent(deleteEvent)
+
+    then:
+    gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+
+    cleanup:
+    if (gateway != null && gateways.isLocallyRegisteredGateway(gateway.id)) {
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
+  }
+
+  @Timeout(30)
+  def "live gateway asset create update and delete work for uncached nested descendants"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def persistence = container.getService(PersistenceService)
+    def gateways = container.getService(GatewayService)
+    def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
+    def gateway = storage.merge(new GatewayAsset("Asset event gateway").setRealm(realm))
+    def conditions = new PollingConditions(timeout: 15)
+    conditions.eventually {
+      assert gateways.isLocallyRegisteredGateway(gateway.id)
+    }
+    def connector = gateways.gatewayConnectorMap[gateway.id.toLowerCase(Locale.ROOT)]
+    def edgeParentId = UniqueIdentifierGenerator.generateId()
+    def edgeChildId = UniqueIdentifierGenerator.generateId()
+    def parentId = connector.mapAssetId(edgeParentId, false)
+    def childId = connector.mapAssetId(edgeChildId, false)
+    connector.@sessionId.set("test-session")
+    connector.onGatewayEvent(new AssetEvent(AssetEvent.Cause.CREATE,
+            new ThingAsset("Edge parent").setId(edgeParentId), null))
+    conditions.eventually {
+      assert gateways.getLocallyRegisteredGatewayId(parentId, null) == gateway.id
+    }
+    gateways.assetIdGatewayIdMap.remove(parentId)
+
+    when:
+    connector.onGatewayEvent(new AssetEvent(AssetEvent.Cause.CREATE,
+            new ThingAsset("Edge child").setId(edgeChildId).setParentId(edgeParentId), null))
+
+    then:
+    storage.find(childId, true).parentId == parentId
+    conditions.eventually {
+      assert gateways.getLocallyRegisteredGatewayId(childId, null) == gateway.id
+    }
+
+    when:
+    gateways.assetIdGatewayIdMap.remove(childId)
+    connector.onGatewayEvent(new AssetEvent(AssetEvent.Cause.UPDATE,
+            new ThingAsset("Updated edge child").setId(edgeChildId).setParentId(edgeParentId), null))
+
+    then:
+    storage.find(childId, true).name == "Updated edge child"
+    conditions.eventually {
+      assert gateways.getLocallyRegisteredGatewayId(childId, null) == gateway.id
+    }
+
+    when:
+    gateways.assetIdGatewayIdMap.remove(childId)
+    connector.onGatewayEvent(new AssetEvent(AssetEvent.Cause.DELETE,
+            new ThingAsset("Updated edge child").setId(edgeChildId).setParentId(edgeParentId), null))
+
+    then:
+    conditions.eventually {
+      assert persistence.doReturningTransaction { em -> em.find(ThingAsset, childId) == null }
+    }
+    storage.find(parentId, true) != null
+
+    cleanup:
+    if (connector != null) {
+      connector.@sessionId.set(null)
+    }
+    if (gateway != null && gateways.isLocallyRegisteredGateway(gateway.id)) {
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
+  }
+
+  @Timeout(30)
+  def "model lookups and instance discovery recognize uncached gateway descendants"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def gateways = container.getService(GatewayService)
+    def model = container.getService(AssetModelService)
+    def agents = container.getService(AgentService)
+    def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
+    def gateway = storage.merge(new GatewayAsset("Discovery gateway").setRealm(realm))
+    def conditions = new PollingConditions(timeout: 15)
+    conditions.eventually {
+      assert gateways.isLocallyRegisteredGateway(gateway.id)
+    }
+    def child = storage.merge(new ThingAsset("Discovery scope")
+            .setId(UniqueIdentifierGenerator.generateId()).setParentId(gateway.id)
+            .setRealm(realm), true, gateway, null)
+    conditions.eventually {
+      assert gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+    }
+    gateways.assetIdGatewayIdMap.remove(child.id)
+    def discoveryCalls = []
+
+    when:
+    agents.doProtocolInstanceDiscovery(child.id, RecordingDiscovery, {
+      discoveryCalls.add("remote")
+    })
+    .get(5, TimeUnit.SECONDS)
+    agents.doProtocolInstanceDiscovery(null, RecordingDiscovery, { discoveryCalls.add("local") })
+    .get(5, TimeUnit.SECONDS)
+
+    then:
+    discoveryCalls == ["local"]
+    model.getAssetInfos(child.id, null).length == 0
+    model.getAssetInfo(child.id, "ThingAsset") == null
+    model.getAssetDescriptors(child.id, null).length == 0
+    model.getValueDescriptors(child.id) == null
+    model.getMetaItemDescriptors(child.id) == null
+    model.getAssetInfo(null, "ThingAsset") != null
+
+    cleanup:
+    if (gateway != null && gateways.isLocallyRegisteredGateway(gateway.id)) {
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
+  }
+
+  @Timeout(30)
+  def "central creates and moves reject a gateway before its connector is visible"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def gateways = container.getService(GatewayService)
+    def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
+    def gateway = storage.merge(new GatewayAsset("Pending connector gateway").setRealm(realm))
+    def local = storage.merge(new ThingAsset("Local asset").setRealm(realm))
+    def key = gateway.id.toLowerCase(Locale.ROOT)
+    new PollingConditions(timeout: 15).eventually {
+      assert gateways.isLocallyRegisteredGateway(gateway.id)
+    }
+    // Hide the connector to model the gap after the gateway row commits.
+    def connector = gateways.gatewayConnectorMap.remove(key)
+
+    when:
+    storage.merge(new ThingAsset("New child").setParentId(gateway.id).setRealm(realm))
+
+    then:
+    thrown(IllegalStateException)
+
+    when:
+    storage.merge(local.setParentId(gateway.id))
+
+    then:
+    thrown(IllegalStateException)
+    storage.find(local.id, true).parentId == null
+
+    cleanup:
+    if (connector != null) {
+      gateways.gatewayConnectorMap.put(key, connector)
+    }
+    if (gateway != null && gateways.isLocallyRegisteredGateway(gateway.id)) {
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
+    if (local != null) {
+      storage.deleteUntilFinished([local.id]).join()
+    }
+  }
+
+  static class RecordingDiscovery implements ProtocolInstanceDiscovery {
+    @Override
+    public <T extends Agent<?, ?, ?>> Future<Void> startInstanceDiscovery(Consumer<T[]> agentConsumer) {
+      agentConsumer.accept(null)
+      return CompletableFuture.completedFuture(null)
     }
   }
 

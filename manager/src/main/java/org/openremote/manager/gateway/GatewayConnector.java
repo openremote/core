@@ -509,9 +509,9 @@ public class GatewayConnector {
   }
 
   /**
-   * Filters live events by type and cached ownership before dispatch. Asset writes validate
-   * persisted ancestry in the transaction that applies the change, including during
-   * synchronization. Every event type added to {@link #eventConsumerMap} must be handled here.
+   * Filters live events by type and rejects known ownership conflicts before dispatch. The
+   * transaction that applies an asset write validates ownership even when the cache misses. Every
+   * event type added to {@link #eventConsumerMap} must be handled here.
    *
    * @param event the event received from the connected gateway
    * @return the original event if accepted for dispatch, or {@code null} if rejected
@@ -530,7 +530,8 @@ public class GatewayConnector {
     }
 
     // Only some attribute and asset events are authorized
-    if (event instanceof AssetInfo assetInfo) {
+    if (event instanceof AssetInfo assetInfo
+        && (event instanceof AssetEvent || event instanceof AttributeEvent)) {
 
       // Map the gateway Asset ID to the central instance
       String assetId = mapAssetId(assetInfo.getId(), false);
@@ -548,7 +549,9 @@ public class GatewayConnector {
 
       String eventGatewayId = gatewayService.getLocallyRegisteredGatewayId(assetId, parentAssetId);
 
-      if (eventGatewayId == null || !Objects.equals(eventGatewayId, gatewayId)) {
+      // Keep the fast rejection for a known conflict. A just-committed descendant may still
+      // be missing from the cache, so let the write transaction check ownership on a miss.
+      if (eventGatewayId != null && !Objects.equals(eventGatewayId, gatewayId)) {
         LOG.log(Level.INFO, "Event is not for a descendant of this gateway asset");
         return null;
       }
