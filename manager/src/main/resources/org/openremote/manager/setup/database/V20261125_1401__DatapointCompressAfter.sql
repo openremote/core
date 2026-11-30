@@ -46,20 +46,18 @@ BEGIN
 
     -- 2. Run an hourly aggregation of that series over a week that is in the columnstore. Dynamic SQL means the plan
     -- is built for the actual entity and attribute so the segment indexes are used.
-    EXECUTE format('
-        WITH aggregated_points AS (
-            SELECT
-                time_bucket(''1 hour'', timestamp) AS bucket,
-                avg((value::text)::numeric) AS avg_value
-            FROM asset_datapoint
-            WHERE entity_id = %L
-              AND attribute_name = %L
-              AND timestamp BETWEEN now() - INTERVAL ''14 days'' AND now() - INTERVAL ''7 days''
-              AND jsonb_typeof(value) = ''number''
-            GROUP BY bucket
-        )
-        SELECT count(bucket) FROM aggregated_points;
-    ', target_entity, target_attr) INTO result_count;
+    EXECUTE format(
+        'WITH aggregated_points AS ('
+            || ' SELECT time_bucket(''1 hour'', timestamp) AS bucket, avg((value::text)::numeric) AS avg_value'
+            || ' FROM asset_datapoint'
+            || ' WHERE entity_id = %L'
+            || ' AND attribute_name = %L'
+            || ' AND timestamp BETWEEN now() - INTERVAL ''14 days'' AND now() - INTERVAL ''7 days'''
+            || ' AND jsonb_typeof(value) = ''number'''
+            || ' GROUP BY bucket'
+        || ')'
+        || ' SELECT count(bucket) FROM aggregated_points',
+        target_entity, target_attr) INTO result_count;
 
     -- 3. Return the row count to the exporter
     RETURN result_count;

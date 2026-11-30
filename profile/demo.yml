@@ -78,8 +78,8 @@ services:
       driver: awslogs
       options:
         <<: *awslogs-options
-        # Each log message starts with the log_line_prefix ("[pid] [host] "), so lines that don't start with "[" (e.g.                                                                                                           
-        # auto_explain plan lines) belong to the message above them                                                                                                                                                              
+        # Each log message starts with the log_line_prefix ("[pid] [host] "), so lines that don't start with "[" (e.g.
+        # auto_explain plan lines) belong to the message above them
         awslogs-multiline-pattern: '^\['
 
   keycloak:
