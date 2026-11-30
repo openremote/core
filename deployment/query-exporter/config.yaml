@@ -59,12 +59,12 @@ metrics:
   pg_last_autovacuum_hours:
     type: gauge
     labels: [table_name]
-    description: Table hours since last auto vacuum run successfully
+    description: Table hours since last vacuum (auto or manual) run successfully (-1 if never vacuumed)
 
   pg_last_autoanalyze_hours:
     type: gauge
     labels: [table_name]
-    description: Asset table hours since last auto analyze run successfully
+    description: Table hours since last analyze (auto or manual) run successfully (-1 if never analyzed)
 
   pg_db_disk_size:
     type: gauge
@@ -116,7 +116,7 @@ metrics:
 
   pg_datapoint_chunk_end_weeks:
     type: gauge
-    description: Asset datapoint table newest hypertable chunk in weeks
+    description: Asset datapoint table weeks since the newest hypertable chunk ends (normally negative, as the chunk being written ends in the future)
 
   pg_datapoint_chunk_interval_days:
     type: gauge
@@ -142,13 +142,13 @@ metrics:
     type: gauge
     description: Asset datapoint table largest uncompressed hypertable chunk in MB
 
-  pg_datapoint_uncompressed_cache_hit_ratio:
-    type: gauge
-    description: Asset datapoint table cache hit ratio for uncompressed chunks (Aim for 99%+)
+  pg_datapoint_uncompressed_blks_hit_total:
+    type: counter
+    description: Asset datapoint total blocks served from shared_buffers for uncompressed (rowstore) chunk data; cache hit ratio = rate(hit) / (rate(hit) + rate(read)), aim for 99%+
 
   pg_datapoint_uncompressed_blks_read_total:
-    type: gauge
-    description: Asset datapoint total physical disk blocks read for uncompressed chunks (Monitor rate with spikes indicate RAM spillover)
+    type: counter
+    description: Asset datapoint total blocks read from outside shared_buffers (OS cache or disk) for uncompressed (rowstore) chunk data (Monitor rate with spikes indicate RAM spillover)
 
   pg_datapoint_compression_ratio:
     type: gauge
@@ -160,7 +160,7 @@ metrics:
 
   pg_background_errors:
     type: counter
-    description: Count of errors in background worker processes
+    description: Count of failed TimescaleDB background job runs (excludes policy_telemetry, which fails when the instance has no internet access)
 
   pg_timescale_job_total_runs:
     type: counter
@@ -190,6 +190,14 @@ metrics:
   pg_wal_total:
     type: counter
     description: Total WAL written since statistics reset in MB
+
+  pg_wal_records_total:
+    type: counter
+    description: Total WAL records generated since statistics reset
+
+  pg_wal_fpi_total:
+    type: counter
+    description: Total WAL full page images generated since statistics reset (a high share of records means checkpoints are too frequent or wal_compression is off)
 
   pg_bgwriter_checkpoints_timed_total:
     type: counter
@@ -301,10 +309,11 @@ queries:
         THEN 0.00
         ELSE ROUND((n_dead_tup::numeric / NULLIF(n_live_tup + n_dead_tup, 0)) * 100, 2)
         END AS pg_dead_tuple_percent,
-        -- Calculate hours since last autovacuum
-        ROUND((EXTRACT(EPOCH FROM (now() - last_autovacuum)) / 3600.0)::numeric, 1) AS pg_last_autovacuum_hours,
-        -- Calculate hours since last autoanalyze
-        ROUND((EXTRACT(EPOCH FROM (now() - last_autoanalyze)) / 3600.0)::numeric, 1) AS pg_last_autoanalyze_hours
+        -- Calculate hours since last vacuum (auto or manual, GREATEST ignores NULLs); -1 if never vacuumed, as NULL
+        -- would otherwise be exported as 0 and look like a vacuum just ran
+        COALESCE(ROUND((EXTRACT(EPOCH FROM (now() - GREATEST(last_autovacuum, last_vacuum))) / 3600.0)::numeric, 1), -1) AS pg_last_autovacuum_hours,
+        -- Calculate hours since last analyze (auto or manual); -1 if never analyzed
+        COALESCE(ROUND((EXTRACT(EPOCH FROM (now() - GREATEST(last_autoanalyze, last_analyze))) / 3600.0)::numeric, 1), -1) AS pg_last_autoanalyze_hours
         FROM pg_stat_user_tables
         WHERE schemaname = 'openremote';
 
@@ -452,30 +461,18 @@ queries:
   uncompressed_memory_pressure:
     interval: 3600 # Hourly
     databases: [openremote]
-    metrics: [pg_datapoint_uncompressed_cache_hit_ratio, pg_datapoint_uncompressed_blks_read_total]
+    metrics: [pg_datapoint_uncompressed_blks_hit_total, pg_datapoint_uncompressed_blks_read_total]
     sql: |
-      WITH uncompressed_chunks AS (
-        SELECT chunk_name
-        FROM timescaledb_information.chunks
-        WHERE hypertable_name = 'asset_datapoint'
-          AND is_compressed = false
-      )
+      -- Sums over ALL chunks, not just the uncompressed ones: when a chunk is compressed its rows move to a separate
+      -- compress_hyper_* table, but the (now empty) chunk table and its statistics remain, so these totals still only
+      -- count uncompressed data while never decreasing (filtering to uncompressed chunks made the totals drop each time a
+      -- chunk was compressed, which Prometheus treats as a counter reset). Totals only drop if chunks are dropped.
       SELECT
-        -- Calculate the percentage of data served directly from RAM
-        ROUND(
-          COALESCE(
-            (sum(s.heap_blks_hit) + sum(s.idx_blks_hit) + sum(s.toast_blks_hit))::numeric / 
-            NULLIF(
-              sum(s.heap_blks_hit) + sum(s.idx_blks_hit) + sum(s.toast_blks_hit) + 
-              sum(s.heap_blks_read) + sum(s.idx_blks_read) + sum(s.toast_blks_read), 
-            0) * 100, 
-          0), 
-        2) AS pg_datapoint_uncompressed_cache_hit_ratio,
-
-        -- Track the raw number of times Postgres had to go to the physical disk
-        COALESCE(sum(s.heap_blks_read) + sum(s.idx_blks_read) + sum(s.toast_blks_read), 0) AS pg_datapoint_uncompressed_blks_read_total
+        COALESCE(sum(s.heap_blks_hit) + sum(s.idx_blks_hit) + COALESCE(sum(s.toast_blks_hit), 0), 0) AS pg_datapoint_uncompressed_blks_hit_total,
+        COALESCE(sum(s.heap_blks_read) + sum(s.idx_blks_read) + COALESCE(sum(s.toast_blks_read), 0), 0) AS pg_datapoint_uncompressed_blks_read_total
       FROM pg_statio_user_tables s
-      JOIN uncompressed_chunks c ON s.relname = c.chunk_name;
+      JOIN timescaledb_information.chunks c ON s.schemaname = c.chunk_schema AND s.relname = c.chunk_name
+      WHERE c.hypertable_name = 'asset_datapoint';
 
   compression_stats:
     interval: 86400 # Daily
@@ -495,8 +492,11 @@ queries:
     metrics: [pg_background_errors]
     sql: |
       SELECT
-        SUM(total_failures) AS pg_background_errors
-        FROM timescaledb_information.job_stats;
+        COALESCE(SUM(s.total_failures), 0) AS pg_background_errors
+        FROM timescaledb_information.job_stats s
+        JOIN timescaledb_information.jobs j ON j.job_id = s.job_id
+        -- Telemetry reporting fails on instances without internet access, which would hold this above 0 permanently
+        WHERE j.proc_name <> 'policy_telemetry';
 
   timescale_job_stats:
     interval: 3600 # Hourly
@@ -529,6 +529,8 @@ queries:
     metrics:
       [
         pg_wal_total,
+        pg_wal_records_total,
+        pg_wal_fpi_total,
         pg_bgwriter_checkpoints_timed_total,
         pg_bgwriter_checkpoints_req_total,
         pg_bgwriter_checkpoint_write_time_seconds_total,
@@ -537,6 +539,8 @@ queries:
     sql: |
       SELECT
         (w.wal_bytes / 1048576.0) AS pg_wal_total,
+        w.wal_records AS pg_wal_records_total,
+        w.wal_fpi AS pg_wal_fpi_total,
         c.num_timed AS pg_bgwriter_checkpoints_timed_total,
         c.num_requested AS pg_bgwriter_checkpoints_req_total,
         ROUND((c.write_time / 1000.0)::numeric, 0) AS pg_bgwriter_checkpoint_write_time_seconds_total,
