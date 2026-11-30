@@ -37,11 +37,11 @@ implemented yet. The existing account workflow is unchanged.
 
 The standalone core workflow will expose:
 
-| Control | Operator choice |
-| --- | --- |
-| GitHub's workflow revision selector | Reviewed core revision |
-| Account/connection | Approved customer connection, normally identified by account name |
-| Action | `preview` (default) or `apply` |
+| Control                             | Operator choice                                                   |
+| ----------------------------------- | ----------------------------------------------------------------- |
+| GitHub's workflow revision selector | Reviewed core revision                                            |
+| Account/connection                  | Approved customer connection, normally identified by account name |
+| Action                              | `preview` (default) or `apply`                                    |
 
 There is no staging/production selector, free-form AWS resource form or teardown action.
 Normal account provisioning already knows the customer account and should pass it to
@@ -57,14 +57,14 @@ match. This follows the central `/Account-Ids/<account-name>` convention used by
 [get_account_id.sh](../get_account_id.sh), without its write/fallback behavior.
 There is no private-repository checkout dependency or deployment journal.
 
-| Input | Source / responsibility |
-| --- | --- |
-| Region and VPC IDs | Existing account/VPC records or new VPC provisioning results |
-| Explicit route-table lists | Approved topology; validate membership and uniqueness |
-| Stack names | Provisioning conventions, matching the dedicated IAM scopes |
-| Customer provisioning-role ARN | Customer IAM prerequisite output |
-| Central provisioning-role ARN | Central infrastructure IAM stack output |
-| Acceptance-role ARN | Central acceptance stack output |
+| Input                          | Source / responsibility                                      |
+| ------------------------------ | ------------------------------------------------------------ |
+| Region and VPC IDs             | Existing account/VPC records or new VPC provisioning results |
+| Explicit route-table lists     | Approved topology; validate membership and uniqueness        |
+| Stack names                    | Provisioning conventions, matching the dedicated IAM scopes  |
+| Customer provisioning-role ARN | Customer IAM prerequisite output                             |
+| Central provisioning-role ARN  | Central infrastructure IAM stack output                      |
+| Acceptance-role ARN            | Central acceptance stack output                              |
 
 For a new account, resolve the connection after its VPC and IAM prerequisites exist.
 For an existing account, use approved existing resources. Both paths pass the same
@@ -291,7 +291,7 @@ service role; the future workflow must reject that situation before writes.
 | Parameter               | Meaning                                                                    |
 | ----------------------- | -------------------------------------------------------------------------- |
 | `RoleName`              | Exact pathless customer role name; must match the central acceptance trust |
-| `GitHubRepository`      | `openremote/core` for the centrally initiated workflow        |
+| `GitHubRepository`      | `openremote/core` for the centrally initiated workflow                     |
 | `GitHubEnvironment`     | Protected account-level environment; default `monitoring-network`          |
 | `NetworkStackName`      | Exact dedicated customer peering/routes stack name                         |
 | `CustomerVpcId`         | Existing customer VPC in this account/region                               |
@@ -394,7 +394,7 @@ The workflow will supply its three parameters automatically:
 
 | Parameter                 | Source                                                        |
 | ------------------------- | ------------------------------------------------------------- |
-| `MonitoringRouteTableIds` | `monitoring.route_table_ids` in resolved connection input        |
+| `MonitoringRouteTableIds` | `monitoring.route_table_ids` in resolved connection input     |
 | `CustomerVpcCidr`         | Verified customer VPC CIDR read from AWS                      |
 | `PeeringConnectionId`     | `PeeringConnectionId` output of the customer networking stack |
 
