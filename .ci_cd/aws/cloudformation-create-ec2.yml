@@ -325,7 +325,7 @@ Resources:
                               "pg_cache_hit_percentage": "Percent",
                               "pg_datapoint_chunks_needing_compression": "Count",
                               "pg_datapoint_uncompressed_cache_hit_ratio": "Count",
-                              "pg_datapoint_chunk_memory_ratio": "None",
+                              "pg_datapoint_chunk_memory_ratio": "Count",
                               "pg_timescale_job_total_failures_total": "Count",
                               "pg_dead_tuple_percent": "Percent",
                               "pg_table_bloat_count": "Count",
