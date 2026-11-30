@@ -7,6 +7,10 @@ updates:
       - "/.github/actions/*/"
     schedule:
       interval: "daily"
+    groups:
+      anchore-scan-action:
+        patterns:
+          - "anchore/scan-action*"
     ignore:
       - dependency-name: "openremote/core"
 
