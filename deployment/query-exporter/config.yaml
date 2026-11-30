@@ -147,7 +147,7 @@ metrics:
     description: Asset datapoint table cache hit ratio for uncompressed chunks (Aim for 99%+)
 
   pg_datapoint_uncompressed_blks_read_total:
-    type: counter
+    type: gauge
     description: Asset datapoint total physical disk blocks read for uncompressed chunks (Monitor rate with spikes indicate RAM spillover)
 
   pg_datapoint_compression_ratio:
