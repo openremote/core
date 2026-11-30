@@ -122,6 +122,10 @@ metrics:
     type: gauge
     description: Asset datapoint table hypertable chunk interval in days used for new chunks (set with OR_DATA_POINTS_CHUNK_INTERVAL_DAYS)
 
+  pg_datapoint_compressed_rowstore_size:
+    type: gauge
+    description: Asset datapoint size in MB still held in the rowstore (heap, TOAST and indexes) of compressed chunks; should be ~0, growth indicates late data or space not released after compression
+
   pg_datapoint_write_rate_per_day:
     type: gauge
     description: Asset datapoint data written per day in MB (including indexes), estimated from the current chunk
@@ -364,6 +368,7 @@ queries:
         pg_datapoint_chunk_start_weeks,
         pg_datapoint_chunk_end_weeks,
         pg_datapoint_chunk_interval_days,
+        pg_datapoint_compressed_rowstore_size,
       ]
     sql: |
       SELECT
@@ -384,7 +389,12 @@ queries:
           SELECT ROUND((EXTRACT(EPOCH FROM d.time_interval) / 86400.0)::numeric, 2)
           FROM timescaledb_information.dimensions d
           WHERE d.hypertable_name = 'asset_datapoint' AND d.dimension_type = 'Time'
-        ) AS pg_datapoint_chunk_interval_days
+        ) AS pg_datapoint_chunk_interval_days,
+        -- A compressed chunk's own table only holds data written to it after compression (moved into the columnstore by
+        -- the next policy run); a TRUNCATE on compression leaves it at a few kB, but rows removed by DELETE leave the
+        -- index files at full size (vacuum never shrinks them; fix with REINDEX TABLE on the chunk)
+        ROUND(COALESCE(sum(pg_total_relation_size(format('%I.%I', c.chunk_schema, c.chunk_name)::regclass))
+          FILTER (WHERE c.is_compressed), 0) / 1048576.0, 1) AS pg_datapoint_compressed_rowstore_size
       FROM timescaledb_information.chunks c
       LEFT JOIN (
         SELECT hypertable_schema, hypertable_name, (config->>'compress_after')::interval AS compress_after, schedule_interval
