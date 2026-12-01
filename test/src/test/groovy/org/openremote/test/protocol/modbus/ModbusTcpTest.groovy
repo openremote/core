@@ -659,7 +659,7 @@ class ModbusTcpTest extends Specification implements ManagerContainerTrait {
     then: "the agent should connect successfully"
     conditions.eventually {
       agent = assetStorageService.find(agent.getId())
-      agent.getAttribute(Agent.STATUS).get().getValue().get() == ConnectionStatus.CONNECTED
+      assert agent.getAttribute(Agent.STATUS).get().getValue().get() == ConnectionStatus.CONNECTED
     }
 
     when: "non-polled read/write attributes are linked"
