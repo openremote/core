@@ -7,6 +7,10 @@ on:
         description: Skip condition to allow branch protection checks to pass
         default: false
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   npm-dry-run:
     name: NPM publish dry run
