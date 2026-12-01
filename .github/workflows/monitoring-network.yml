@@ -16,17 +16,17 @@ permissions:
 jobs:
   configuration:
     name: Read connection settings
-    if: github.repository == 'openremote/core'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     environment: monitoring-network
     permissions:
       contents: read
       id-token: write
-    defaults:
-      run:
-        shell: bash
     steps:
+      - name: Check if core repo
+        id: is_core_repo
+        uses: openremote/core/.github/actions/check-if-core-repo@357f1387fbc99e7a59752a62064f0bdade57612d
+
       - name: Checkout selected core revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
