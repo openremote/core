@@ -3,7 +3,9 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./build/tsconfig.tsbuildinfo",
     "outDir": "./build/lib",
-    "rootDir": "src"
+    "rootDir": "src",
+    // gaugeJS ships its types separately as @types/gaugejs
+    "paths": { "gaugeJS": ["../../../node_modules/@types/gaugejs"] }
   },
   "include": ["./src"],
   "references": [{ "path": "../or-element" }, { "path": "../core" }, { "path": "../rest" }, { "path": "../model" }]

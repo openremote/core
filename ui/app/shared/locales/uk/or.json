@@ -447,7 +447,7 @@
     "copyAddress": "Копіювати адресу",
     "copySuccess": "Адресу тунелю скопійовано в буфер обміну",
     "id": "ID",
-    "gatewayId": "ID шлюзу",
+    "gatewayAsset": "Шлюз",
     "type": "Тип",
     "target": "Ціль",
     "targetPort": "Порт призначення",
@@ -1313,6 +1313,9 @@
               },
               "writeValueFilters": {
                 "description": "Аналогічно valueFilter, але застосовується до вихідних значень, забезпечуючи зворотну фільтрацію."
+              },
+              "id": {
+                "label": ""
               }
             }
           }
@@ -1338,6 +1341,13 @@
                 "recurrence": {
                   "description": "Розклад повторення відповідає формату RFC 5545 RRULE."
                 }
+              }
+            }
+          },
+          "modbus": {
+            "ModbusAgentLink": {
+              "unitId": {
+                "label": ""
               }
             }
           }

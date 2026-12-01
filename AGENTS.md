@@ -11,11 +11,20 @@ The backend is written in Java, we target JDK 21, use modern language features u
 Gradle is used as the build system; run `./gradlew clean installDist` for a full clean build.  
 In sandboxed environments, add `--offline` (requires dependencies to already be cached).
 
+## Commits
+
+Do not add "Co-authored-by", "Generated with", or any other AI attribution trailers or footers to commit messages or PR descriptions.
+
+## Pull requests
+
+- Follow the [PR template](.github/pull_request_template.md). Apply at most one type label: `Bug`, `Enhancement`, `Feature`, or `Documentation`.
+- Apply `Breaking Change` for compatibility breaks, including REST API changes, or upgrades that require a manual step beyond the standard procedure. In the PR description, explain what breaks, how to migrate, and which versions are required. Use a **Breaking change and migration** heading or an example when helpful.
+
 ## Tests
 
 ### Writing tests
 
-All backend tests are Groovy Spock specifications. Unit tests live in the project that holds the code, under `<project>/src/test/groovy`. Use an integration test in the `test` project only when the behaviour needs a running manager. Tests for anything under `ui/` follow `ui/AGENTS.md`.
+All backend tests are Groovy Spock specifications. Unit tests live in the project that holds the code, under `<project>/src/test/groovy`. Use an integration test in the `test` project only when the behavior needs a running manager. Tests for anything under `ui/` follow `ui/AGENTS.md`.
 
 Since Spock 2.0, unrolling is the default, don't add un-necessary @Unroll annotations.
 
@@ -56,7 +65,7 @@ Annotate every endpoint with the resource role of its domain, e.g. `read:alarms`
 
 ### Access control
 
-Access control belongs in the resource implementation, not in the service. Extend `ManagerWebResource` and use its checks rather than reaching for the identity provider: `throwIfNotRealmActiveAndAccessible` and `throwIfRestrictedUser` reject with a 403, and `isRealmActiveAndAccessible` and `isRestrictedUser` are there for conditions that need more than a rejection. Resolve the entity first and return 404 when it is missing, then require access to its realm, and apply restricted user rules in the same place. Service methods take already authorised input and state that in their javadoc with "Callers are responsible for enforcing realm authorization." Alarms and notifications are the reference for this shape; equivalent endpoints across the two must enforce the same way. Flows that never pass through a resource, such as notifications published to the message broker, authorise inside the service instead.
+Access control belongs in the resource implementation, not in the service. Extend `ManagerWebResource` and use its checks rather than reaching for the identity provider: `throwIfNotRealmActiveAndAccessible` and `throwIfRestrictedUser` reject with a 403, and `isRealmActiveAndAccessible` and `isRestrictedUser` are there for conditions that need more than a rejection. Resolve the entity first and return 404 when it is missing, then require access to its realm, and apply restricted user rules in the same place. Service methods take already authorized input and state that in their javadoc with "Callers are responsible for enforcing realm authorization." Alarms and notifications are the reference for this shape; equivalent endpoints across the two must enforce the same way. Flows that never pass through a resource, such as notifications published to the message broker, authorize inside the service instead.
 
 ## Spelling
 
@@ -69,3 +78,13 @@ Frontend conventions live in `ui/AGENTS.md`. Read it before changing anything un
 ## CI/CD pipeline
 
 Pipeline concepts and conventions live in the [CI/CD pipeline guide](https://docs.openremote.io/docs/developer-guide/ci-cd-pipeline). Read it before changing anything under `.github/` or `.ci_cd/`; the deployment scripts and their variables are covered by `.ci_cd/README.md`.
+
+## Downstream compatibility
+
+Downstream repositories include Extensions, the Custom Project template, and existing public and private custom projects.
+
+- Check downstream impact and make focused companion updates within the task scope. In the Core PR, report follow-ups, checks run or skipped, and links to public companion PRs.
+- Check [Extensions](https://github.com/openremote/extensions) when changing a Core API, extension point, or behavior they may rely on. Preserve compatibility where feasible. Build and test affected extensions against artifacts from the proposed Core change and validate any companion fixes together so Core and Extensions can ship together.
+- Update the [Custom Project template](https://github.com/openremote/custom-project) when affected and coordinate dependency pins with artifact publication. Assess impact on existing custom projects you are authorized to inspect. Their maintainers handle upgrades after release.
+- Describe public migration steps by API, extension, or configuration, using generic examples. Keep private repository names, links, code, configuration, and findings in authorized private channels.
+- Update affected [OpenRemote documentation](https://github.com/openremote/documentation) under its versioning and generated API rules. Link updated migration guidance from the Core PR.

@@ -32,6 +32,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.security.auth.Subject;
 import org.apache.activemq.artemis.core.config.WildcardConfiguration;
+import org.apache.activemq.artemis.core.protocol.mqtt.MQTTConnection;
 import org.apache.activemq.artemis.core.protocol.mqtt.MQTTUtil;
 import org.apache.activemq.artemis.core.security.CheckType;
 import org.apache.activemq.artemis.core.security.Role;
@@ -141,6 +142,16 @@ public class ActiveMQORSecurityManager implements ActiveMQSecurityManager5 {
       }
     }
 
+    // In Artemis 2.57.0, MQTTProtocolHandler.handleConnect() registers the client ID after
+    // authentication returns. If the transport closes during token lookup, disconnect cleanup can
+    // finish before there is an entry to remove. Registering the closed connection afterward
+    // blocks reconnects with the same ID because we set allowLinkStealing=false. This check narrows
+    // the race to the interval between isOpen() and addConnectedClient().
+    if (remotingConnection instanceof MQTTConnection
+        && !remotingConnection.getTransportConnection().isOpen()) {
+      return null;
+    }
+
     Subject subject = new Subject(true, principals, Set.of(), Set.of());
     // Set subject here so any code that calls this method behaves like a normal ActiveMQ
     // SecurityStoreImpl::authenticate call
@@ -206,7 +217,7 @@ public class ActiveMQORSecurityManager implements ActiveMQSecurityManager5 {
       return false;
     }
 
-    // See if a custom handler wants to handle authorisation for this topic pub/sub
+    // See if a custom handler wants to handle authorization for this topic pub/sub
     for (MQTTHandler handler : brokerService.getCustomHandlers()) {
       if (handler.handlesTopic(topic)) {
         LOG.finest(
@@ -229,7 +240,7 @@ public class ActiveMQORSecurityManager implements ActiveMQSecurityManager5 {
           LOG.finest(
               "Handler '"
                   + handler.getName()
-                  + "' has authorised "
+                  + "' has authorized "
                   + (isWrite ? "pub" : "sub")
                   + ": topic="
                   + topic
@@ -239,7 +250,7 @@ public class ActiveMQORSecurityManager implements ActiveMQSecurityManager5 {
           LOG.finest(
               "Handler '"
                   + handler.getName()
-                  + "' has not authorised "
+                  + "' has not authorized "
                   + (isWrite ? "pub" : "sub")
                   + ": topic="
                   + topic
