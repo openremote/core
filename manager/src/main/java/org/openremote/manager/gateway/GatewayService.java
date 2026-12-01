@@ -1106,6 +1106,9 @@ public class GatewayService extends RouteBuilder implements ContainerService {
     LOG.info("Creating/updating gateway service user for gateway id: " + gateway.getId());
     String clientId = getGatewayClientId(gateway.getId());
     String secret = gateway.getClientSecret().orElseGet(() -> UUID.randomUUID().toString());
+    boolean repairCredentials =
+        !clientId.equals(gateway.getClientId().orElse(null))
+            || !secret.equals(gateway.getClientSecret().orElse(null));
 
     try {
       User gatewayUser =
@@ -1140,31 +1143,27 @@ public class GatewayService extends RouteBuilder implements ContainerService {
                 gateway.getRealm(), gatewayUser.getId(), RESTRICTED_USER_REALM_ROLE));
       }
 
-      if (!clientId.equals(gateway.getClientId().orElse(null))
-          || !secret.equals(gateway.getClientSecret().orElse(null))) {
-        if (em == null) {
-          gateway.setClientId(clientId);
-          gateway.setClientSecret(secret);
-          assetStorageService.merge(gateway);
-        } else {
-          // Attribute processing already holds the per-asset lock. Persist credential repairs in
-          // the same transaction so they cannot wait on that lock or overwrite the attribute write.
-          GatewayAsset persisted = em.find(GatewayAsset.class, gateway.getId());
-          em.refresh(persisted, LockModeType.PESSIMISTIC_WRITE);
-          persisted.setClientId(clientId);
-          persisted.setClientSecret(secret);
-          em.flush();
-        }
-      }
-
-      try {
-        LOG.info("Created gateway keycloak client for gateway id: " + gateway.getId());
-      } catch (Exception e) {
-        LOG.log(Level.SEVERE, "Failed to merge registered gateway: " + gateway.getId(), e);
+      if (em == null && repairCredentials) {
+        gateway.setClientId(clientId);
+        gateway.setClientSecret(secret);
+        assetStorageService.merge(gateway);
       }
     } catch (Exception e) {
       LOG.warning("Failed to create client for gateway: " + gateway.getId());
+      return;
     }
+
+    if (em != null && repairCredentials) {
+      // Attribute processing already holds the per-asset lock. Repair credentials in its
+      // transaction and let database failures propagate so the transaction can roll back.
+      GatewayAsset persisted = em.find(GatewayAsset.class, gateway.getId());
+      em.refresh(persisted, LockModeType.PESSIMISTIC_WRITE);
+      persisted.setClientId(clientId);
+      persisted.setClientSecret(secret);
+      em.flush();
+    }
+
+    LOG.info("Created gateway keycloak client for gateway id: " + gateway.getId());
   }
 
   protected void removeGatewayServiceUser(GatewayAsset gateway) {

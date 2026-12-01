@@ -38,6 +38,7 @@ import org.openremote.model.asset.impl.ThingAsset
 import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeEvent
 import org.openremote.model.protocol.ProtocolInstanceDiscovery
+import org.openremote.model.query.AssetQuery
 import org.openremote.model.util.UniqueIdentifierGenerator
 import org.openremote.model.value.ValueType
 import org.openremote.setup.integration.ManagerTestSetup
@@ -296,6 +297,45 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
       if (child != null && storage.find(child.id, true) != null) {
         gateways.assetIdGatewayIdMap.put(child.id, gateway.id)
       }
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
+  }
+
+  @Timeout(30)
+  def "gateway deletion tolerates a pending descendant deleted after collecting the subtree"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def persistence = container.getService(PersistenceService)
+    def gateways = container.getService(GatewayService)
+    def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
+    def gateway = storage.merge(new GatewayAsset("Deleting gateway").setRealm(realm))
+    new PollingConditions(timeout: 15).eventually {
+      assert gateways.isLocallyRegisteredGateway(gateway.id)
+    }
+    def child = storage.merge(new ThingAsset("Pending descendant").setId(UniqueIdentifierGenerator.generateId())
+            .setRealm(realm).setParentId(gateway.id), true, gateway, null)
+    persistence.doTransaction { em ->
+      em.find(ThingAsset, child.id).setDeletePending(true)
+    }
+    def concurrentStorage = Spy(storage)
+    concurrentStorage.findAll(_ as AssetQuery) >> { AssetQuery query ->
+      def descendants = storage.findAll(query)
+      assert descendants*.id == [child.id]
+      assert storage.deletePendingAsset(child.id)
+      descendants
+    }
+
+    when:
+    def deletion = concurrentStorage.deleteGatewayTree(gateway.id)
+
+    then:
+    deletion.accepted()
+    deletion.completion().join()
+    storage.count(new AssetQuery().ids(gateway.id, child.id).includeDeletePending(true)) == 0
+
+    cleanup:
+    if (gateway != null && gateways.isLocallyRegisteredGateway(gateway.id)
+            && storage.find(gateway.id, true) != null) {
       gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
     }
   }
@@ -583,6 +623,7 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     conflict.message.contains("Gateway asset ownership conflict")
     conflict.message.contains(attacker.id)
     conflict.message.contains(target.id)
+    conflict.message.contains("owner=${owner.id}")
     with(storage.find(target.id, true)) {
       id == target.id
       type == target.type

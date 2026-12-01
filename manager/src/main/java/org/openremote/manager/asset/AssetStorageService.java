@@ -1301,7 +1301,7 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
               }
             }
 
-            if (gatewayId == null && ids.size() != assets.size()) {
+            if (gatewayId == null && gatewayRootId == null && ids.size() != assets.size()) {
               throw new IllegalArgumentException("One or more requested assets do not exist");
             }
 
@@ -1316,14 +1316,18 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                   "Cannot directly delete a gateway descendant");
             }
 
-            // A descendant may have moved between collecting the IDs and locking their rows.
-            if (gatewayRootId != null
-                && assets.stream()
-                    .anyMatch(
-                        asset ->
-                            !gatewayRootId.equals(asset.getId())
-                                && !asset.pathContains(gatewayRootId))) {
-              throw new IllegalArgumentException("The gateway subtree changed during deletion");
+            if (gatewayRootId != null) {
+              // A pending descendant may have been deleted since the subtree was collected.
+              if (assets.stream().noneMatch(asset -> gatewayRootId.equals(asset.getId()))) {
+                throw new IllegalArgumentException("The requested gateway does not exist");
+              }
+              if (assets.stream()
+                  .anyMatch(
+                      asset ->
+                          !gatewayRootId.equals(asset.getId())
+                              && !asset.pathContains(gatewayRootId))) {
+                throw new IllegalArgumentException("The gateway subtree changed during deletion");
+              }
             }
 
             if (gatewayId != null) {
@@ -2207,7 +2211,8 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
       }
     }
     if (!gatewayId.equals(owner)) {
-      throw new GatewayAssetOwnershipException("Gateway asset ownership conflict: " + subject);
+      throw new GatewayAssetOwnershipException(
+          "Gateway asset ownership conflict: " + subject + ", owner=" + owner);
     }
   }
 

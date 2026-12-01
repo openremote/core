@@ -384,9 +384,13 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
     if (eventCounters == null) {
       return null;
     }
-    String sourceStr = source == null ? "none" : source;
+    String sourceTag = source == null ? "none" : source;
+    if (sourceTag.startsWith(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX)) {
+      // Keep one metric series for all gateway events.
+      sourceTag = GatewayConnector.EVENT_SOURCE;
+    }
     return eventCounters.computeIfAbsent(
-        sourceStr,
+        sourceTag,
         eventSource -> meterRegistry.counter("or.attributes", Tags.of("source", eventSource)));
   }
 
