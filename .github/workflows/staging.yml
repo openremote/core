@@ -253,6 +253,9 @@ jobs:
       ]
     if: ${{ !failure() && !cancelled() }}
     uses: "./.github/workflows/publish-npm.yml"
+    permissions:
+      id-token: write
+      contents: read
     with:
       tag: ${{ needs.install-dist.outputs.npmTag }}
 
