@@ -112,7 +112,7 @@ publishing. Set `CENTRAL_PROFILE` to your authorized central AWS CLI profile and
 slashes, colons or wildcard characters. Validate JSON syntax, then create it:
 
 ```sh
-python3 -m json.tool /tmp/connection.json > /dev/null
+jq -e -s 'length == 1 and (.[0] | type == "object")' /tmp/connection.json > /dev/null
 aws --profile "${CENTRAL_PROFILE:?Set the central AWS profile}" --region eu-west-1 \
   ssm put-parameter \
   --name "/Monitoring/Connections/${CONNECTION_NAME:?Set the connection name}" \
@@ -149,7 +149,9 @@ workflow are implemented below.
 
 ## Read-only configuration lookup
 
-`connection.py` uses Python's standard library and the AWS CLI. It reads the caller
+`connection.sh` uses Bash, jq (1.6 or later), `timeout` and the AWS CLI. These tools
+are available on the workflow's Ubuntu runner; local operators must also have them
+on `PATH`. Python is used only for offline tests. The script reads the caller
 account and exactly one named parameter in `eu-west-1`, validates the JSON, and prints
 one resolved JSON object containing `parameter` (name, ARN, version), derived
 `accounts`, and `connection`. It writes no files or AWS resources, assumes no roles,
@@ -159,7 +161,7 @@ After the reader role and a reviewed parameter exist, a local operator can run f
 the core repository root with an authorized central profile:
 
 ```sh
-python3 -B .ci_cd/aws/monitoring-network/connection.py \
+bash .ci_cd/aws/monitoring-network/connection.sh \
   "${CONNECTION_NAME:?Set the approved connection name}" \
   --profile "${CENTRAL_PROFILE:?Set the central AWS profile}"
 ```
@@ -174,6 +176,8 @@ means an invalid name, AWS read failure, or rejected configuration; diagnostics 
 stderr and no resolved JSON is printed. There is no automatic parameter creation,
 account discovery or fallback. AWS failures identify the failed operation without
 printing raw parameter values; investigate the named read with ordinary AWS tools.
+Each AWS call has a 60-second timeout, followed by a five-second forced-kill grace
+period if needed.
 
 Validation rejects missing/unknown or duplicate JSON fields, invalid stack/role/VPC
 IDs, empty/duplicate route-table lists, unsupported regions, and account mismatches.
@@ -422,15 +426,19 @@ permission review separate from the acceptance role and from the route-only temp
 
 ## Validation and next steps
 
-From the core repository root:
+From the core repository root, with Bash, jq and `timeout` available on `PATH`:
 
 ```sh
+bash -n .ci_cd/aws/monitoring-network/connection.sh
+shellcheck .ci_cd/aws/monitoring-network/connection.sh
 uv run --no-project --with-requirements .ci_cd/aws/monitoring-network/tests/requirements.txt python -B -m unittest discover -s .ci_cd/aws/monitoring-network/tests -v
 uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-*.yml
 go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes= .github/workflows/monitoring-network.yml
 ```
 
-Offline tests protect the intended trust, permission and resource boundaries. Lint
+Python offline tests exercise the real Bash lookup with a fake AWS CLI, check the
+workflow summary, and protect the intended trust, permission and resource boundaries.
+The lookup tests do not need AWS credentials or access. ShellCheck checks the script; lint
 validates the CloudFormation schema. They do not prove AWS authorization, SCPs, the provider's
 tag-on-create behavior, rollback or role-assumption behavior. Validate those using the
 actual role and disposable resources when the connection template/workflow are ready.
