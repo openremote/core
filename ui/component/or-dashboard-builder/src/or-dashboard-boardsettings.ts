@@ -226,9 +226,7 @@ export class OrDashboardBoardsettings extends translate(i18next)(OrElement) {
         const [before, after] = i18next.t("dashboard.onScreenMyBoardShould").split("{{size}}");
         return html`
           <div style="margin-bottom: ${screenPresets.length > 1 ? "24px" : "16px"}">
-            <div class="label">
-              ${before}<b>${i18next.t(preset.displayName!)}</b>${after}
-            </div>
+            <div class="label">${before}<b>${i18next.t(preset.displayName!)}</b>${after}</div>
             <or-vaadin-select
               .items=${scalingPresets}
               value=${preset.scalingPreset}
