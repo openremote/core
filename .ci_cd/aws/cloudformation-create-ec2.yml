@@ -324,7 +324,13 @@ Resources:
                               "pg_long_running_queries_count": "Count",
                               "pg_cache_hit_percentage": "Percent",
                               "pg_datapoint_chunks_needing_compression": "Count",
-                              "pg_datapoint_uncompressed_cache_hit_ratio": "Count",
+                              "pg_datapoint_uncompressed_blks_hit_total": "Count",
+                              "pg_datapoint_uncompressed_blks_read_total": "Count",
+                              "pg_datapoint_compressed_rowstore_size": "Megabytes",
+                              "pg_wal_total": "Megabytes",
+                              "pg_wal_records_total": "Count",
+                              "pg_wal_fpi_total": "Count",
+                              "pg_datapoint_chunk_memory_ratio": "Count",
                               "pg_timescale_job_total_failures_total": "Count",
                               "pg_dead_tuple_percent": "Percent",
                               "pg_table_bloat_count": "Count",
@@ -360,7 +366,10 @@ Resources:
                                   "^pg_connections_free$",
                                   "^pg_long_running_queries_count$",
                                   "^pg_table_bloat_count$",
-                                  "^pg_index_bloat_count$"
+                                  "^pg_index_bloat_count$",
+                                  "^pg_wal_total$",
+                                  "^pg_wal_records_total$",
+                                  "^pg_wal_fpi_total$"
                                 ]
                               },
                               {
@@ -391,7 +400,8 @@ Resources:
                                 ],
                                 "metric_selectors": [
                                   "^pg_cache_hit_percentage$",
-                                  "^pg_datapoint_uncompressed_cache_hit_ratio$"
+                                  "^pg_datapoint_uncompressed_blks_hit_total$",
+                                  "^pg_datapoint_uncompressed_blks_read_total$"
                                 ]
                               },
                               {
@@ -401,7 +411,9 @@ Resources:
                                   [ "InstanceName" ]
                                 ],
                                 "metric_selectors": [
-                                  "^pg_datapoint_chunks_needing_compression$"
+                                  "^pg_datapoint_chunks_needing_compression$",
+                                  "^pg_datapoint_chunk_memory_ratio$",
+                                  "^pg_datapoint_compressed_rowstore_size$"
                                 ]
                               },
                               {
@@ -531,7 +543,7 @@ Resources:
                       metric_relabel_configs:
                         - action: keep
                           source_labels: [__name__]
-                          regex: '(pg_connections_used|pg_connections_free|pg_long_running_queries_count|pg_table_bloat_count|pg_index_bloat_count|pg_dead_tuple_percent|pg_timescale_job_total_failures_total)'
+                          regex: '(pg_connections_used|pg_connections_free|pg_long_running_queries_count|pg_table_bloat_count|pg_index_bloat_count|pg_dead_tuple_percent|pg_timescale_job_total_failures_total|pg_wal_total|pg_wal_records_total|pg_wal_fpi_total)'
                         - action: replace # THIS IS A WORKAROUND FOR BROKEN LABELS ABOVE
                           source_labels: [ InstanceName ]
                           regex: '(.*)'
@@ -549,7 +561,7 @@ Resources:
                       metric_relabel_configs:
                         - action: keep
                           source_labels: [__name__]
-                          regex: '(pg_cache_hit_percentage|pg_datapoint_uncompressed_cache_hit_ratio)'
+                          regex: '(pg_cache_hit_percentage|pg_datapoint_uncompressed_blks_hit_total|pg_datapoint_uncompressed_blks_read_total)'
                         - action: replace # THIS IS A WORKAROUND FOR BROKEN LABELS ABOVE
                           source_labels: [ InstanceName ]
                           regex: '(.*)'
@@ -567,7 +579,7 @@ Resources:
                       metric_relabel_configs:
                         - action: keep
                           source_labels: [__name__]
-                          regex: '(pg_datapoint_chunks_needing_compression)'
+                          regex: '(pg_datapoint_chunks_needing_compression|pg_datapoint_chunk_memory_ratio|pg_datapoint_compressed_rowstore_size)'
                         - action: replace # THIS IS A WORKAROUND FOR BROKEN LABELS ABOVE
                           source_labels: [ InstanceName ]
                           regex: '(.*)'
@@ -1479,17 +1491,88 @@ Resources:
         - Name: InstanceName
           Value: !Ref Host
 
+  # Cache hit ratio of the uncompressed (rowstore) datapoint chunks over each hour, from the block hit/read counters
+  # (the CloudWatch agent publishes Prometheus counters as the change since the previous scrape). Periods without any
+  # reads produce no value. Two consecutive hours are required as a single hour's ratio is noisy.
   UncompressedCacheHitRatioAlarm:
     Type: AWS::CloudWatch::Alarm
     Condition: MetricsEnabled
     Properties:
-      Namespace: CWAgent-Prometheus
-      MetricName: pg_datapoint_uncompressed_cache_hit_ratio
-      Statistic: Average
-      Period: 3600
-      EvaluationPeriods: 1
+      AlarmDescription: Uncompressed datapoint chunk cache hit ratio at or below 95% for 2 hours
+      Metrics:
+        - Id: e1
+          ReturnData: true
+          Expression: IF((m1 + m2) > 0, 100 * m1 / (m1 + m2))
+        - Id: m1
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: CWAgent-Prometheus
+              MetricName: pg_datapoint_uncompressed_blks_hit_total
+              Dimensions:
+                - Name: InstanceName
+                  Value: !Ref Host
+            Period: 3600
+            Stat: Sum
+        - Id: m2
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: CWAgent-Prometheus
+              MetricName: pg_datapoint_uncompressed_blks_read_total
+              Dimensions:
+                - Name: InstanceName
+                  Value: !Ref Host
+            Period: 3600
+            Stat: Sum
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
       ComparisonOperator: LessThanOrEqualToThreshold
       Threshold: 95
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref SnsTopic
+      OKActions:
+        - !Ref SnsTopic
+
+  # Space still held by the rowstore of compressed datapoint chunks; normally ~0 (a few kB per chunk). Growth means
+  # late data not yet moved into the columnstore, or rows removed by DELETE leaving full size index files behind
+  # (REINDEX TABLE the affected chunks). The metric is computed and scraped daily.
+  CompressedRowstoreSizeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: MetricsEnabled
+    Properties:
+      AlarmDescription: Compressed datapoint chunks hold more than 100 MB in their rowstore (late data or unreleased index space)
+      Namespace: CWAgent-Prometheus
+      MetricName: pg_datapoint_compressed_rowstore_size
+      Statistic: Maximum
+      Period: 86400
+      EvaluationPeriods: 1
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 100
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref SnsTopic
+      OKActions:
+        - !Ref SnsTopic
+      Dimensions:
+        - Name: InstanceName
+          Value: !Ref Host
+
+  # The chunk being written is projected to outgrow shared_buffers; reduce OR_DATA_POINTS_CHUNK_INTERVAL_DAYS (or add
+  # memory). The metric is computed every 12 hours and scraped daily.
+  ChunkMemoryRatioAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: MetricsEnabled
+    Properties:
+      Namespace: CWAgent-Prometheus
+      MetricName: pg_datapoint_chunk_memory_ratio
+      Statistic: Average
+      Period: 86400
+      EvaluationPeriods: 1
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 1
+      TreatMissingData: notBreaching
       AlarmActions:
         - !Ref SnsTopic
       OKActions:
