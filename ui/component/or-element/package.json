@@ -18,8 +18,8 @@
     "prepack": "npx tsc -b"
   },
   "author": "OpenRemote",
-  "license": "AGPL-3.0-or-later",
   "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
   "dependencies": {
     "lit": "^3.3.1"
   },
