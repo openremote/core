@@ -21,7 +21,8 @@
   ],
   "scripts": {
     "analyze": "npx cem analyze --config ../custom-elements-manifest.config.mjs",
-    "test": "echo \"No tests\" && exit 0",
+    "build": "npx tsc -b",
+    "test": "npx tsc -b && npx playwright test",
     "prepack": "npx rspack"
   },
   "author": "OpenRemote",
