@@ -32,11 +32,13 @@ export { ComboBoxDataProviderCallback, ComboBoxDataProviderParams } from "@vaadi
 @customElement("or-vaadin-combo-box")
 export class OrVaadinComboBox extends (ComboBox as new () => ComboBox & LitElement) implements OrVaadinComponent {
   override shouldUpdate(changedProps: PropertyValues) {
-    if (changedProps.has("items")) {
-      // To prevent unnecessary component updates, we do a strict JSON check on the list of items.
-      return (
-        JSON.stringify(this.items) !== JSON.stringify(changedProps.get("items")) && super.shouldUpdate(changedProps)
-      );
+    // Skip an update only when it sets equal items and nothing else, so properties set along with them still apply
+    if (
+      changedProps.size === 1 &&
+      changedProps.has("items") &&
+      JSON.stringify(this.items) === JSON.stringify(changedProps.get("items"))
+    ) {
+      return false;
     }
     return super.shouldUpdate(changedProps);
   }
