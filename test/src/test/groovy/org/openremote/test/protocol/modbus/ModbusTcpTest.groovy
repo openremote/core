@@ -648,7 +648,6 @@ class ModbusTcpTest extends Specification implements ManagerContainerTrait {
     def container = startContainer(defaultConfig(), defaultServices())
     def assetStorageService = container.getService(AssetStorageService.class)
     def assetProcessingService = container.getService(AssetProcessingService.class)
-    def agentService = container.getService(AgentService.class)
 
     and: "a Modbus TCP agent is created"
     def agent = new ModbusTcpAgent("Modbus TCP Multi-Write Test")
@@ -663,86 +662,57 @@ class ModbusTcpTest extends Specification implements ManagerContainerTrait {
       agent.getAttribute(Agent.STATUS).get().getValue().get() == ConnectionStatus.CONNECTED
     }
 
-    when: "a device with multi-register write attributes is created"
+    when: "non-polled read/write attributes are linked"
+    def writes = [
+      [name: "implicitReal", type: ModbusAgentLink.ModbusDataType.REAL, amount: null, address: 202,
+        valueType: ValueType.NUMBER, value: 18.25d, words: [0x4192, 0x0000]],
+      [name: "implicitLreal", type: ModbusAgentLink.ModbusDataType.LREAL, amount: null, address: 108,
+        valueType: ValueType.NUMBER, value: 18.25d, words: [0x4032, 0x4000, 0x0000, 0x0000]],
+      [name: "zeroDint", type: ModbusAgentLink.ModbusDataType.DINT, amount: 0, address: 204,
+        valueType: ValueType.INTEGER, value: 100000, words: [0x0001, 0x86a0]],
+      [name: "explicitDint", type: ModbusAgentLink.ModbusDataType.DINT, amount: 2, address: 300,
+        valueType: ValueType.INTEGER, value: 100000, words: [0x0001, 0x86a0]]
+    ]
     def device = new ThingAsset("Multi-Write Test Device")
     device.setRealm(MASTER_REALM)
-    device.addOrReplaceAttributes(
-            // Write FLOAT (2 registers) to address 300
-            new Attribute<>("floatWriteValue", ValueType.NUMBER).addOrReplaceMeta(
-                    new MetaItem<>(AGENT_LINK, new ModbusAgentLink(agent.getId())
-                    .tap {
-                      it.setUnitId(1)
-                      it.setRequestInterval(1000)
-                      it.setReadMemoryArea(ModbusAgentLink.ReadMemoryArea.HOLDING)
-                      it.setReadValueType(ModbusAgentLink.ModbusDataType.REAL)
-                      it.setReadAddress(300)
-                      it.setRegistersAmount(2)
-                      it.setWriteMemoryArea(ModbusAgentLink.WriteMemoryArea.HOLDING)
-                      it.setWriteAddress(300)
-                    }
-                    )
-                    ),
-            // Write DINT (2 registers) to address 302
-            new Attribute<>("dintWriteValue", ValueType.INTEGER).addOrReplaceMeta(
-                    new MetaItem<>(AGENT_LINK, new ModbusAgentLink(agent.getId())
-                    .tap {
-                      it.setUnitId(1)
-                      it.setRequestInterval(1000)
-                      it.setReadMemoryArea(ModbusAgentLink.ReadMemoryArea.HOLDING)
-                      it.setReadValueType(ModbusAgentLink.ModbusDataType.DINT)
-                      it.setReadAddress(302)
-                      it.setRegistersAmount(2)
-                      it.setWriteMemoryArea(ModbusAgentLink.WriteMemoryArea.HOLDING)
-                      it.setWriteAddress(302)
-                    }
-                    )
-                    )
-    )
+    writes.each { config ->
+      def link = new ModbusAgentLink(agent.id)
+      link.setUnitId(1)
+      link.setReadMemoryArea(ModbusAgentLink.ReadMemoryArea.HOLDING)
+      link.setReadValueType(config.type)
+      link.setReadAddress(config.address)
+      link.setRegistersAmount(config.amount)
+      link.setWriteMemoryArea(ModbusAgentLink.WriteMemoryArea.HOLDING)
+      link.setWriteAddress(config.address)
+      device.addOrReplaceAttributes(new Attribute<>(config.name, config.valueType).addOrReplaceMeta(new MetaItem<>(AGENT_LINK, link)))
+    }
     device = assetStorageService.merge(device)
 
-    then: "device should be linked"
+    then: "all one-time reads have completed before checking write verification reads"
     conditions.eventually {
-      device = assetStorageService.find(device.getId(), true)
-      assert device.getAttribute("floatWriteValue").isPresent()
-      assert device.getAttribute("dintWriteValue").isPresent()
+      def stored = assetStorageService.find(device.id, true)
+      assert writes.every { config -> stored.getAttribute(config.name).flatMap { it.getValue() }.isPresent() }
     }
 
-    when: "multi-register float value is written"
-    latestWriteMessage.set(null)
-    def floatWrite = assetProcessingService.sendAttributeEvent(new AttributeEvent(device.getId(), "floatWriteValue", 98.76f))
+    and: "the server receives each full-width write and its verification read"
+    writes.each { config ->
+      latestWriteMessage.set(null)
+      latestReadMessage.set(null)
+      assetProcessingService.sendAttributeEvent(new AttributeEvent(device.id, config.name, config.value), getClass().simpleName)
+      conditions.eventually {
+        def write = latestWriteMessage.get()?.unwrap(RegistersModbusMessage)
+        assert write != null
+        assert write.function.code == WRITE_HOLDING_REGISTERS
+        assert write.address == config.address - 1
+        assert write.count == config.words.size()
+        assert write.dataDecodeUnsigned() == (config.words as int[])
 
-    then: "the write should use PLC4X array notation (indicated by register count > 1)"
-    conditions.eventually {
-      // Since PLC4X may write immediately or the mock server may respond differently,
-      // we verify that the attribute is writable and configured correctly
-      device = assetStorageService.find(device.getId(), true)
-      def attr = device.getAttribute("floatWriteValue").get()
-      def link = attr.getMetaItem(AGENT_LINK).get().getValue(ModbusAgentLink.class).get()
-
-      // Verify the configuration uses 2 registers for write
-      assert link.getRegistersAmount() == 2
-      assert link.getWriteAddress()
-
-      //  Check if a write message was captured (may not always happen depending on timing)
-      def msg = (latestWriteMessage.get() as ModbusMessage)?.unwrap(RegistersModbusMessage)
-      if (msg != null) {
-        assert msg.getCount() >= 1 // At least 1 register written
+        def read = latestReadMessage.get()?.unwrap(RegistersModbusMessage)
+        assert read != null
+        assert read.function == ModbusFunctionCode.ReadHoldingRegisters
+        assert read.address == config.address - 1
+        assert read.count == config.words.size()
       }
-    }
-
-    when: "multi-register integer value is written"
-    latestWriteMessage.set(null)
-    assetProcessingService.sendAttributeEvent(new AttributeEvent(device.getId(), "dintWriteValue", 123456))
-
-    then: "the attribute should be configured for multi-register write"
-    conditions.eventually {
-      device = assetStorageService.find(device.getId(), true)
-      def attr = device.getAttribute("dintWriteValue").get()
-      def link = attr.getMetaItem(AGENT_LINK).get().getValue(ModbusAgentLink.class).get()
-
-      // Verify the configuration uses 2 registers for write
-      assert link.getRegistersAmount() == 2
-      assert link.getWriteAddress()
     }
   }
 

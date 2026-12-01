@@ -18,6 +18,7 @@
  */
 package org.openremote.agent.protocol.modbus
 
+import org.openremote.agent.protocol.modbus.ModbusAgentLink.ModbusDataType
 import org.openremote.model.asset.agent.AgentLink
 import org.openremote.model.util.ValueUtil
 import spock.lang.Specification
@@ -34,5 +35,27 @@ class ModbusAgentLinkTest extends Specification {
 
     then:
     properties.at("/unitId/templateParameter").asBoolean()
+  }
+
+  def "configured register count #amount and type #type resolve to #expected registers"() {
+    given:
+    def link = new ModbusAgentLink("agent")
+    link.registersAmount = amount
+    link.readValueType = type
+
+    expect:
+    link.resolveRegisterCount() == expected
+    link.registersAmount == amount
+
+    where:
+    amount | type                 || expected
+    null   | ModbusDataType.INT   || 1
+    null   | ModbusDataType.REAL  || 2
+    null   | ModbusDataType.LREAL || 4
+    0      | ModbusDataType.DINT  || 2
+    -1     | ModbusDataType.LINT  || 4
+    1      | ModbusDataType.DINT  || 1
+    4      | null                 || 4
+    null   | null                 || 1
   }
 }
