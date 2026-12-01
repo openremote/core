@@ -104,7 +104,8 @@ class AssetDatapointPurgeTest extends Specification implements ManagerContainerT
       "asset_datapoint_pkey",
       "asset_predicted_datapoint_pkey",
       "asset_datapoint_entity_id_attribute_name_timestamp_idx",
-      "asset_predicted_datapoint_entity_id_attribute_name_timestamp_idx"
+      // PostgreSQL truncates identifiers to 63 characters
+      "asset_predicted_datapoint_entity_id_attribute_name_timestamp_id"
     ])
   }
 
