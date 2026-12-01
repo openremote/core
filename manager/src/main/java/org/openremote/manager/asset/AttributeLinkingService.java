@@ -78,7 +78,12 @@ public class AttributeLinkingService implements ContainerService {
       return;
     }
 
-    if (gatewayService.getLocallyRegisteredGatewayId(event.getId(), null) != null) {
+    // The enriched event already carries the source asset's path, even if its cache entry is
+    // pending.
+    String[] path = event.getPath();
+    if (path != null
+        ? gatewayService.getRegisteredGatewayAncestor(path) != null
+        : gatewayService.getLocallyRegisteredGatewayId(event.getId(), null) != null) {
       // This is an event for a gateway descendant asset we don't follow attribute links of these
       return;
     }
