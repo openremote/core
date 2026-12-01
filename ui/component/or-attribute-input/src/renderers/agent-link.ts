@@ -31,11 +31,11 @@ import {
   uiTypeIs,
   formatIs,
 } from "@openremote/or-json-forms";
-import type { SelectItem } from "@openremote/or-vaadin-components/or-vaadin-select";
 import type { OrVaadinComboBox } from "@openremote/or-vaadin-components/or-vaadin-combo-box";
-import { html } from "lit";
+import { html, type TemplateResult } from "lit";
 import "@openremote/or-vaadin-components/or-vaadin-combo-box";
 import { i18next } from "@openremote/or-translate";
+import { live } from "lit/directives/live.js";
 import { until } from "lit/directives/until.js";
 
 /**
@@ -108,9 +108,34 @@ export function loadAgents(): PromiseLike<Agent[]> {
   return loadingPromise;
 }
 
-/** The agents to pick from for an agent link. */
-export function getAgentOptions(agents: Agent[]): SelectItem[] {
-  return agents.map((agent) => ({ value: agent.id!, label: agent.name + " (" + agent.id + ")" }));
+/**
+ * Picks one of the agents, disabled while they are loading or there are none. A combo box rather than a select, so
+ * the list can be filtered and the agent id copied out of the field.
+ */
+export function getAgentPickerTemplate(
+  agents: Agent[] | undefined,
+  value: unknown,
+  onChange: (agent: Agent | undefined) => void,
+  errorMessage = ""
+): TemplateResult {
+  return html`
+    <or-vaadin-combo-box
+      required
+      class="agent-id-picker"
+      placeholder=${i18next.t("selectAgent")}
+      ?disabled=${!agents?.length}
+      ?invalid=${!!errorMessage}
+      error-message=${errorMessage}
+      .items=${agents?.map((agent) => ({ value: agent.id, label: agent.name + " (" + agent.id + ")" })) ?? []}
+      .value=${live(value ?? "")}
+      @change=${(ev: Event) => {
+        const id = (ev.currentTarget as OrVaadinComboBox).value;
+        onChange(agents?.find((agent) => agent.id === id));
+      }}
+    >
+      <or-translate slot="label" value="agentId"></or-translate>
+    </or-vaadin-combo-box>
+  `;
 }
 
 const agentIdTester: RankedTester = rankWith(6, and(uiTypeIs("Control"), formatIs("or-agent-id")));
@@ -137,25 +162,6 @@ const agentIdRenderer = (state: JsonFormsStateContext, props: ControlProps) => {
     }
   };
 
-  const loadedTemplatePromise = loadAgents().then((agents) => {
-    const options = getAgentOptions(agents);
-
-    // A combo box rather than a select, so the list can be filtered and the agent id copied out of the field
-    return html`
-      <or-vaadin-combo-box
-        required
-        class="agent-id-picker"
-        @change="${(ev: Event) =>
-          onAgentChanged(agents.find((agent) => agent.id === (ev.currentTarget as OrVaadinComboBox).value))}"
-        placeholder="${i18next.t("selectAgent")}"
-        .items="${options}"
-        .value="${props.data ?? ""}"
-      >
-        <or-translate slot="label" value="agentId"></or-translate>
-      </or-vaadin-combo-box>
-    `;
-  });
-
   const template = html`
     <style>
       .agent-id-picker {
@@ -164,7 +170,10 @@ const agentIdRenderer = (state: JsonFormsStateContext, props: ControlProps) => {
         width: 100%;
       }
     </style>
-    ${until(loadedTemplatePromise, html`<or-vaadin-combo-box class="agent-id-picker"></or-vaadin-combo-box>`)}
+    ${until(
+      loadAgents().then((agents) => getAgentPickerTemplate(agents, props.data, onAgentChanged)),
+      getAgentPickerTemplate(undefined, props.data, onAgentChanged)
+    )}
   `;
 
   return getTemplateWrapper(template, undefined);
