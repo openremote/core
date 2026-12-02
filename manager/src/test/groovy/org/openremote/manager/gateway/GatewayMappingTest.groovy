@@ -18,6 +18,8 @@
  */
 package org.openremote.manager.gateway
 
+import jakarta.persistence.EntityManager
+import org.openremote.agent.protocol.http.HTTPAgentLink
 import org.openremote.container.timer.TimerService
 import org.openremote.manager.asset.AssetProcessingService
 import org.openremote.manager.asset.AssetStorageService
@@ -27,10 +29,14 @@ import org.openremote.model.asset.AssetsEvent
 import org.openremote.model.asset.ReadAssetEvent
 import org.openremote.model.asset.impl.GatewayAsset
 import org.openremote.model.asset.impl.ThingAsset
+import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeEvent
+import org.openremote.model.attribute.MetaItem
 import org.openremote.model.gateway.GatewayDisconnectEvent
 import org.openremote.model.util.UniqueIdentifierGenerator
 import org.openremote.model.util.ValueUtil
+import org.openremote.model.value.MetaItemType
+import org.openremote.model.value.ValueType
 import spock.lang.Specification
 
 import java.time.Instant
@@ -46,6 +52,33 @@ class GatewayMappingTest extends Specification {
   static final String GATEWAY = "4H1sjYjbYMnvQRsJnkmcrs"
   static final String OTHER = "4HQRYPyyW46j5pWoaKz0B3"
   static final String EDGE = "0123456789ABCDEFGHIJKL"
+
+  def "gateway attribute interception removes the agent link only from the event"() {
+    given:
+    def storage = Mock(AssetStorageService)
+    def em = Mock(EntityManager)
+    def service = new GatewayService()
+    service.assetStorageService = storage
+    def asset = new ThingAsset("Mirrored asset").setId(EDGE)
+    def attribute = new Attribute<>("temp", ValueType.NUMBER, 20d)
+            .addMeta(new MetaItem<>(MetaItemType.AGENT_LINK, new HTTPAgentLink(OTHER)))
+    asset.addOrReplaceAttributes(attribute)
+    def source = fromGateway ? GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX + GATEWAY : "GatewayService"
+    def event = new AttributeEvent(asset, attribute, source, 21d, 2L, 20d, 1L)
+
+    when:
+    def intercepted = service.onAttributeEventIntercepted(em, event)
+
+    then:
+    (fromGateway ? 1 : 0) * em.find(Asset, asset.id) >> asset
+    (fromGateway ? 1 : 0) * storage.requireGatewayOwnership(em, asset, GATEWAY, false)
+    !intercepted
+    !event.meta.has(MetaItemType.AGENT_LINK)
+    attribute.hasMeta(MetaItemType.AGENT_LINK)
+
+    where:
+    fromGateway << [true, false]
+  }
 
   def "V#version is reversible across Base62 IDs"() {
     expect:

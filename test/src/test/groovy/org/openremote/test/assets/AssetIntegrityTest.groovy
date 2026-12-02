@@ -52,9 +52,12 @@ import static org.openremote.model.Constants.*
 
 class AssetIntegrityTest extends Specification implements ManagerContainerTrait {
 
+  def setupSpec() {
+    startContainer(defaultConfig(), defaultServices())
+  }
+
   def "creating assets from a reused template returns independent persisted instances"() {
     given:
-    startContainer(defaultConfig(), defaultServices())
     def storage = container.getService(AssetStorageService)
     def template = new ThingAsset("First").setRealm(MASTER_REALM)
 
@@ -72,6 +75,12 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
     first.name == "First"
     storage.find(first.id, true).name == "First"
     storage.find(second.id, true).name == "Second"
+
+    cleanup:
+    def createdIds = [first?.id, second?.id].findAll { it != null }
+    if (!createdIds.empty) {
+      storage.deleteUntilFinished(createdIds).join()
+    }
   }
 
   def "Test asset changes as superuser"() {

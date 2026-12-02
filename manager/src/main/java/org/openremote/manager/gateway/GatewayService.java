@@ -63,6 +63,7 @@ import org.openremote.model.asset.impl.GatewayAsset;
 import org.openremote.model.attribute.AttributeEvent;
 import org.openremote.model.attribute.AttributeMap;
 import org.openremote.model.attribute.AttributeWriteFailure;
+import org.openremote.model.attribute.MetaMap;
 import org.openremote.model.event.shared.SharedEvent;
 import org.openremote.model.gateway.GatewayDisconnectEvent;
 import org.openremote.model.gateway.GatewayTunnelInfo;
@@ -456,22 +457,23 @@ public class GatewayService extends RouteBuilder implements ContainerService {
   public boolean onAttributeEventIntercepted(EntityManager em, AttributeEvent event)
       throws AssetProcessingException {
 
-    // The authenticated connector's identity survives queuing until this transaction.
-    if (event.getSource() != null
-        && event.getSource().startsWith(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX)) {
-      String gatewayId =
-          event.getSource().substring(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX.length());
-      // Asset processing already acquired the write lock in this transaction.
-      Asset<?> asset = em.find(Asset.class, event.getId());
-      assetStorageService.requireGatewayOwnership(em, asset, gatewayId, false);
-      event.getMeta().remove(MetaItemType.AGENT_LINK);
-      return false;
-    }
+    String source = event.getSource();
+    boolean fromGateway =
+        source != null && source.startsWith(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX);
+    if (fromGateway || getClass().getSimpleName().equals(source)) {
+      if (fromGateway) {
+        String gatewayId = source.substring(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX.length());
+        // Asset processing already acquired the write lock in this transaction.
+        Asset<?> asset = em.find(Asset.class, event.getId());
+        assetStorageService.requireGatewayOwnership(em, asset, gatewayId, false);
+      }
 
-    // Internal status updates for the registration itself.
-    if (getClass().getSimpleName().equals(event.getSource())) {
-      // Clear out agentlink meta so agent interceptor doesn't try intercepting the event
-      event.getMeta().remove(MetaItemType.AGENT_LINK);
+      // Suppress agent interception without changing metadata on the managed asset.
+      if (event.getMeta().has(MetaItemType.AGENT_LINK)) {
+        MetaMap meta = new MetaMap(event.getMeta());
+        meta.remove(MetaItemType.AGENT_LINK);
+        event.setMeta(meta);
+      }
       return false;
     }
 
