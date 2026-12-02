@@ -158,6 +158,18 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
         WebService.getExternalHostnames().stream().map(host -> "https://" + host + "/*").toList());
   }
 
+  /**
+   * Enables the Keycloak role filter for the {@code openremote} client in the master realm.
+   *
+   * <p>The master {@code admin} role inherits management roles from every realm. The filter
+   * excludes those client roles and their audiences from access tokens and introspection
+   * responses, so adding realms does not inflate tokens. The standard {@code roles} scope still
+   * supplies realm roles and application client roles and audiences.
+   *
+   * <p>Called at Manager startup after setup tasks have run, so the client is available on both
+   * fresh installs and upgrades. The mapper is added only when Keycloak advertises it, the client
+   * exists, and the mapper is not already attached.
+   */
   public void configureMasterAccessTokenMapper() {
     var mapperTypes =
         keycloakTarget.proxy(ServerInfoResource.class).getInfo().getProtocolMapperTypes();
