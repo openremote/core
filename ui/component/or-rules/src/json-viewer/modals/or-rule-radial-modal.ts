@@ -23,7 +23,7 @@ import type { AssetDescriptor, AttributePredicate, AssetQuery, RadialGeofencePre
 import type { OrVaadinDialog } from "@openremote/or-vaadin-components/or-vaadin-dialog";
 import { i18next, translate } from "@openremote/or-translate";
 import { OrRulesJsonRuleChangedEvent } from "../or-rule-json-viewer";
-import { type OrMap, OrMapClickedEvent, type LngLatLike } from "@openremote/or-map";
+import type { OrMap, OrMapClickedEvent, LngLatLike } from "@openremote/or-map";
 import "@openremote/or-map";
 import type { OrVaadinNumberField } from "@openremote/or-vaadin-components/or-vaadin-number-field";
 import type { OrVaadinButton } from "@openremote/or-vaadin-components/or-vaadin-button";
@@ -56,20 +56,6 @@ export class OrRuleRadialModal extends translate(i18next)(OrElement) {
 
     const map = this._mapDialogElem!.querySelector(".or-map") as OrMap;
     if (map) {
-      map.addEventListener(OrMapClickedEvent.NAME, (evt: CustomEvent) => {
-        const lngLat: any = evt.detail.lngLat;
-        const latElement = this._mapDialogElem!.querySelector(".location-lat") as HTMLInputElement;
-        const lngElement = this._mapDialogElem!.querySelector(".location-lng") as HTMLInputElement;
-        latElement.value = lngLat.lat;
-        lngElement.value = lngLat.lng;
-
-        const event = new Event("change");
-        latElement.dispatchEvent(event);
-        lngElement.dispatchEvent(event);
-        this.setValuePredicateProperty("lat", lngLat.lat);
-        this.setValuePredicateProperty("lng", lngLat.lng);
-      });
-
       const latElement = this._mapDialogElem!.querySelector(".location-lat") as HTMLInputElement;
       const lngElement = this._mapDialogElem!.querySelector(".location-lng") as HTMLInputElement;
       if (lngElement.value && latElement.value) {
@@ -79,6 +65,20 @@ export class OrRuleRadialModal extends translate(i18next)(OrElement) {
         map.flyTo();
       }
     }
+  }
+
+  protected _onMapClicked(evt: OrMapClickedEvent) {
+    const { lat, lng } = evt.detail.lngLat;
+    const latElement = this._mapDialogElem!.querySelector(".location-lat") as HTMLInputElement;
+    const lngElement = this._mapDialogElem!.querySelector(".location-lng") as HTMLInputElement;
+    latElement.value = String(lat);
+    lngElement.value = String(lng);
+
+    const event = new Event("change");
+    latElement.dispatchEvent(event);
+    lngElement.dispatchEvent(event);
+    this.setValuePredicateProperty("lat", lat);
+    this.setValuePredicateProperty("lng", lng);
   }
 
   protected setValuePredicateProperty(propertyName: string, value: any) {
@@ -95,7 +95,12 @@ export class OrRuleRadialModal extends translate(i18next)(OrElement) {
 
   getDialogHTML(value: RadialGeofencePredicate) {
     return html` <div style="display:grid">
-      <or-map class="or-map" type="VECTOR" style="border: 1px solid #d5d5d5; aspect-ratio: 1/1;">
+      <or-map
+        class="or-map"
+        type="VECTOR"
+        style="border: 1px solid #d5d5d5; aspect-ratio: 1/1;"
+        @or-map-clicked=${(evt: OrMapClickedEvent) => this._onMapClicked(evt)}
+      >
         <or-map-marker
           active
           color="#FF0000"
