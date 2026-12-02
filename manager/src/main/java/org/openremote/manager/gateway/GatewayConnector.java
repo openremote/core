@@ -969,15 +969,22 @@ public class GatewayConnector {
             + getGatewayIdString());
     try {
       return assetStorageService.merge(asset, true, gatewayAsset, null);
-    } catch (AssetStorageService.GatewayAssetOwnershipException e) {
-      if (assetIdMappingVersion == 1) {
-        LOG.warning(
-            "Legacy gateway asset IDs can collide. If this is a collision, re-register the affected"
-                + " gateway to use V2 IDs. Export any required central asset history before"
-                + " removing the old registration: "
-                + getGatewayIdString());
+    } catch (RuntimeException e) {
+      String message =
+          "Failed to save gateway asset: edgeAssetId="
+              + assetId
+              + ", centralAssetId="
+              + asset.getId()
+              + ", "
+              + getGatewayIdString();
+      if (e instanceof AssetStorageService.GatewayAssetOwnershipException
+          && assetIdMappingVersion == 1) {
+        message +=
+            ". Legacy gateway asset IDs can collide. If this is a collision, re-register the"
+                + " affected gateway to use V2 IDs. Export any required central asset history"
+                + " before removing the old registration.";
       }
-      throw e;
+      throw new IllegalStateException(message, e);
     }
   }
 

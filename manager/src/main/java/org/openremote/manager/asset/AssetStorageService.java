@@ -793,7 +793,8 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                   if (requestingGatewayAsset != null) {
                     String gatewayId = requestingGatewayAsset.getId();
                     if (existingAsset != null) {
-                      requireGatewayOwnership(em, existingAsset, gatewayId, false);
+                      requireGatewayOwnership(
+                          em, existingAsset, gatewayId, false, PendingDeletion.ALLOW_SUBJECT);
                     }
                     gatewayParent =
                         em.find(Asset.class, asset.getParentId(), LockModeType.PESSIMISTIC_READ);
@@ -828,7 +829,6 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                     if (existingAsset.isDeletePending()) {
                       LOG.info("Canceling pending asset deletion: assetId=" + assetId);
                       existingAsset.setDeletePending(false);
-                      failedAssetDeleteIds.remove(assetId);
                       em.flush();
                       overrideVersionTemp = true;
                     }
@@ -1088,7 +1088,18 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                   return updatedAsset;
                 });
 
-    return assetId == null ? assetSupplier.get() : withAssetLock(assetId, assetSupplier);
+    if (assetId == null) {
+      return assetSupplier.get();
+    }
+
+    return withAssetLock(
+        assetId,
+        () -> {
+          T updatedAsset = assetSupplier.get();
+          // A failed merge leaves the pending deletion eligible for retry.
+          failedAssetDeleteIds.remove(assetId);
+          return updatedAsset;
+        });
   }
 
   /**
@@ -1332,7 +1343,8 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
 
             if (gatewayId != null) {
               for (Asset<?> asset : assets) {
-                requireGatewayOwnership(em, asset, gatewayId, false, true);
+                requireGatewayOwnership(
+                    em, asset, gatewayId, false, PendingDeletion.ALLOW_SUBJECT_AND_ANCESTORS);
               }
               assets.removeIf(Asset::isDeletePending);
             }
@@ -2168,17 +2180,23 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
    */
   public void requireGatewayOwnership(
       EntityManager em, Asset<?> asset, String gatewayId, boolean allowGateway) {
-    requireGatewayOwnership(em, asset, gatewayId, allowGateway, false);
+    requireGatewayOwnership(em, asset, gatewayId, allowGateway, PendingDeletion.REJECT);
+  }
+
+  private enum PendingDeletion {
+    REJECT,
+    ALLOW_SUBJECT,
+    ALLOW_SUBJECT_AND_ANCESTORS
   }
 
   /**
-   * Checks persisted gateway ownership, optionally accepting pending deletions during cleanup.
+   * Checks persisted gateway ownership using the pending deletion policy.
    *
    * @param em the entity manager for the active transaction that locked the subject
    * @param asset the locked asset to check
    * @param gatewayId the expected owner's central asset ID
    * @param allowGateway whether the subject may be the expected gateway itself
-   * @param allowDeletePending whether the subject and its ancestors may be pending deletion
+   * @param pendingDeletion which rows may be pending deletion
    * @throws IllegalStateException if the subject or its ancestry is invalid or disallowed
    * @throws GatewayAssetOwnershipException if the expected gateway is not the persisted owner
    */
@@ -2187,7 +2205,7 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
       Asset<?> asset,
       String gatewayId,
       boolean allowGateway,
-      boolean allowDeletePending) {
+      PendingDeletion pendingDeletion) {
     String subject =
         "gatewayId=" + gatewayId + ", assetId=" + (asset == null ? null : asset.getId());
     if (asset == null || (!allowGateway && gatewayId.equals(asset.getId()))) {
@@ -2197,7 +2215,10 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
     String owner = null;
     Asset<?> current = asset;
     while (current != null) {
-      if (!visited.add(current.getId()) || (!allowDeletePending && current.isDeletePending())) {
+      boolean pendingAllowed =
+          pendingDeletion == PendingDeletion.ALLOW_SUBJECT_AND_ANCESTORS
+              || (pendingDeletion == PendingDeletion.ALLOW_SUBJECT && current == asset);
+      if (!visited.add(current.getId()) || (current.isDeletePending() && !pendingAllowed)) {
         throw new IllegalStateException("Invalid gateway asset ancestry: " + subject);
       }
       if (current instanceof GatewayAsset) {

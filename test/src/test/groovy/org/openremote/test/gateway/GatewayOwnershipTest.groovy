@@ -341,7 +341,7 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
   }
 
   @Timeout(30)
-  def "soft deletion removes cached ownership and a delayed delete preserves restored ownership"() {
+  def "gateway saves restore a pending asset after its ancestors have been restored"() {
     given:
     def storage = container.getService(AssetStorageService)
     def persistence = container.getService(PersistenceService)
@@ -352,35 +352,61 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     conditions.eventually {
       assert gateways.isLocallyRegisteredGateway(gateway.id)
     }
-    def child = storage.merge(new ThingAsset("Restored descendant")
+    def parent = storage.merge(new ThingAsset("Pending ancestor")
             .setId(UniqueIdentifierGenerator.generateId()).setParentId(gateway.id)
+            .setRealm(realm), true, gateway, null)
+    def child = storage.merge(new ThingAsset("Restored descendant")
+            .setId(UniqueIdentifierGenerator.generateId()).setParentId(parent.id)
             .setRealm(realm), true, gateway, null)
     conditions.eventually {
       assert gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
     }
-    def setPending = { boolean pending ->
+    def markPending = { String id ->
       // Set the flag without queueing deletion so the test controls event delivery and restoration.
       persistence.doTransaction { em ->
-        em.createNativeQuery("UPDATE asset SET delete_pending = :pending WHERE id = :id")
-                .setParameter("pending", pending).setParameter("id", child.id).executeUpdate()
+        em.createNativeQuery("UPDATE asset SET delete_pending = true WHERE id = :id")
+                .setParameter("id", id).executeUpdate()
       }
     }
     def deleteEvent = new PersistenceEvent<>(PersistenceEvent.Cause.DELETE, child, null, null)
 
     when:
-    setPending(true)
+    markPending(child.id)
+    storage.failedAssetDeleteIds.add(child.id)
     gateways.processAssetPersistenceEvent(deleteEvent)
 
     then:
     gateways.getLocallyRegisteredGatewayId(child.id, null) == null
 
-    when:
-    setPending(false)
-    gateways.processAssetPersistenceEvent(new PersistenceEvent<>(
-                    PersistenceEvent.Cause.UPDATE, storage.find(child.id, true), null, null))
+    when: "the gateway attempts to restore a child under a pending ancestor"
+    markPending(parent.id)
+    storage.merge(child, true, gateway, null)
 
     then:
-    gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+    thrown(IllegalStateException)
+    storage.isDeletePending(child.id)
+    storage.failedAssetDeleteIds.contains(child.id)
+
+    when: "the gateway restores the parent but submits an invalid replacement for the child"
+    storage.merge(parent, true, gateway, null)
+    storage.merge(new RoomAsset("Wrong type").setId(child.id).setParentId(parent.id).setRealm(realm),
+            true, gateway, null)
+
+    then:
+    thrown(IllegalStateException)
+    storage.isDeletePending(child.id)
+    storage.failedAssetDeleteIds.contains(child.id)
+
+    when: "the gateway restores the child with a valid update"
+    def restored = storage.merge(child.setName("Restored"), true, gateway, null)
+
+    then:
+    restored.name == "Restored"
+    !storage.isDeletePending(child.id)
+    !storage.failedAssetDeleteIds.contains(child.id)
+    conditions.eventually {
+      assert gateways.getLocallyRegisteredGatewayId(child.id, null) == gateway.id
+    }
 
     when:
     gateways.processAssetPersistenceEvent(deleteEvent)
