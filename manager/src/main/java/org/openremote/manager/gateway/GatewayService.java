@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
 import org.apache.camel.Exchange;
 import org.apache.camel.Predicate;
 import org.apache.camel.builder.RouteBuilder;
+import org.hibernate.Session;
 import org.openremote.container.message.MessageBrokerService;
 import org.openremote.container.timer.TimerService;
 import org.openremote.manager.asset.AssetProcessingException;
@@ -63,7 +64,6 @@ import org.openremote.model.asset.impl.GatewayAsset;
 import org.openremote.model.attribute.AttributeEvent;
 import org.openremote.model.attribute.AttributeMap;
 import org.openremote.model.attribute.AttributeWriteFailure;
-import org.openremote.model.attribute.MetaMap;
 import org.openremote.model.event.shared.SharedEvent;
 import org.openremote.model.gateway.GatewayDisconnectEvent;
 import org.openremote.model.gateway.GatewayTunnelInfo;
@@ -468,12 +468,8 @@ public class GatewayService extends RouteBuilder implements ContainerService {
         assetStorageService.requireGatewayOwnership(em, asset, gatewayId, false);
       }
 
-      // Suppress agent interception without changing metadata on the managed asset.
-      if (event.getMeta().has(MetaItemType.AGENT_LINK)) {
-        MetaMap meta = new MetaMap(event.getMeta());
-        meta.remove(MetaItemType.AGENT_LINK);
-        event.setMeta(meta);
-      }
+      // Suppress agent interception. Attribute processing loads the asset read-only.
+      event.getMeta().remove(MetaItemType.AGENT_LINK);
       return false;
     }
 
@@ -1160,9 +1156,13 @@ public class GatewayService extends RouteBuilder implements ContainerService {
       // transaction and let database failures propagate so the transaction can roll back.
       GatewayAsset persisted = em.find(GatewayAsset.class, gateway.getId());
       em.refresh(persisted, LockModeType.PESSIMISTIC_WRITE);
+      // Attribute processing loaded this asset read-only. Only the credential repair is a write.
+      Session session = em.unwrap(Session.class);
+      session.setReadOnly(persisted, false);
       persisted.setClientId(clientId);
       persisted.setClientSecret(secret);
       em.flush();
+      session.setReadOnly(persisted, true);
     }
 
     LOG.info("Created gateway keycloak client for gateway id: " + gateway.getId());

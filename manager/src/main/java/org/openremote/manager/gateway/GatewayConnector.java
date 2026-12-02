@@ -984,8 +984,7 @@ public class GatewayConnector {
                 + " affected gateway to use V2 IDs. Export any required central asset history"
                 + " before removing the old registration.";
       }
-      LOG.warning(message);
-      throw e;
+      throw new IllegalStateException(message, e);
     }
   }
 

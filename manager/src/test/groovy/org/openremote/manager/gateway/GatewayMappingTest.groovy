@@ -53,7 +53,7 @@ class GatewayMappingTest extends Specification {
   static final String OTHER = "4HQRYPyyW46j5pWoaKz0B3"
   static final String EDGE = "0123456789ABCDEFGHIJKL"
 
-  def "gateway attribute interception removes the agent link only from the event"() {
+  def "gateway attribute interception removes the agent link before further processing"() {
     given:
     def storage = Mock(AssetStorageService)
     def em = Mock(EntityManager)
@@ -74,7 +74,6 @@ class GatewayMappingTest extends Specification {
     (fromGateway ? 1 : 0) * storage.requireGatewayOwnership(em, asset, GATEWAY, false)
     !intercepted
     !event.meta.has(MetaItemType.AGENT_LINK)
-    attribute.hasMeta(MetaItemType.AGENT_LINK)
 
     where:
     fromGateway << [true, false]
