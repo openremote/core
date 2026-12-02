@@ -81,6 +81,16 @@ public abstract class MQTTHandler {
     return 0;
   }
 
+  /**
+   * Gets the handlers that this handler replaces, allowing a custom project to take over a topic
+   * of a built-in handler. Replaced handlers are discarded when the handlers are loaded, so they are
+   * never initialized or started and never consume any messages. A handler that extends another
+   * loaded handler replaces it implicitly, so it does not need to declare it here.
+   */
+  public Set<Class<? extends MQTTHandler>> getReplacedHandlers() {
+    return Set.of();
+  }
+
   /** Provides a name to identify this custom handler for logging purposes etc. */
   public String getName() {
     return this.getClass().getSimpleName();

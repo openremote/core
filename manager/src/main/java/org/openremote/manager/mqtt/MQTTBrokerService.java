@@ -274,9 +274,12 @@ public class MQTTBrokerService extends RouteBuilder
     serverConfiguration.setAuthenticationCacheSize(0);
     serverConfiguration.setAuthorizationCacheSize(0);
 
-    // Load custom handlers
+    // Load custom handlers, discarding any that have been replaced by another handler
+    List<MQTTHandler> loadedHandlers =
+        stream(ServiceLoader.load(MQTTHandler.class).spliterator(), false).toList();
     this.customHandlers =
-        stream(ServiceLoader.load(MQTTHandler.class).spliterator(), false)
+        loadedHandlers.stream()
+            .filter(handler -> !isHandlerReplaced(handler, loadedHandlers))
             .sorted(Comparator.comparingInt(MQTTHandler::getPriority))
             .collect(Collectors.toList());
 
@@ -586,6 +589,33 @@ public class MQTTBrokerService extends RouteBuilder
         break;
       }
     }
+  }
+
+  /**
+   * A handler is replaced when another loaded handler declares it in {@link
+   * MQTTHandler#getReplacedHandlers} or extends it.
+   */
+  protected static boolean isHandlerReplaced(MQTTHandler handler, List<MQTTHandler> handlers) {
+    Class<?> handlerClass = handler.getClass();
+    return handlers.stream()
+        .filter(other -> other.getClass() != handlerClass)
+        .filter(
+            other ->
+                other.getReplacedHandlers().contains(handlerClass)
+                    || handlerClass.isAssignableFrom(other.getClass()))
+        .findFirst()
+        .map(
+            replacement -> {
+              LOG.log(
+                  INFO,
+                  "MQTT handler '"
+                      + handler.getName()
+                      + "' replaced by '"
+                      + replacement.getName()
+                      + "'");
+              return true;
+            })
+        .orElse(false);
   }
 
   public Iterable<MQTTHandler> getCustomHandlers() {
