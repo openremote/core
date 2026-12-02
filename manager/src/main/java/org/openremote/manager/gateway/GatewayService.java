@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
 import org.apache.camel.Exchange;
 import org.apache.camel.Predicate;
 import org.apache.camel.builder.RouteBuilder;
+import org.hibernate.Session;
 import org.openremote.container.message.MessageBrokerService;
 import org.openremote.container.timer.TimerService;
 import org.openremote.manager.asset.AssetProcessingException;
@@ -456,21 +457,18 @@ public class GatewayService extends RouteBuilder implements ContainerService {
   public boolean onAttributeEventIntercepted(EntityManager em, AttributeEvent event)
       throws AssetProcessingException {
 
-    // The authenticated connector's identity survives queuing until this transaction.
-    if (event.getSource() != null
-        && event.getSource().startsWith(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX)) {
-      String gatewayId =
-          event.getSource().substring(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX.length());
-      // Asset processing already acquired the write lock in this transaction.
-      Asset<?> asset = em.find(Asset.class, event.getId());
-      assetStorageService.requireGatewayOwnership(em, asset, gatewayId, false);
-      event.getMeta().remove(MetaItemType.AGENT_LINK);
-      return false;
-    }
+    String source = event.getSource();
+    boolean fromGateway =
+        source != null && source.startsWith(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX);
+    if (fromGateway || getClass().getSimpleName().equals(source)) {
+      if (fromGateway) {
+        String gatewayId = source.substring(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX.length());
+        // Asset processing already acquired the write lock in this transaction.
+        Asset<?> asset = em.find(Asset.class, event.getId());
+        assetStorageService.requireGatewayOwnership(em, asset, gatewayId, false);
+      }
 
-    // Internal status updates for the registration itself.
-    if (getClass().getSimpleName().equals(event.getSource())) {
-      // Clear out agentlink meta so agent interceptor doesn't try intercepting the event
+      // Suppress agent interception. Attribute processing loads the asset read-only.
       event.getMeta().remove(MetaItemType.AGENT_LINK);
       return false;
     }
@@ -1158,9 +1156,13 @@ public class GatewayService extends RouteBuilder implements ContainerService {
       // transaction and let database failures propagate so the transaction can roll back.
       GatewayAsset persisted = em.find(GatewayAsset.class, gateway.getId());
       em.refresh(persisted, LockModeType.PESSIMISTIC_WRITE);
+      // Attribute processing loaded this asset read-only. Only the credential repair is a write.
+      Session session = em.unwrap(Session.class);
+      session.setReadOnly(persisted, false);
       persisted.setClientId(clientId);
       persisted.setClientSecret(secret);
       em.flush();
+      session.setReadOnly(persisted, true);
     }
 
     LOG.info("Created gateway keycloak client for gateway id: " + gateway.getId());

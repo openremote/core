@@ -36,6 +36,7 @@ import org.apache.camel.FluentProducerTemplate;
 import org.apache.camel.ServiceStatus;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.builder.RouteConfigurationBuilder;
+import org.hibernate.jpa.AvailableHints;
 import org.openremote.container.message.MessageBrokerService;
 import org.openremote.container.persistence.PersistenceService;
 import org.openremote.container.timer.TimerService;
@@ -490,7 +491,14 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
                             ? LockModeType.PESSIMISTIC_WRITE
                             : LockModeType.NONE;
                     // TODO: Retrieve optimized DTO rather than whole asset
-                    Asset<?> asset = em.find(Asset.class, event.getId(), lockMode);
+                    // Interceptors can mutate the asset or event in memory. Persist the value
+                    // separately through updateAttributeValue.
+                    Asset<?> asset =
+                        em.find(
+                            Asset.class,
+                            event.getId(),
+                            lockMode,
+                            Map.of(AvailableHints.HINT_READ_ONLY, true));
 
                     // Treat pending deletion as missing so queued events cannot modify the asset.
                     if (asset == null || asset.isDeletePending()) {
