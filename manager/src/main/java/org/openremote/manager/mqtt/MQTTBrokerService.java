@@ -459,7 +459,8 @@ public class MQTTBrokerService extends RouteBuilder
     LOG.log(DEBUG, "Stopped MQTT broker");
 
     // Stop the running handlers in reverse order (customHandlers is already sorted by priority)
-    customHandlers.reversed()
+    customHandlers
+        .reversed()
         .forEach(
             handler -> {
               try {
