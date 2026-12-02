@@ -88,6 +88,8 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
 
   private static final String MASTER_TOKEN_ROLE_FILTER = "openremote-master-token-role-filter";
   private static final String OPENID_CONNECT = "openid-connect";
+  private static final String INCLUDE_IN_ACCESS_TOKEN = "access.token.claim";
+  private static final String INCLUDE_IN_INTROSPECTION = "introspection.token.claim";
   private static final Logger LOG =
       Logger.getLogger(ManagerKeycloakIdentityProvider.class.getName());
   public static final String REALM_KEYCLOAK_THEME_SUFFIX = "_REALM_KEYCLOAK_THEME";
@@ -162,9 +164,9 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
    * Enables the Keycloak role filter for the {@code openremote} client in the master realm.
    *
    * <p>The master {@code admin} role inherits management roles from every realm. The filter
-   * excludes those client roles and their audiences from access tokens and introspection
-   * responses, so adding realms does not inflate tokens. The standard {@code roles} scope still
-   * supplies realm roles and application client roles and audiences.
+   * excludes those client roles and their audiences from access tokens and introspection responses,
+   * so adding realms does not inflate tokens. The standard {@code roles} scope still supplies realm
+   * roles and application client roles and audiences.
    *
    * <p>Called at Manager startup after setup tasks have run, so the client is available on both
    * fresh installs and upgrades. The mapper is added only when Keycloak advertises it, the client
@@ -199,7 +201,9 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
           mapper.setProtocol(OPENID_CONNECT);
           mapper.setProtocolMapper(MASTER_TOKEN_ROLE_FILTER);
           mapper.setConfig(
-              Map.of("access.token.claim", "true", "introspection.token.claim", "true"));
+              Map.of(
+                  INCLUDE_IN_ACCESS_TOKEN, Boolean.TRUE.toString(),
+                  INCLUDE_IN_INTROSPECTION, Boolean.TRUE.toString()));
 
           try (Response response = mappers.createMapper(mapper)) {
             int status = response.getStatus();
