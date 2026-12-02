@@ -86,6 +86,8 @@ import org.openremote.model.util.ValueUtil;
 public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
     implements ManagerIdentityProvider {
 
+  private static final String MASTER_TOKEN_ROLE_FILTER = "openremote-master-token-role-filter";
+  private static final String OPENID_CONNECT = "openid-connect";
   private static final Logger LOG =
       Logger.getLogger(ManagerKeycloakIdentityProvider.class.getName());
   public static final String REALM_KEYCLOAK_THEME_SUFFIX = "_REALM_KEYCLOAK_THEME";
@@ -154,6 +156,53 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
     validRedirectUris.add("/*");
     validRedirectUris.addAll(
         WebService.getExternalHostnames().stream().map(host -> "https://" + host + "/*").toList());
+  }
+
+  public void configureMasterAccessTokenMapper() {
+    var mapperTypes =
+        keycloakTarget.proxy(ServerInfoResource.class).getInfo().getProtocolMapperTypes();
+    if (mapperTypes == null
+        || mapperTypes.getOrDefault(OPENID_CONNECT, List.of()).stream()
+            .noneMatch(mapper -> MASTER_TOKEN_ROLE_FILTER.equals(mapper.getId()))) {
+      LOG.info("Keycloak does not provide the OpenRemote master token role filter");
+      return;
+    }
+
+    getRealms(
+        realms -> {
+          var clients = realms.realm(MASTER_REALM).clients();
+          var existing = clients.findByClientId(KEYCLOAK_CLIENT_ID);
+          if (existing.isEmpty()) {
+            return null;
+          }
+
+          var mappers = clients.get(existing.getFirst().getId()).getProtocolMappers();
+          if (mappers.getMappers().stream()
+              .anyMatch(mapper -> MASTER_TOKEN_ROLE_FILTER.equals(mapper.getProtocolMapper()))) {
+            return null;
+          }
+
+          var mapper = new ProtocolMapperRepresentation();
+          mapper.setName("OpenRemote master token role filter");
+          mapper.setProtocol(OPENID_CONNECT);
+          mapper.setProtocolMapper(MASTER_TOKEN_ROLE_FILTER);
+          mapper.setConfig(
+              Map.of("access.token.claim", "true", "introspection.token.claim", "true"));
+
+          try (Response response = mappers.createMapper(mapper)) {
+            int status = response.getStatus();
+            if (status != Response.Status.CREATED.getStatusCode()
+                && !(status == Response.Status.CONFLICT.getStatusCode()
+                    && mappers.getMappers().stream()
+                        .anyMatch(
+                            installed ->
+                                MASTER_TOKEN_ROLE_FILTER.equals(installed.getProtocolMapper())))) {
+              throw new IllegalStateException(
+                  "Could not enable the OpenRemote master token role filter (HTTP " + status + ")");
+            }
+          }
+          return null;
+        });
   }
 
   @Override
