@@ -3,8 +3,6 @@
   "version": "1.28.0-snapshot",
   "description": "OpenRemote app template",
   "customElements": "build/custom-elements.json",
-  "author": "OpenRemote",
-  "license": "AGPL-3.0-or-later",
   "main": "build/dist/umd/index.bundle.js",
   "module": "build/lib/index.js",
   "exports": {
@@ -32,6 +30,9 @@
     "test": "echo \"No tests\" && exit 0",
     "prepack": "npx tsc -b && npx rspack"
   },
+  "author": "OpenRemote",
+  "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
   "dependencies": {
     "@openremote/core": "workspace:*",
     "@openremote/model": "workspace:*",
