@@ -810,11 +810,11 @@ public class AgentService extends RouteBuilder implements ContainerService {
   protected Map<String, Agent<?, ?, ?>> getAgents() {
     synchronized (agentLock) {
       if (agentMap == null) {
+        // A mirrored agent can be in the database before its ownership reaches the gateway cache.
         agentMap =
             assetStorageService.findAll(new AssetQuery().types(Agent.class)).stream()
                 .filter(
-                    asset ->
-                        gatewayService.getLocallyRegisteredGatewayId(asset.getId(), null) == null)
+                    asset -> gatewayService.getRegisteredGatewayAncestor(asset.getPath()) == null)
                 .collect(Collectors.toConcurrentMap(Asset::getId, agent -> (Agent<?, ?, ?>) agent));
       }
       return agentMap;
@@ -868,8 +868,7 @@ public class AgentService extends RouteBuilder implements ContainerService {
 
     Runnable task =
         () -> {
-          if (parentId != null
-              && gatewayService.getLocallyRegisteredGatewayId(parentId, null) != null) {
+          if (gatewayService.isGatewayAssetOrDescendant(parentId)) {
             // TODO: Implement gateway instance discovery using client event bus
             return;
           }
@@ -919,7 +918,7 @@ public class AgentService extends RouteBuilder implements ContainerService {
       Runnable task =
           () -> {
             try {
-              if (gatewayService.getLocallyRegisteredGatewayId(agent.getId(), null) != null) {
+              if (gatewayService.isGatewayAssetOrDescendant(agent.getId())) {
                 // TODO: Implement gateway instance discovery using client event bus
                 return;
               }
@@ -965,7 +964,7 @@ public class AgentService extends RouteBuilder implements ContainerService {
       Runnable task =
           () -> {
             try {
-              if (gatewayService.getLocallyRegisteredGatewayId(agent.getId(), null) != null) {
+              if (gatewayService.isGatewayAssetOrDescendant(agent.getId())) {
                 // TODO: Implement gateway instance discovery using client event bus
                 return;
               }

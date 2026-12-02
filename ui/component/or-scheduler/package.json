@@ -22,8 +22,8 @@
     "prepack": "npx rspack"
   },
   "author": "OpenRemote",
-  "license": "AGPL-3.0-or-later",
   "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
   "dependencies": {
     "@openremote/core": "workspace:*",
     "@openremote/model": "workspace:*",
