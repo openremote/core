@@ -275,15 +275,15 @@ public class MQTTBrokerService extends RouteBuilder
     serverConfiguration.setAuthorizationCacheSize(0);
 
     // Load custom handlers, discarding any that have been replaced by another handler
-    List<MQTTHandler> loadedHandlers =
-        stream(ServiceLoader.load(MQTTHandler.class).spliterator(), false).toList();
     this.customHandlers =
-        loadedHandlers.stream()
-            .filter(handler -> !isHandlerReplaced(handler, loadedHandlers))
-            .sorted(Comparator.comparingInt(MQTTHandler::getPriority))
-            .collect(Collectors.toList());
+        selectHandlers(stream(ServiceLoader.load(MQTTHandler.class).spliterator(), false).toList());
 
-    // Init each custom handler
+    initHandlers(container, serverConfiguration);
+  }
+
+  /** Initializes the selected handlers in priority order. */
+  protected void initHandlers(Container container, Configuration serverConfiguration)
+      throws Exception {
     for (MQTTHandler handler : customHandlers) {
       try {
         handler.init(container, serverConfiguration);
@@ -364,7 +364,11 @@ public class MQTTBrokerService extends RouteBuilder
     serverLocator = ActiveMQClient.createServerLocator("vm://0").setProducerWindowSize(-1);
     sessionFactory = serverLocator.createSessionFactory();
 
-    // Start each custom handler
+    startHandlers(container);
+  }
+
+  /** Starts the selected handlers in priority order. */
+  protected void startHandlers(Container container) throws Exception {
     for (MQTTHandler handler : customHandlers) {
       try {
         handler.start(container);
@@ -458,7 +462,14 @@ public class MQTTBrokerService extends RouteBuilder
     server.stop();
     LOG.log(DEBUG, "Stopped MQTT broker");
 
-    // Stop the running handlers in reverse order (customHandlers is already sorted by priority)
+    stopHandlers();
+  }
+
+  /**
+   * Stops the selected handlers in reverse priority order; an exception from one handler is logged
+   * and does not prevent the others from stopping.
+   */
+  protected void stopHandlers() {
     customHandlers
         .reversed()
         .forEach(
@@ -593,30 +604,93 @@ public class MQTTBrokerService extends RouteBuilder
   }
 
   /**
-   * A handler is replaced when another loaded handler declares it in {@link
-   * MQTTHandler#getReplacedHandlers} or extends it.
+   * Selects the handlers to run from those loaded, sorted by priority. A handler is discarded when
+   * another loaded handler declares its class in {@link MQTTHandler#getReplacedHandlers}; extending
+   * a handler does not replace it. A handler declaring its own class is ignored.
+   *
+   * @throws IllegalStateException if the replacement declarations form a cycle, as no handler in
+   *     the cycle could otherwise run
    */
-  protected static boolean isHandlerReplaced(MQTTHandler handler, List<MQTTHandler> handlers) {
-    Class<?> handlerClass = handler.getClass();
-    return handlers.stream()
-        .filter(other -> other.getClass() != handlerClass)
+  protected static List<MQTTHandler> selectHandlers(List<MQTTHandler> loadedHandlers) {
+    Map<Class<? extends MQTTHandler>, List<Class<? extends MQTTHandler>>> replacements =
+        new LinkedHashMap<>();
+    for (MQTTHandler handler : loadedHandlers) {
+      replacements.putIfAbsent(handler.getClass(), new ArrayList<>());
+    }
+    for (MQTTHandler handler : loadedHandlers) {
+      for (Class<? extends MQTTHandler> replaced : handler.getReplacedHandlers()) {
+        if (replaced != handler.getClass() && replacements.containsKey(replaced)) {
+          replacements.get(handler.getClass()).add(replaced);
+        }
+      }
+    }
+
+    throwIfReplacementCycle(replacements);
+
+    Map<Class<? extends MQTTHandler>, MQTTHandler> replacedBy = new HashMap<>();
+    for (MQTTHandler handler : loadedHandlers) {
+      for (Class<? extends MQTTHandler> replaced : replacements.get(handler.getClass())) {
+        replacedBy.putIfAbsent(replaced, handler);
+      }
+    }
+
+    return loadedHandlers.stream()
         .filter(
-            other ->
-                other.getReplacedHandlers().contains(handlerClass)
-                    || handlerClass.isAssignableFrom(other.getClass()))
-        .findFirst()
-        .map(
-            replacement -> {
-              LOG.log(
-                  INFO,
-                  "MQTT handler '"
-                      + handler.getName()
-                      + "' replaced by '"
-                      + replacement.getName()
-                      + "'");
-              return true;
+            handler -> {
+              MQTTHandler replacement = replacedBy.get(handler.getClass());
+              if (replacement != null) {
+                LOG.log(
+                    INFO,
+                    "MQTT handler '"
+                        + handler.getName()
+                        + "' replaced by '"
+                        + replacement.getName()
+                        + "'");
+              }
+              return replacement == null;
             })
-        .orElse(false);
+        .sorted(Comparator.comparingInt(MQTTHandler::getPriority))
+        .collect(Collectors.toList());
+  }
+
+  protected static void throwIfReplacementCycle(
+      Map<Class<? extends MQTTHandler>, List<Class<? extends MQTTHandler>>> replacements) {
+    Set<Class<? extends MQTTHandler>> visited = new HashSet<>();
+    for (Class<? extends MQTTHandler> start : replacements.keySet()) {
+      findReplacementCycle(start, replacements, visited, new ArrayList<>())
+          .ifPresent(
+              cycle -> {
+                throw new IllegalStateException(
+                    "MQTT handlers declare a replacement cycle, so none of them could run: "
+                        + cycle.stream().map(Class::getName).collect(Collectors.joining(" -> ")));
+              });
+    }
+  }
+
+  private static Optional<List<Class<? extends MQTTHandler>>> findReplacementCycle(
+      Class<? extends MQTTHandler> current,
+      Map<Class<? extends MQTTHandler>, List<Class<? extends MQTTHandler>>> replacements,
+      Set<Class<? extends MQTTHandler>> visited,
+      List<Class<? extends MQTTHandler>> path) {
+    int index = path.indexOf(current);
+    if (index >= 0) {
+      List<Class<? extends MQTTHandler>> cycle = new ArrayList<>(path.subList(index, path.size()));
+      cycle.add(current);
+      return Optional.of(cycle);
+    }
+    if (!visited.add(current)) {
+      return Optional.empty();
+    }
+    path.add(current);
+    for (Class<? extends MQTTHandler> replaced : replacements.get(current)) {
+      Optional<List<Class<? extends MQTTHandler>>> cycle =
+          findReplacementCycle(replaced, replacements, visited, path);
+      if (cycle.isPresent()) {
+        return cycle;
+      }
+    }
+    path.remove(path.size() - 1);
+    return Optional.empty();
   }
 
   public Iterable<MQTTHandler> getCustomHandlers() {
