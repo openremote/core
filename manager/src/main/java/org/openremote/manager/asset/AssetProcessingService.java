@@ -540,13 +540,14 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
 
                     AttributeEvent enrichedEvent =
                         new AttributeEvent(
-                            asset,
-                            attribute,
-                            event.getSource(),
-                            event.getValue().orElse(null),
-                            event.getTimestamp(),
-                            attribute.getValue().orElse(null),
-                            attribute.getTimestamp().orElse(0L));
+                                asset,
+                                attribute,
+                                event.getSource(),
+                                event.getValue().orElse(null),
+                                event.getTimestamp(),
+                                attribute.getValue().orElse(null),
+                                attribute.getTimestamp().orElse(0L))
+                            .setOptimisticWriteSource(event.getOptimisticWriteSource());
 
                     // Do standard JSR-380 validation on the event
                     Set<ConstraintViolation<AttributeEvent>> validationFailures =
