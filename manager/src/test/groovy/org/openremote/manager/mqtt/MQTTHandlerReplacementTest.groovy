@@ -20,10 +20,12 @@ package org.openremote.manager.mqtt
 
 import io.netty.buffer.ByteBuf
 import org.apache.activemq.artemis.core.config.Configuration
+import org.apache.activemq.artemis.core.server.embedded.EmbeddedActiveMQ
 import org.apache.activemq.artemis.spi.core.protocol.RemotingConnection
 import org.openremote.container.security.AuthContext
 import org.openremote.model.Container
 import org.openremote.model.protocol.mqtt.Topic
+import org.openremote.model.util.Debouncer
 import spock.lang.Specification
 
 import java.util.logging.Logger
@@ -39,12 +41,14 @@ class MQTTHandlerReplacementTest extends Specification {
     def broker = new MQTTBrokerService()
     def container = Stub(Container)
     def configuration = Stub(Configuration)
+    broker.server = Stub(EmbeddedActiveMQ)
+    broker.userAssetDisconnectDebouncer = Stub(Debouncer)
 
-    when: "the handlers are selected and taken through their lifecycle"
+    when: "the handlers are selected and taken through their lifecycle, stopping through the broker as the container does"
     broker.customHandlers = MQTTBrokerService.selectHandlers([builtIn, peer, replacement])
     broker.initHandlers(container, configuration)
     broker.startHandlers(container)
-    broker.stopHandlers()
+    broker.stop(container)
 
     then: "the replaced handler is discarded and the others run in priority order"
     broker.customHandlers == [replacement, peer]
