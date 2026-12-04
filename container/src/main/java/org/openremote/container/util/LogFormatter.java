@@ -18,6 +18,7 @@
  */
 package org.openremote.container.util;
 
+import io.opentelemetry.api.trace.Span;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.Instant;
@@ -48,7 +49,7 @@ public class LogFormatter extends Formatter {
     sb.append(TextUtil.pad(TextUtil.truncate(record.getLoggerName(), 40, true), 40));
     sb.append(" : ");
     sb.append(formatMessage(record));
-
+    appendTraceContext(sb);
     sb.append("\n");
 
     Throwable throwable = record.getThrown();
@@ -59,6 +60,14 @@ public class LogFormatter extends Formatter {
     }
 
     return sb.toString();
+  }
+
+  static void appendTraceContext(StringBuilder sb) {
+    var context = Span.current().getSpanContext();
+    if (context.isValid()) {
+      sb.append(" trace_id=").append(context.getTraceId());
+      sb.append(" span_id=").append(context.getSpanId());
+    }
   }
 
   protected OffsetDateTime fromMillis(long epochMillis) {
