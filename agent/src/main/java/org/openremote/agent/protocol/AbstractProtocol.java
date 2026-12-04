@@ -169,7 +169,11 @@ public abstract class AbstractProtocol<T extends Agent<T, ?, U>, U extends Agent
       doLinkedAttributeWrite(agent.getAgentLink(event), event, ignoreAndConverted.value);
 
       if (agent.isUpdateOnWrite().orElse(false) || agentLink.getUpdateOnWrite().orElse(false)) {
-        updateLinkedAttribute(event.getRef(), ignoreAndConverted.value);
+        updateLinkedAttribute(
+            event.getRef(),
+            ignoreAndConverted.value,
+            timerService.getCurrentTimeMillis(),
+            Objects.toString(event.getSource(), ""));
       }
     }
   }
@@ -204,6 +208,11 @@ public abstract class AbstractProtocol<T extends Agent<T, ?, U>, U extends Agent
   @Override
   public final void updateLinkedAttribute(
       final AttributeRef attributeRef, final Object value, long timestamp) {
+    updateLinkedAttribute(attributeRef, value, timestamp, null);
+  }
+
+  private void updateLinkedAttribute(
+      AttributeRef attributeRef, Object value, long timestamp, String optimisticWriteSource) {
     Attribute<?> attribute = linkedAttributes.get(attributeRef);
 
     if (attribute == null) {
@@ -225,7 +234,8 @@ public abstract class AbstractProtocol<T extends Agent<T, ?, U>, U extends Agent
     }
 
     AttributeEvent attributeEvent =
-        new AttributeEvent(attributeRef, ignoreAndConverted.value, timestamp);
+        new AttributeEvent(attributeRef, ignoreAndConverted.value, timestamp)
+            .setOptimisticWriteSource(optimisticWriteSource);
     LOG.log(System.Logger.Level.TRACE, () -> "Sending linked attribute update: " + attributeEvent);
     assetService.sendAttributeEvent(attributeEvent);
   }
