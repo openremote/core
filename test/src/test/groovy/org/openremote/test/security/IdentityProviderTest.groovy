@@ -46,6 +46,7 @@ import static org.openremote.container.security.keycloak.KeycloakIdentityProvide
 
 class IdentityProviderTest extends Specification implements ManagerContainerTrait {
 
+  private static final String ROLE_RESTORER = "openremote-master-token-role-restorer"
   private static final String ROLE_FILTER = "openremote-master-token-role-filter"
 
   @Shared
@@ -118,6 +119,10 @@ class IdentityProviderTest extends Specification implements ManagerContainerTrai
 
     expect: "clean setup attaches the filter and keeps the stock scope"
     client.protocolMappers.mappers.count { it.protocolMapper == ROLE_FILTER } == 1
+    client.protocolMappers.mappers.count { it.protocolMapper == ROLE_RESTORER } == 1
+    client.protocolMappers.mappers.find {
+      it.protocolMapper == ROLE_FILTER
+    }.config["lightweight.claim"] == "true"
     client.defaultClientScopes.any { it.name == "roles" }
 
     when: "an existing installation still issues unfiltered tokens"
@@ -146,6 +151,10 @@ class IdentityProviderTest extends Specification implements ManagerContainerTrai
 
     then:
     client.protocolMappers.mappers.count { it.protocolMapper == ROLE_FILTER } == 1
+    client.protocolMappers.mappers.count { it.protocolMapper == ROLE_RESTORER } == 1
+    client.protocolMappers.mappers.find {
+      it.protocolMapper == ROLE_FILTER
+    }.config["lightweight.claim"] == "true"
     client.defaultClientScopes.any { it.name == "roles" }
     beforeClaims.realm_access.roles.contains(Constants.SUPER_USER_REALM_ROLE)
     beforeClaims.resource_access.openremote.roles.contains(ClientRole.READ_ASSETS.value)

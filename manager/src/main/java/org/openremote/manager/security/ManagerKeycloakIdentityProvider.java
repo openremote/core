@@ -87,9 +87,16 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
     implements ManagerIdentityProvider {
 
   private static final String MASTER_TOKEN_ROLE_FILTER = "openremote-master-token-role-filter";
+  private static final String MASTER_TOKEN_ROLE_RESTORER = "openremote-master-token-role-restorer";
   private static final String OPENID_CONNECT = "openid-connect";
-  private static final String INCLUDE_IN_ACCESS_TOKEN = "access.token.claim";
-  private static final String INCLUDE_IN_INTROSPECTION = "introspection.token.claim";
+  private static final Map<String, String> MASTER_TOKEN_FILTER_CONFIG =
+      Map.of(
+          "access.token.claim",
+          "true",
+          "introspection.token.claim",
+          "true",
+          "lightweight.claim",
+          "true");
   private static final Logger LOG =
       Logger.getLogger(ManagerKeycloakIdentityProvider.class.getName());
   public static final String REALM_KEYCLOAK_THEME_SUFFIX = "_REALM_KEYCLOAK_THEME";
@@ -169,16 +176,20 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
    * roles and application client roles and audiences.
    *
    * <p>Called at Manager startup after setup tasks have run, so the client is available on both
-   * fresh installs and upgrades. The mapper is added only when Keycloak advertises it, the client
-   * exists, and the mapper is not already attached.
+   * fresh installs and upgrades. Both mappers are required to keep filtering local to access tokens
+   * and introspection responses.
    */
   public void configureMasterAccessTokenMapper() {
     var mapperTypes =
         keycloakTarget.proxy(ServerInfoResource.class).getInfo().getProtocolMapperTypes();
-    if (mapperTypes == null
-        || mapperTypes.getOrDefault(OPENID_CONNECT, List.of()).stream()
-            .noneMatch(mapper -> MASTER_TOKEN_ROLE_FILTER.equals(mapper.getId()))) {
-      LOG.info("Keycloak does not provide the OpenRemote master token role filter");
+    var available =
+        mapperTypes == null
+            ? Set.<String>of()
+            : mapperTypes.getOrDefault(OPENID_CONNECT, List.of()).stream()
+                .map(mapper -> mapper.getId())
+                .collect(Collectors.toSet());
+    if (!available.containsAll(Set.of(MASTER_TOKEN_ROLE_FILTER, MASTER_TOKEN_ROLE_RESTORER))) {
+      LOG.info("Keycloak does not provide both OpenRemote master token role mappers");
       return;
     }
 
@@ -191,34 +202,77 @@ public class ManagerKeycloakIdentityProvider extends KeycloakIdentityProvider
           }
 
           var mappers = clients.get(existing.getFirst().getId()).getProtocolMappers();
-          if (mappers.getMappers().stream()
-              .anyMatch(mapper -> MASTER_TOKEN_ROLE_FILTER.equals(mapper.getProtocolMapper()))) {
-            return null;
-          }
-
-          var mapper = new ProtocolMapperRepresentation();
-          mapper.setName("OpenRemote master token role filter");
-          mapper.setProtocol(OPENID_CONNECT);
-          mapper.setProtocolMapper(MASTER_TOKEN_ROLE_FILTER);
-          mapper.setConfig(
-              Map.of(
-                  INCLUDE_IN_ACCESS_TOKEN, Boolean.TRUE.toString(),
-                  INCLUDE_IN_INTROSPECTION, Boolean.TRUE.toString()));
-
-          try (Response response = mappers.createMapper(mapper)) {
-            int status = response.getStatus();
-            if (status != Response.Status.CREATED.getStatusCode()
-                && !(status == Response.Status.CONFLICT.getStatusCode()
-                    && mappers.getMappers().stream()
-                        .anyMatch(
-                            installed ->
-                                MASTER_TOKEN_ROLE_FILTER.equals(installed.getProtocolMapper())))) {
-              throw new IllegalStateException(
-                  "Could not enable the OpenRemote master token role filter (HTTP " + status + ")");
-            }
-          }
+          ensureMasterTokenMapper(
+              mappers,
+              MASTER_TOKEN_ROLE_RESTORER,
+              "OpenRemote master token role restorer",
+              Map.of());
+          ensureMasterTokenMapper(
+              mappers,
+              MASTER_TOKEN_ROLE_FILTER,
+              "OpenRemote master token role filter",
+              MASTER_TOKEN_FILTER_CONFIG);
           return null;
         });
+  }
+
+  private void ensureMasterTokenMapper(
+      ProtocolMappersResource mappers, String provider, String name, Map<String, String> required) {
+    var installed = mappers.getMappers();
+    var existing =
+        installed.stream()
+            .filter(mapper -> provider.equals(mapper.getProtocolMapper()))
+            .findFirst();
+    if (existing.isEmpty()) {
+      var newMapper = new ProtocolMapperRepresentation();
+      newMapper.setName(name);
+      newMapper.setProtocol(OPENID_CONNECT);
+      newMapper.setProtocolMapper(provider);
+      newMapper.setConfig(required);
+      try (Response response = mappers.createMapper(newMapper)) {
+        int status = response.getStatus();
+        if (status == Response.Status.CREATED.getStatusCode()) {
+          return;
+        }
+        if (status != Response.Status.CONFLICT.getStatusCode()) {
+          throw new IllegalStateException(
+              "Could not enable mapper '%s' on master/openremote (HTTP %d)"
+                  .formatted(name, status));
+        }
+      }
+
+      installed = mappers.getMappers();
+      existing =
+          installed.stream()
+              .filter(mapper -> provider.equals(mapper.getProtocolMapper()))
+              .findFirst();
+      if (existing.isEmpty()) {
+        var collision =
+            installed.stream().filter(mapper -> name.equals(mapper.getName())).findFirst();
+        if (collision.isPresent()) {
+          throw new IllegalStateException(
+              "Mapper '%s' on master/openremote is used by provider '%s'. Rename it and restart the Manager."
+                  .formatted(name, collision.get().getProtocolMapper()));
+        }
+        throw new IllegalStateException(
+            "Could not enable mapper '%s' on master/openremote (HTTP 409)".formatted(name));
+      }
+    }
+
+    var mapper = existing.get();
+    var config = new HashMap<>(Optional.ofNullable(mapper.getConfig()).orElseGet(Map::of));
+    for (var entry : required.entrySet()) {
+      String configured = config.putIfAbsent(entry.getKey(), entry.getValue());
+      if (configured != null && !entry.getValue().equals(configured)) {
+        throw new IllegalStateException(
+            "Mapper '%s' on master/openremote requires %s=%s. Correct the setting and restart the Manager."
+                .formatted(mapper.getName(), entry.getKey(), entry.getValue()));
+      }
+    }
+    if (!required.isEmpty() && !config.equals(mapper.getConfig())) {
+      mapper.setConfig(config);
+      mappers.update(mapper.getId(), mapper);
+    }
   }
 
   @Override

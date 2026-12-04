@@ -37,6 +37,7 @@ import static org.openremote.model.Constants.MASTER_REALM
 
 class ManagerKeycloakIdentityProviderTest extends Specification {
 
+  private static final String ROLE_RESTORER = "openremote-master-token-role-restorer"
   private static final String ROLE_FILTER = "openremote-master-token-role-filter"
 
   private final ResteasyWebTarget target = Mock()
@@ -46,9 +47,9 @@ class ManagerKeycloakIdentityProviderTest extends Specification {
     provider.keycloakTarget = target
   }
 
-  def "skips master client configuration when Keycloak does not advertise the role filter"() {
+  def "skips master client configuration when Keycloak advertises only the filter"() {
     given:
-    def serverInfo = serverInfoWithMapper("oidc-usermodel-client-role-mapper")
+    def serverInfo = serverInfoWithMappers(ROLE_FILTER)
 
     when:
     provider.configureMasterAccessTokenMapper()
@@ -60,7 +61,7 @@ class ManagerKeycloakIdentityProviderTest extends Specification {
 
   def "skips mapper setup when the master OpenRemote client is missing"() {
     given:
-    target.proxy(ServerInfoResource.class) >> serverInfoWithMapper(ROLE_FILTER)
+    target.proxy(ServerInfoResource.class) >> serverInfoWithMappers(ROLE_FILTER, ROLE_RESTORER)
     def clients = mockMasterClients()
 
     when:
@@ -73,7 +74,7 @@ class ManagerKeycloakIdentityProviderTest extends Specification {
 
   def "reports a forbidden response when Keycloak rejects mapper creation"() {
     given:
-    target.proxy(ServerInfoResource.class) >> serverInfoWithMapper(ROLE_FILTER)
+    target.proxy(ServerInfoResource.class) >> serverInfoWithMappers(ROLE_FILTER, ROLE_RESTORER)
     def clients = mockMasterClients()
     def mappers = Mock(ProtocolMappersResource)
     def response = Mock(Response) {
@@ -84,21 +85,94 @@ class ManagerKeycloakIdentityProviderTest extends Specification {
     def client = Stub(ClientResource)
     client.getProtocolMappers() >> mappers
     clients.get(clientId) >> client
-    mappers.getMappers() >> []
+    mappers.getMappers() >> [new ProtocolMapperRepresentation(protocolMapper: ROLE_RESTORER)]
 
     when:
     provider.configureMasterAccessTokenMapper()
 
     then:
     def error = thrown(IllegalStateException)
-    error.message == "Could not enable the OpenRemote master token role filter (HTTP 403)"
+    error.message == "Could not enable mapper 'OpenRemote master token role filter' on master/openremote (HTTP 403)"
     1 * mappers.createMapper(_ as ProtocolMapperRepresentation) >> response
     1 * response.close()
   }
 
-  private ServerInfoResource serverInfoWithMapper(String mapperId) {
+
+  def "fills in missing flags after discovering an existing filter"() {
+    given:
+    target.proxy(ServerInfoResource.class) >> serverInfoWithMappers(ROLE_FILTER, ROLE_RESTORER)
+    def filter = new ProtocolMapperRepresentation(id: "filter", protocolMapper: ROLE_FILTER,
+    config: ["access.token.claim": "true", "custom": "kept"])
+    def mappers = mockMasterMappers()
+    mappers.getMappers() >> [new ProtocolMapperRepresentation(protocolMapper: ROLE_RESTORER), filter]
+
+    when:
+    provider.configureMasterAccessTokenMapper()
+
+    then:
+    1 * mappers.update("filter", {
+      it.config == [
+        "access.token.claim": "true", "introspection.token.claim": "true",
+        "lightweight.claim": "true", "custom": "kept"
+      ]
+    })
+    0 * mappers.createMapper(_)
+  }
+
+  def "validates the filter discovered after a concurrent install"() {
+    given:
+    target.proxy(ServerInfoResource.class) >> serverInfoWithMappers(ROLE_FILTER, ROLE_RESTORER)
+    def restorer = new ProtocolMapperRepresentation(protocolMapper: ROLE_RESTORER)
+    def filter = new ProtocolMapperRepresentation(name: "OpenRemote master token role filter",
+    protocolMapper: ROLE_FILTER, config: ["access.token.claim": "false"])
+    def mappers = mockMasterMappers()
+    mappers.getMappers() >>> [[restorer], [restorer], [restorer, filter]]
+    mappers.createMapper(_ as ProtocolMapperRepresentation) >> Stub(Response) {
+      getStatus() >> Response.Status.CONFLICT.statusCode
+    }
+
+    when:
+    provider.configureMasterAccessTokenMapper()
+
+    then:
+    def error = thrown(IllegalStateException)
+    error.message.contains("master/openremote requires access.token.claim=true")
+    0 * mappers.update(_, _)
+  }
+
+  def "reports the conflicting provider when a different mapper uses the filter name"() {
+    given:
+    target.proxy(ServerInfoResource.class) >> serverInfoWithMappers(ROLE_FILTER, ROLE_RESTORER)
+    def restorer = new ProtocolMapperRepresentation(protocolMapper: ROLE_RESTORER)
+    def collision = new ProtocolMapperRepresentation(name: "OpenRemote master token role filter",
+    protocolMapper: "custom-provider")
+    def mappers = mockMasterMappers()
+    mappers.getMappers() >> [restorer, collision]
+    mappers.createMapper(_ as ProtocolMapperRepresentation) >> Stub(Response) {
+      getStatus() >> Response.Status.CONFLICT.statusCode
+    }
+
+    when:
+    provider.configureMasterAccessTokenMapper()
+
+    then:
+    def error = thrown(IllegalStateException)
+    error.message.contains("master/openremote is used by provider 'custom-provider'. Rename it")
+  }
+
+  private ProtocolMappersResource mockMasterMappers() {
+    def clients = mockMasterClients()
+    def client = Stub(ClientResource)
+    def mappers = Mock(ProtocolMappersResource)
+    clients.findByClientId(KEYCLOAK_CLIENT_ID) >> [new ClientRepresentation(id: "master-openremote-client-id")]
+    clients.get("master-openremote-client-id") >> client
+    client.getProtocolMappers() >> mappers
+    mappers
+  }
+
+  private ServerInfoResource serverInfoWithMappers(String... mapperIds) {
     def info = new ServerInfoRepresentation(protocolMapperTypes: [
-      "openid-connect": [new ProtocolMapperTypeRepresentation(id: mapperId)]
+      "openid-connect": mapperIds.collect { new ProtocolMapperTypeRepresentation(id: it) }
     ])
     Stub(ServerInfoResource) {
       getInfo() >> info
