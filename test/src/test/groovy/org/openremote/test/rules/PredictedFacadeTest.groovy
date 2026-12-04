@@ -26,11 +26,13 @@ import org.openremote.manager.setup.SetupService
 import org.openremote.model.asset.impl.ThingAsset
 import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeRef
+import org.openremote.model.datapoint.ValueDatapoint
 import org.openremote.model.datapoint.query.AssetDatapointAllQuery
 import org.openremote.model.util.UniqueIdentifierGenerator
 import org.openremote.model.value.ValueType
 import org.openremote.setup.integration.KeycloakTestSetup
 import org.openremote.test.ManagerContainerTrait
+import spock.lang.Shared
 import spock.lang.Specification
 
 import java.time.LocalDateTime
@@ -41,27 +43,37 @@ class PredictedFacadeTest extends Specification implements ManagerContainerTrait
 
   private static final String ATTRIBUTE_NAME = "prediction"
   private static final String OTHER_ATTRIBUTE_NAME = "otherPrediction"
-  private static final List<String> WRITE_OVERLOADS = ["asset ID", "attribute reference"]
+  private static final List<String> WRITE_OPERATIONS = ["asset ID", "attribute reference", "updateValues"]
   private static final List<String> PURGE_OPERATIONS = ["purgeValues", "purgeValuesBefore"]
-  private static final List<String> OPERATIONS = ["read", *WRITE_OVERLOADS, *PURGE_OPERATIONS]
+  private static final List<String> OPERATIONS = ["read", *WRITE_OPERATIONS, *PURGE_OPERATIONS]
 
+  @Shared
   AssetStorageService assetStorageService
+  @Shared
   AssetPredictedDatapointService predictedService
-  Map<String, ThingAsset> testAssets = [:]
-  List<String> createdAssetIds = []
+  @Shared
   String realm
+  @Shared
+  String otherRealm
+  @Shared
   LocalDateTime timestamp
 
-  def setup() {
+  Map<String, ThingAsset> testAssets = [:]
+  List<String> createdAssetIds = []
+
+  def setupSpec() {
     def container = startContainer(defaultConfig(), defaultServices())
     stopPseudoClock()
     assetStorageService = container.getService(AssetStorageService.class)
     predictedService = container.getService(AssetPredictedDatapointService.class)
     def keycloakSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
     realm = keycloakSetup.realmBuilding.name
+    otherRealm = keycloakSetup.realmCity.name
     timestamp = getInstantTimeOf(container).atZone(ZoneId.systemDefault()).toLocalDateTime()
             .plusDays(1).truncatedTo(ChronoUnit.SECONDS)
+  }
 
+  def setup() {
     // The scope is below an ancestor; siblings share that ancestor but are outside the scope.
     testAssets.ancestor = createAsset("Ancestor", realm)
     testAssets.scoped = createAsset("Scoped", realm, testAssets.ancestor.id)
@@ -69,7 +81,7 @@ class PredictedFacadeTest extends Specification implements ManagerContainerTrait
     testAssets.grandchild = createAsset("Grandchild", realm, testAssets.child.id)
     testAssets.sibling = createAsset("Sibling", realm, testAssets.ancestor.id)
     testAssets.unrelated = createAsset("Unrelated", realm)
-    testAssets.otherRealm = createAsset("Other realm", keycloakSetup.realmCity.name)
+    testAssets.otherRealm = createAsset("Other realm", otherRealm)
 
     // Seed every target so that denied reads cannot pass simply because no predictions exist.
     testAssets.values().each { asset ->
@@ -111,20 +123,20 @@ class PredictedFacadeTest extends Specification implements ManagerContainerTrait
     [scope, targetName, allowed] << scopeCases()
   }
 
-  def "#scope scope writing #targetName predictions using #overload is allowed: #allowed"() {
+  def "#scope scope writing #targetName predictions using #operation is allowed: #allowed"() {
     given:
     def facade = facadeFor(scope)
     def target = testAssets[targetName]
 
     when: "both an overwrite and an insertion are attempted"
-    writePredictions(facade, target.id, overload)
+    writePredictions(facade, target.id, operation)
 
     then:
     storedDatapoints(target.id) == (allowed ? updatedDatapoints() : originalDatapoints())
 
     where:
-    [scope, targetName, allowed, overload] << scopeCases().collectMany { row ->
-      WRITE_OVERLOADS.collect { overload -> row + [overload] }
+    [scope, targetName, allowed, operation] << scopeCases().collectMany { row ->
+      WRITE_OPERATIONS.collect { operation -> row + [operation] }
     }
   }
 
@@ -240,7 +252,7 @@ class PredictedFacadeTest extends Specification implements ManagerContainerTrait
     def initialResult = performOperation(facade, targetId, operation)
     assert operation != "read" || snapshot(initialResult) == originalDatapoints()
     def expectedDatapoints = originalDatapoints()
-    if (WRITE_OVERLOADS.contains(operation)) {
+    if (WRITE_OPERATIONS.contains(operation)) {
       expectedDatapoints = updatedDatapoints()
     } else if (PURGE_OPERATIONS.contains(operation)) {
       expectedDatapoints = [:]
@@ -311,15 +323,20 @@ class PredictedFacadeTest extends Specification implements ManagerContainerTrait
     return null
   }
 
-  private void writePredictions(PredictedFacade facade, String assetId, String overload) {
-    if (overload == "asset ID") {
+  private void writePredictions(PredictedFacade facade, String assetId, String operation) {
+    if (operation == "asset ID") {
       facade.updateValue(assetId, ATTRIBUTE_NAME, 20d, timestamp)
       facade.updateValue(assetId, ATTRIBUTE_NAME, 30d, timestamp.plusMinutes(1))
-    } else if (overload == "attribute reference") {
+    } else if (operation == "attribute reference") {
       facade.updateValue(reference(assetId), 20d, timestamp)
       facade.updateValue(reference(assetId), 30d, timestamp.plusMinutes(1))
+    } else if (operation == "updateValues") {
+      facade.updateValues(assetId, ATTRIBUTE_NAME, [
+        new ValueDatapoint<>(epochMillis(timestamp), 20d),
+        new ValueDatapoint<>(epochMillis(timestamp.plusMinutes(1)), 30d)
+      ])
     } else {
-      throw new IllegalArgumentException("Unknown overload: " + overload)
+      throw new IllegalArgumentException("Unknown write operation: " + operation)
     }
   }
 
