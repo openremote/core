@@ -1,13 +1,13 @@
 #!/bin/bash
 
-# Retrieve available memory on the host
+# Retrieve total memory on host
 OR_RAM=$(($(free -m | awk '/^Mem:/{print $2}')))
 
 PG_WRITE_RATE_PER_DAY="$(curl -s http://localhost:8406/metrics | grep '^pg_datapoint_write_rate_per_day' | awk '{printf "%.0f\n", $NF}')"
 OR_DATA_POINTS_CHUNK_INTERVAL_DAYS=${OR_DATA_POINTS_CHUNK_INTERVAL_DAYS:-7} # 7 days is the default
 
-if [[ -z "$PG_WRITE_RATE_PER_DAY" ]]; then
-  echo 'Could not retrieve write rate, using default memory settings from Docker Compose'
+if [[ -z "$PG_WRITE_RATE_PER_DAY" || "$PG_WRITE_RATE_PER_DAY" -eq 0 ]]; then
+  echo 'Could not retrieve write rate or the rate is zero, using default memory settings from Docker Compose'
   exit 0
 fi
 
