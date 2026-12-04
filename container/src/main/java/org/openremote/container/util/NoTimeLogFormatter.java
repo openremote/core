@@ -40,7 +40,7 @@ public class NoTimeLogFormatter extends Formatter {
     sb.append(TextUtil.pad(TextUtil.truncate(record.getLoggerName(), 40, true), 40));
     sb.append(" : ");
     sb.append(formatMessage(record));
-
+    LogFormatter.appendTraceContext(sb);
     sb.append("\n");
 
     Throwable throwable = record.getThrown();
