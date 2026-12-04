@@ -36,7 +36,7 @@ import {
 } from "@openremote/model";
 import {
   addAgentsChangedListener,
-  getAgentOptions,
+  getAgentPickerTemplate,
   jsonFormsAttributeRenderers,
   loadAgents,
 } from "@openremote/or-attribute-input";
@@ -48,7 +48,6 @@ import "@openremote/or-vaadin-components/or-vaadin-badge";
 import "@openremote/or-vaadin-components/or-vaadin-button";
 import "@openremote/or-vaadin-components/or-vaadin-checkbox";
 import "@openremote/or-vaadin-components/or-vaadin-dialog";
-import "@openremote/or-vaadin-components/or-vaadin-select";
 import "@openremote/or-vaadin-components/or-vaadin-text-field";
 import type { OrVaadinButton } from "@openremote/or-vaadin-components/or-vaadin-button";
 import type { OrVaadinCheckbox } from "@openremote/or-vaadin-components/or-vaadin-checkbox";
@@ -298,7 +297,7 @@ const dialogStyle = html`
       border-radius: var(--lumo-border-radius-m);
       padding: var(--lumo-space-m);
     }
-    .ac-parameter or-vaadin-select {
+    .ac-parameter or-vaadin-combo-box {
       width: 100%;
     }
     .ac-badges {
@@ -721,8 +720,6 @@ function getParameterTemplate(
   agents: Agent[] | undefined,
   onChange: () => void
 ): TemplateResult {
-  const label = fieldLabel(parameter.property, parameter.schema);
-
   return html`
     <div class="ac-parameter">
       <div class="ac-badges">
@@ -730,8 +727,8 @@ function getParameterTemplate(
       </div>
       ${
         isAgentIdParameter(parameter)
-          ? getAgentIdTemplate(group, parameter, label, agents, onChange)
-          : getJsonFormsTemplate(parameter, label, onChange)
+          ? getAgentIdTemplate(group, parameter, agents, onChange)
+          : getJsonFormsTemplate(parameter, fieldLabel(parameter.property, parameter.schema), onChange)
       }
     </div>
   `;
@@ -741,39 +738,29 @@ function getParameterTemplate(
 function getAgentIdTemplate(
   group: ParameterGroup,
   parameter: SharedParameter,
-  label: string,
   agents: Agent[] | undefined,
   onChange: () => void
 ): TemplateResult {
-  const options = agents ? getAgentOptions(getAgentsOfLinkType(agents, group.linkType)) : [];
-  const noAgentOfType = !!agents && options.length === 0;
-  // Only while no agent is picked, as the field is required
-  const unknownAgent = !!agents && parameter.templateValue !== undefined && parameter.value === undefined;
+  const options = agents && getAgentsOfLinkType(agents, group.linkType);
   let errorMessage = "";
 
-  if (noAgentOfType) {
+  if (options?.length === 0) {
     errorMessage = i18next.t("configurationTemplate.noAgentOfType", { type: group.title });
-  } else if (unknownAgent) {
+  } else if (options && parameter.templateValue !== undefined && parameter.value === undefined) {
+    // Only while no agent is picked, as the field is required
     errorMessage = i18next.t("configurationTemplate.unknownAgent");
   }
 
-  return html`
-    <or-vaadin-select
-      label=${label}
-      required
-      placeholder=${i18next.t("selectAgent")}
-      ?disabled=${!agents || noAgentOfType}
-      ?invalid=${!!errorMessage}
-      error-message=${errorMessage}
-      .items=${options.map(([value, optionLabel]) => ({ value, label: optionLabel }))}
-      .value=${live(parameter.value ?? "")}
-      @value-changed=${(ev: CustomEvent<{ value: string }>) => {
-        parameter.value = ev.detail.value || undefined;
-        parameter.valid = options.some(([id]) => id === parameter.value);
-        onChange();
-      }}
-    ></or-vaadin-select>
-  `;
+  return getAgentPickerTemplate(
+    options,
+    parameter.value,
+    (agent) => {
+      parameter.value = agent?.id;
+      parameter.valid = !!agent;
+      onChange();
+    },
+    errorMessage
+  );
 }
 
 /** Renders the field with JSON Forms from its schema, which also validates the value. */
