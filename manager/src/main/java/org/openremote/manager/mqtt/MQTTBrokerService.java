@@ -20,6 +20,7 @@ package org.openremote.manager.mqtt;
 
 import static java.lang.System.Logger.Level.*;
 import static java.util.stream.StreamSupport.stream;
+import static org.apache.activemq.artemis.core.remoting.impl.netty.TransportConstants.AUTO_START;
 import static org.openremote.container.persistence.PersistenceService.PERSISTENCE_TOPIC;
 import static org.openremote.container.security.IdentityProvider.getTokenPrincipal;
 import static org.openremote.model.syslog.SyslogCategory.API;
@@ -102,6 +103,7 @@ public class MQTTBrokerService extends RouteBuilder
   public static final int PRIORITY = MED_PRIORITY;
   public static final String MQTT_SERVER_LISTEN_HOST = "MQTT_SERVER_LISTEN_HOST";
   public static final String MQTT_SERVER_LISTEN_PORT = "MQTT_SERVER_LISTEN_PORT";
+  private static final String MQTT_TCP_ACCEPTOR = "tcp";
   // Allow 5 min durable session but this will not enable retained topics etc. as we delete queues
   // aggressively for now
   public static final int DEFAULT_SESSION_EXPIRY_MILLIS = 300000;
@@ -192,6 +194,7 @@ public class MQTTBrokerService extends RouteBuilder
             .setHost(host)
             .setPort(port)
             .setParameter("protocols", "MQTT")
+            .setParameter(AUTO_START, "false")
             .setParameter(
                 "allowLinkStealing",
                 "false") // Preventing this ensures previous connection/session is properly cleaned
@@ -200,7 +203,7 @@ public class MQTTBrokerService extends RouteBuilder
                 "defaultMqttSessionExpiryInterval", Integer.toString(DEFAULT_SESSION_EXPIRY_MILLIS))
             .build()
             .toString();
-    serverConfiguration.addAcceptorConfiguration("tcp", serverURI);
+    serverConfiguration.addAcceptorConfiguration(MQTT_TCP_ACCEPTOR, serverURI);
     serverConfiguration.registerBrokerPlugin(this);
     if (container.getMeterRegistry() != null) {
       serverConfiguration.setMetricsConfiguration(
@@ -260,7 +263,7 @@ public class MQTTBrokerService extends RouteBuilder
 
     // TODO: Make auto provisioning clients disconnect and reconnect with credentials or pass
     // through X.509 certificates for auth
-    // Cannot use authentication or authorisation cache as auto provisioning MQTT clients will
+    // Cannot use authentication or authorization cache as auto provisioning MQTT clients will
     // authenticate as anonymous and this is then baked into the created ServerSession and cannot be
     // modified
     // so all anonymous sessions will use the same username/password for key lookups in the caches -
@@ -271,20 +274,23 @@ public class MQTTBrokerService extends RouteBuilder
     serverConfiguration.setAuthenticationCacheSize(0);
     serverConfiguration.setAuthorizationCacheSize(0);
 
-    // Load custom handlers
+    // Load custom handlers, discarding any that have been replaced by another handler
     this.customHandlers =
-        stream(ServiceLoader.load(MQTTHandler.class).spliterator(), false)
-            .sorted(Comparator.comparingInt(MQTTHandler::getPriority))
-            .collect(Collectors.toList());
+        selectHandlers(stream(ServiceLoader.load(MQTTHandler.class).spliterator(), false).toList());
 
-    // Init each custom handler
+    initHandlers(container, serverConfiguration);
+  }
+
+  /** Initializes the selected handlers in priority order. */
+  protected void initHandlers(Container container, Configuration serverConfiguration)
+      throws Exception {
     for (MQTTHandler handler : customHandlers) {
       try {
         handler.init(container, serverConfiguration);
       } catch (Exception e) {
         LOG.log(
             WARNING,
-            "MQTT custom handler threw an exception whilst initialising: handler="
+            "MQTT custom handler threw an exception while initializing: handler="
                 + handler.getName(),
             e);
         throw e;
@@ -299,7 +305,7 @@ public class MQTTBrokerService extends RouteBuilder
       return;
     }
 
-    // Start the broker
+    // Start the broker and its in-process acceptor so handlers can create internal sessions.
     server = new EmbeddedActiveMQ();
     server.setConfiguration(serverConfiguration);
     securityManager = new ActiveMQORSecurityManager(this, executorService, identityService);
@@ -358,17 +364,43 @@ public class MQTTBrokerService extends RouteBuilder
     serverLocator = ActiveMQClient.createServerLocator("vm://0").setProducerWindowSize(-1);
     sessionFactory = serverLocator.createSessionFactory();
 
-    // Start each custom handler
+    startHandlers(container);
+  }
+
+  /** Starts the selected handlers in priority order. */
+  protected void startHandlers(Container container) throws Exception {
     for (MQTTHandler handler : customHandlers) {
       try {
         handler.start(container);
       } catch (Exception e) {
         LOG.log(
             WARNING,
-            "MQTT custom handler threw an exception whilst starting: handler=" + handler.getName(),
+            "MQTT custom handler threw an exception while starting: handler=" + handler.getName(),
             e);
         throw e;
       }
+    }
+  }
+
+  @Override
+  public void startProducers(Container container) throws Exception {
+    if (active) {
+      for (MQTTHandler handler : customHandlers) {
+        try {
+          handler.startProducers(container);
+        } catch (Exception e) {
+          LOG.log(WARNING, "Failed to start producers for MQTT handler " + handler.getName(), e);
+          throw e;
+        }
+      }
+    }
+  }
+
+  @Override
+  public void startIngress(Container container) throws Exception {
+    if (active) {
+      server.getActiveMQServer().getRemotingService().getAcceptor(MQTT_TCP_ACCEPTOR).start();
+      LOG.log(INFO, "MQTT listener ready on " + host + ":" + port);
     }
   }
 
@@ -430,8 +462,16 @@ public class MQTTBrokerService extends RouteBuilder
     server.stop();
     LOG.log(DEBUG, "Stopped MQTT broker");
 
-    stream(ServiceLoader.load(MQTTHandler.class).spliterator(), false)
-        .sorted(Comparator.comparingInt(MQTTHandler::getPriority).reversed())
+    stopHandlers();
+  }
+
+  /**
+   * Stops the selected handlers in reverse priority order; an exception from one handler is logged
+   * and does not prevent the others from stopping.
+   */
+  protected void stopHandlers() {
+    customHandlers
+        .reversed()
         .forEach(
             handler -> {
               try {
@@ -439,7 +479,7 @@ public class MQTTBrokerService extends RouteBuilder
               } catch (Exception e) {
                 LOG.log(
                     WARNING,
-                    "MQTT custom handler threw an exception whilst stopping: handler="
+                    "MQTT custom handler threw an exception while stopping: handler="
                         + handler.getName(),
                     e);
               }
@@ -563,6 +603,96 @@ public class MQTTBrokerService extends RouteBuilder
     }
   }
 
+  /**
+   * Selects the handlers to run from those loaded, sorted by priority. A handler is discarded when
+   * another loaded handler declares its class in {@link MQTTHandler#getReplacedHandlers}; extending
+   * a handler does not replace it. A handler declaring its own class is ignored.
+   *
+   * @throws IllegalStateException if the replacement declarations form a cycle, as no handler in
+   *     the cycle could otherwise run
+   */
+  protected static List<MQTTHandler> selectHandlers(List<MQTTHandler> loadedHandlers) {
+    Map<Class<? extends MQTTHandler>, List<Class<? extends MQTTHandler>>> replacements =
+        new LinkedHashMap<>();
+    for (MQTTHandler handler : loadedHandlers) {
+      replacements.putIfAbsent(handler.getClass(), new ArrayList<>());
+    }
+    for (MQTTHandler handler : loadedHandlers) {
+      for (Class<? extends MQTTHandler> replaced : handler.getReplacedHandlers()) {
+        if (replaced != handler.getClass() && replacements.containsKey(replaced)) {
+          replacements.get(handler.getClass()).add(replaced);
+        }
+      }
+    }
+
+    throwIfReplacementCycle(replacements);
+
+    Map<Class<? extends MQTTHandler>, MQTTHandler> replacedBy = new HashMap<>();
+    for (MQTTHandler handler : loadedHandlers) {
+      for (Class<? extends MQTTHandler> replaced : replacements.get(handler.getClass())) {
+        replacedBy.putIfAbsent(replaced, handler);
+      }
+    }
+
+    return loadedHandlers.stream()
+        .filter(
+            handler -> {
+              MQTTHandler replacement = replacedBy.get(handler.getClass());
+              if (replacement != null) {
+                LOG.log(
+                    INFO,
+                    "MQTT handler '"
+                        + handler.getName()
+                        + "' replaced by '"
+                        + replacement.getName()
+                        + "'");
+              }
+              return replacement == null;
+            })
+        .sorted(Comparator.comparingInt(MQTTHandler::getPriority))
+        .collect(Collectors.toList());
+  }
+
+  protected static void throwIfReplacementCycle(
+      Map<Class<? extends MQTTHandler>, List<Class<? extends MQTTHandler>>> replacements) {
+    Set<Class<? extends MQTTHandler>> visited = new HashSet<>();
+    for (Class<? extends MQTTHandler> start : replacements.keySet()) {
+      findReplacementCycle(start, replacements, visited, new ArrayList<>())
+          .ifPresent(
+              cycle -> {
+                throw new IllegalStateException(
+                    "MQTT handlers declare a replacement cycle, so none of them could run: "
+                        + cycle.stream().map(Class::getName).collect(Collectors.joining(" -> ")));
+              });
+    }
+  }
+
+  private static Optional<List<Class<? extends MQTTHandler>>> findReplacementCycle(
+      Class<? extends MQTTHandler> current,
+      Map<Class<? extends MQTTHandler>, List<Class<? extends MQTTHandler>>> replacements,
+      Set<Class<? extends MQTTHandler>> visited,
+      List<Class<? extends MQTTHandler>> path) {
+    int index = path.indexOf(current);
+    if (index >= 0) {
+      List<Class<? extends MQTTHandler>> cycle = new ArrayList<>(path.subList(index, path.size()));
+      cycle.add(current);
+      return Optional.of(cycle);
+    }
+    if (!visited.add(current)) {
+      return Optional.empty();
+    }
+    path.add(current);
+    for (Class<? extends MQTTHandler> replaced : replacements.get(current)) {
+      Optional<List<Class<? extends MQTTHandler>>> cycle =
+          findReplacementCycle(replaced, replacements, visited, path);
+      if (cycle.isPresent()) {
+        return cycle;
+      }
+    }
+    path.remove(path.size() - 1);
+    return Optional.empty();
+  }
+
   public Iterable<MQTTHandler> getCustomHandlers() {
     return customHandlers;
   }
@@ -625,7 +755,7 @@ public class MQTTBrokerService extends RouteBuilder
     return connection == null ? null : IdentityProvider.getSubjectId(connection.getSubject());
   }
 
-  protected void doForceDisconnect(RemotingConnection connection) {
+  public void doForceDisconnect(RemotingConnection connection) {
     LOG.log(
         DEBUG, () -> "Force disconnecting client connection: " + connectionToString(connection));
     connection.disconnect(false);

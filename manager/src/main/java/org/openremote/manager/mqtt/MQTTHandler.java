@@ -75,10 +75,22 @@ public abstract class MQTTHandler {
 
   /**
    * Gets the priority of this handler which is used to determine the call order; handlers with a
-   * lower priority are initialised and started first.
+   * lower priority are initialized and started first.
    */
   public int getPriority() {
     return 0;
+  }
+
+  /**
+   * Gets the handlers that this handler replaces, allowing a custom project to take over a topic of
+   * a built-in handler. Replaced handlers are discarded when the handlers are loaded, so they are
+   * never initialized or started and never consume any messages. Replacement must be declared here:
+   * extending a handler does not replace it, so a subclass serving another topic can run alongside
+   * its parent. Handlers that replace each other, directly or through others, stop the broker from
+   * initializing.
+   */
+  public Set<Class<? extends MQTTHandler>> getReplacedHandlers() {
+    return Set.of();
   }
 
   /** Provides a name to identify this custom handler for logging purposes etc. */
@@ -86,7 +98,7 @@ public abstract class MQTTHandler {
     return this.getClass().getSimpleName();
   }
 
-  /** Called when the system starts to allow for initialisation. */
+  /** Called when the system starts to allow for initialization. */
   public void init(Container container, Configuration serverConfiguration) throws Exception {
     mqttBrokerService = container.getService(MQTTBrokerService.class);
     clientEventService = container.getService(ClientEventService.class);
@@ -107,7 +119,7 @@ public abstract class MQTTHandler {
     addPublishTopicServerConfiguration(container, serverConfiguration);
   }
 
-  /** Called when the system starts to allow for initialisation. */
+  /** Called when the system starts to allow for initialization. */
   public void start(Container container) throws Exception {
 
     clientSession = mqttBrokerService.createSession();
@@ -122,6 +134,9 @@ public abstract class MQTTHandler {
       }
     }
   }
+
+  /** Starts work that needs running event consumers before the public MQTT acceptor opens. */
+  public void startProducers(Container container) throws Exception {}
 
   /** Called when the system stops to allow for any cleanup. */
   public void stop() throws Exception {
@@ -213,7 +228,7 @@ public abstract class MQTTHandler {
             } catch (Exception e) {
               getLogger()
                   .info(
-                      "An error occurred whilst handling onPublish to topic '"
+                      "An error occurred while handling onPublish to topic '"
                           + topic
                           + "': clientID="
                           + clientID);
@@ -360,14 +375,14 @@ public abstract class MQTTHandler {
   protected abstract Logger getLogger();
 
   /**
-   * Called to authorise a subscription if {@link #handlesTopic} returned true; should return true
+   * Called to authorize a subscription if {@link #handlesTopic} returned true; should return true
    * if the subscription is allowed otherwise return false.
    */
   public abstract boolean canSubscribe(
       RemotingConnection connection, AuthContext authContext, Topic topic);
 
   /**
-   * Called to authorise a publish if {@link #handlesTopic} returned true; should return true if the
+   * Called to authorize a publish if {@link #handlesTopic} returned true; should return true if the
    * publish is allowed otherwise return false.
    */
   public abstract boolean canPublish(

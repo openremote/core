@@ -32,6 +32,7 @@ import static org.openremote.model.value.MetaItemType.ACCESS_PUBLIC_READ;
 import static org.openremote.model.value.MetaItemType.ACCESS_RESTRICTED_READ;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.NoResultException;
 import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
@@ -151,8 +152,16 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
   public static final String OR_ASSET_DELETE_DATAPOINT_BATCH_THRESHOLD =
       "OR_ASSET_DELETE_DATAPOINT_BATCH_THRESHOLD";
   public static final int OR_ASSET_DELETE_DATAPOINT_BATCH_THRESHOLD_DEFAULT = 100000;
+
+  /**
+   * Time range in weeks of each datapoint delete batch when deleting an asset with many datapoints.
+   * Batches start at the oldest chunk's start, so with whole-day chunk intervals the batch bounds
+   * fall on chunk bounds and columnstore segments can be deleted without decompressing them. The
+   * amount of data in a batch depends on the data rate, not the chunk interval.
+   */
   public static final String OR_ASSET_DELETE_DATAPOINT_BATCH_WEEKS =
       "OR_ASSET_DELETE_DATAPOINT_BATCH_WEEKS";
+
   public static final int OR_ASSET_DELETE_DATAPOINT_BATCH_WEEKS_DEFAULT = 4;
   protected static final long FAILED_ASSET_DELETE_RETRY_PERIOD_HOURS = 1L;
 
@@ -700,19 +709,23 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
   }
 
   /**
-   * Merge the requested {@link Asset} checking that it meets all constraint requirements before
-   * doing so; the timestamp of each {@link Attribute} will also be updated to the current system
-   * time if it has changed to assist with {@link Attribute} equality (see {@link
-   * Attribute#equals}).
+   * Creates or updates an asset. Missing attribute timestamps are filled in, and changed attributes
+   * on existing assets receive a newer timestamp when necessary. Gateway writes verify persisted
+   * ownership of an existing asset and its requested parent within the write transaction. Callers
+   * are responsible for enforcing realm authorization.
    *
-   * @param overrideVersion If <code>true</code>, the merge will override the data in the database,
-   *     independent of version.
-   * @param requestingGatewayAsset If set this is the {@link GatewayAsset} merging the asset so skip
-   *     standard checks
-   * @param userName the user which this asset needs to be assigned to.
-   * @return The current stored asset state.
-   * @throws IllegalArgumentException if the realm or parent is illegal, or other asset constraint
-   *     is violated.
+   * @param <T> the asset type
+   * @param asset the asset to create or update, with central IDs for gateway writes
+   * @param overrideVersion whether to use the current stored version instead of the supplied
+   *     version
+   * @param requestingGatewayAsset the authenticated gateway asset for a gateway write, or {@code
+   *     null} for an ordinary write
+   * @param userName the username to link to the asset in its realm, or {@code null} or empty to
+   *     skip linking
+   * @return the stored asset
+   * @throws IllegalStateException if the realm, parent, asset state, or gateway ownership is
+   *     invalid
+   * @throws ConstraintViolationException if the asset fails standard constraint validation
    */
   @SuppressWarnings("unchecked")
   public <T extends Asset<?>> T merge(
@@ -731,8 +744,8 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
     // Ensure delete pending flag is not set for merges
     asset.setDeletePending(false);
 
-    // We skip all standard checks as asset is coming from a gateway and would be validated from
-    // there
+    // Descendant types can differ between the edge and central managers. Validate gateway
+    // ownership inside the write transaction.
     if (requestingGatewayAsset != null) {
       if (asset.getId() == null || asset.getParentId() == null || asset.getRealm() == null) {
         String msg =
@@ -741,21 +754,6 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
         throw new IllegalStateException(msg);
       }
     } else {
-      String gatewayId = null;
-
-      if (asset.getId() != null || asset.getParentId() != null) {
-        gatewayId =
-            gatewayService.getLocallyRegisteredGatewayId(asset.getId(), asset.getParentId());
-      }
-
-      if (gatewayId != null) {
-        String msg =
-            "Cannot directly add or modify a descendant asset on a gateway asset, do this on the gateway itself: Gateway ID="
-                + gatewayId;
-        LOG.info(msg);
-        throw new IllegalStateException(msg);
-      }
-
       // Validate realm
       if (asset.getRealm() == null) {
         String msg = "Asset realm must be set : asset=" + asset;
@@ -785,16 +783,52 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                   T existingAsset =
                       TextUtil.isNullOrEmpty(asset.getId())
                           ? null
-                          : (T) em.find(Asset.class, asset.getId());
+                          : (T) em.find(Asset.class, asset.getId(), LockModeType.PESSIMISTIC_WRITE);
+
+                  boolean parentChanged =
+                      asset.getParentId() != null
+                          && (existingAsset == null
+                              || !asset.getParentId().equals(existingAsset.getParentId()));
+                  Asset<?> gatewayParent = null;
+                  if (requestingGatewayAsset != null) {
+                    String gatewayId = requestingGatewayAsset.getId();
+                    if (existingAsset != null) {
+                      requireGatewayOwnership(
+                          em, existingAsset, gatewayId, false, PendingDeletion.ALLOW_SUBJECT);
+                    }
+                    gatewayParent =
+                        em.find(Asset.class, asset.getParentId(), LockModeType.PESSIMISTIC_READ);
+                    if (gatewayParent == null) {
+                      throw new IllegalStateException(
+                          "Gateway asset parent not found: gatewayId="
+                              + gatewayId
+                              + ", assetId="
+                              + asset.getId()
+                              + ", parentId="
+                              + asset.getParentId());
+                    }
+                    // The existing asset's ancestry check already locks and validates an
+                    // unchanged parent.
+                    if (parentChanged) {
+                      requireGatewayOwnership(em, gatewayParent, gatewayId, true);
+                    }
+                    if (!gatewayParent.getRealm().equals(asset.getRealm())) {
+                      throw new IllegalStateException("Gateway asset realm mismatch");
+                    }
+                  } else if (existingAsset != null
+                      && gatewayService.getRegisteredGatewayAncestor(existingAsset.getPath())
+                          != null) {
+                    throw new IllegalStateException(
+                        "Cannot directly modify a gateway descendant: assetId=" + assetId);
+                  }
 
                   if (existingAsset != null) {
 
                     boolean overrideVersionTemp = overrideVersion;
 
                     if (existingAsset.isDeletePending()) {
-                      LOG.info("Cancelling pending asset deletion: assetId=" + assetId);
+                      LOG.info("Canceling pending asset deletion: assetId=" + assetId);
                       existingAsset.setDeletePending(false);
-                      failedAssetDeleteIds.remove(assetId);
                       em.flush();
                       overrideVersionTemp = true;
                     }
@@ -858,19 +892,30 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                     throw new IllegalStateException(msg);
                   }
 
-                  // Validate parent only if asset is new or parent has changed
-                  if ((existingAsset == null && asset.getParentId() != null)
-                      || (existingAsset != null
-                          && asset.getParentId() != null
-                          && !asset.getParentId().equals(existingAsset.getParentId()))) {
-
-                    Asset<?> parent = find(em, asset.getParentId(), true);
+                  // Only load a destination parent for a new asset or a move. The read lock
+                  // keeps its path stable through the write, even if an ancestor is moved.
+                  if (parentChanged) {
+                    Asset<?> parent =
+                        gatewayParent != null
+                            ? gatewayParent
+                            : em.find(
+                                Asset.class, asset.getParentId(), LockModeType.PESSIMISTIC_READ);
 
                     // The parent must exist
                     if (parent == null || parent.isDeletePending()) {
                       String msg = "Asset parent not found: asset=" + asset;
                       LOG.warning(msg);
                       throw new IllegalStateException(msg);
+                    }
+
+                    // The gateway row may be committed while connector registration is queued.
+                    if (requestingGatewayAsset == null
+                        && (gatewayService.isGatewayRegistration(parent)
+                            || gatewayService.getRegisteredGatewayAncestor(parent.getPath())
+                                != null)) {
+                      throw new IllegalStateException(
+                          "Cannot directly add or move an asset under a gateway: parentId="
+                              + parent.getId());
                     }
 
                     // The parent cannot be a child of the asset
@@ -999,6 +1044,11 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                     existingAsset.setParentId(asset.getParentId());
                     existingAsset.setAccessPublicRead(asset.isAccessPublicRead());
                     updatedAsset = em.merge(existingAsset);
+                  } else if (existingAsset == null && requestingGatewayAsset != null) {
+                    // INSERT must fail on a concurrent ID collision, never merge the new owner's
+                    // row.
+                    em.persist(asset);
+                    updatedAsset = asset;
                   } else {
                     updatedAsset = em.merge(asset);
                   }
@@ -1038,7 +1088,18 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
                   return updatedAsset;
                 });
 
-    return assetId == null ? assetSupplier.get() : withAssetLock(assetId, assetSupplier);
+    if (assetId == null) {
+      return assetSupplier.get();
+    }
+
+    return withAssetLock(
+        assetId,
+        () -> {
+          T updatedAsset = assetSupplier.get();
+          // A failed merge leaves the pending deletion eligible for retry.
+          failedAssetDeleteIds.remove(assetId);
+          return updatedAsset;
+        });
   }
 
   /**
@@ -1088,18 +1149,6 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
 
     if (!skipGatewayCheck) {
 
-      // Don't allow deletion of gateway descendant assets (they must be deleted on the gateway
-      // itself)
-      boolean gatewayDescendant =
-          ids.stream()
-              .anyMatch(id -> gatewayService.getLocallyRegisteredGatewayId(id, null) != null);
-      if (gatewayDescendant) {
-        String msg =
-            "Cannot delete one or more requested assets as they are descendants of a gateway asset";
-        LOG.info(msg);
-        throw new IllegalStateException(msg);
-      }
-
       List<String> gatewayIds =
           ids.stream().filter(id -> gatewayService.isLocallyRegisteredGateway(id)).toList();
 
@@ -1107,6 +1156,19 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
         // Handle gateway asset deletion in a special way
         LOG.fine("Deleting gateway assets: IDs=" + String.join(",", gatewayIds));
         ids.removeAll(gatewayIds);
+        // Reject descendants in a mixed request before queueing any gateway subtree.
+        if (!ids.isEmpty()
+            && findAll(
+                    new AssetQuery()
+                        .ids(ids.toArray(String[]::new))
+                        .includeDeletePending(true)
+                        .select(new Select().excludeAttributes()))
+                .stream()
+                .anyMatch(
+                    asset ->
+                        gatewayService.getRegisteredGatewayAncestor(asset.getPath()) != null)) {
+          throw new GatewayAssetOwnershipException("Cannot directly delete a gateway descendant");
+        }
         CompletableFuture<Boolean> gatewayDeleteFuture = CompletableFuture.completedFuture(true);
         for (String gatewayId : gatewayIds) {
           DeleteResult gatewayDeleteResult;
@@ -1141,15 +1203,84 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
       }
     }
 
-    return markAssetsForDeletionAndQueue(ids, assetIds);
+    return skipGatewayCheck
+        ? markAssetsForDeletionAndQueue(ids, assetIds, null, null, false)
+        : markAssetsForDeletionAndQueue(ids, assetIds);
   }
 
   /**
-   * Marks assets as pending deletion and queues them for actual deletion.
+   * Requests deletion of a locally registered gateway and its persisted descendants. Callers are
+   * responsible for enforcing realm authorization.
    *
-   * @return DeleteResult indicating whether the deletion was accepted or rejected
+   * @param gatewayId the central ID of the gateway to delete
+   * @return the acceptance and completion status of the deletion
+   */
+  public DeleteResult deleteGatewayTree(String gatewayId) {
+    List<String> ids =
+        Stream.concat(
+                Stream.of(gatewayId),
+                findAll(
+                        new AssetQuery()
+                            .parents(gatewayId)
+                            .recursive(true)
+                            .includeDeletePending(true)
+                            .select(new Select().excludeAttributes()))
+                    .stream()
+                    .map(Asset::getId))
+            .sorted()
+            .toList();
+    LOG.info(() -> "Deleting gateway asset and descendants: IDs=" + String.join(",", ids));
+    return markAssetsForDeletionAndQueue(ids, ids, null, gatewayId, false);
+  }
+
+  /**
+   * Requests deletion of assets owned by an authenticated gateway. Missing assets and owned assets
+   * already pending deletion are accepted. Callers are responsible for enforcing realm
+   * authorization.
+   *
+   * @param assetIds the central IDs of the assets to delete
+   * @param gatewayId the central asset ID of the authenticated gateway
+   * @return whether the whole request was accepted, independently of background deletion completion
+   * @throws NullPointerException if the gateway ID, asset list, or any asset ID is null
+   */
+  public boolean deleteGatewayAssets(List<String> assetIds, String gatewayId) {
+    Objects.requireNonNull(gatewayId);
+    List<String> ids = assetIds.stream().distinct().sorted().toList();
+    return markAssetsForDeletionAndQueue(ids, ids, gatewayId).accepted();
+  }
+
+  /**
+   * Marks an ordinary deletion batch as pending and queues it for background deletion.
+   *
+   * @param ids the distinct target IDs in asset-lock acquisition order
+   * @param assetIds the original IDs for diagnostics
+   * @return the acceptance and completion status of the batch
    */
   protected DeleteResult markAssetsForDeletionAndQueue(List<String> ids, List<String> assetIds) {
+    return markAssetsForDeletionAndQueue(ids, assetIds, null);
+  }
+
+  /**
+   * Marks the batch as pending in one transaction and queues accepted targets for background
+   * deletion. Gateway requests check ownership and accept missing or already-pending targets.
+   *
+   * @param ids the distinct target IDs in asset-lock acquisition order
+   * @param assetIds the original IDs for diagnostics
+   * @param gatewayId the authenticated gateway's central asset ID, or {@code null} for an ordinary
+   *     deletion
+   * @return the acceptance and completion status of the batch
+   */
+  protected DeleteResult markAssetsForDeletionAndQueue(
+      List<String> ids, List<String> assetIds, String gatewayId) {
+    return markAssetsForDeletionAndQueue(ids, assetIds, gatewayId, null, gatewayId == null);
+  }
+
+  private DeleteResult markAssetsForDeletionAndQueue(
+      List<String> ids,
+      List<String> assetIds,
+      String gatewayId,
+      String gatewayRootId,
+      boolean checkLocalOwnership) {
     if (ids.isEmpty()) {
       return DeleteResult.accepted(CompletableFuture.completedFuture(true));
     }
@@ -1161,33 +1292,93 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
       List<Asset<?>> assets = new ArrayList<>();
       persistenceService.doTransaction(
           em -> {
-            assets.addAll(
-                em
-                    .createQuery(
-                        "select a from Asset a where not exists(select child.id from Asset child where child.parentId = a.id and child.deletePending is false and not child.id in :ids) and a.id in :ids",
-                        Asset.class)
+            // Acquire target write locks from descendants to ancestors, matching the direction
+            // of ancestry checks. Lock every target before taking any ancestor read locks so a
+            // target that is also an ancestor never needs a read-to-write lock upgrade.
+            List<String> lockOrder =
+                em.unwrap(Session.class)
+                    .createNativeQuery(
+                        """
+                        SELECT id FROM asset WHERE id IN (:ids)
+                        ORDER BY nlevel(path) DESC NULLS LAST, id
+                        """,
+                        String.class)
                     .setParameter("ids", ids)
-                    .getResultList()
-                    .stream()
-                    .map(asset -> (Asset<?>) asset)
-                    .sorted(
-                        Comparator.comparingInt(
-                                (Asset<?> asset) ->
-                                    asset.getPath() != null ? asset.getPath().length : 0)
-                            .reversed()
-                            .thenComparing(Asset::getCreatedOn))
-                    .toList());
-
-            if (ids.size() != assets.size()) {
-              throw new IllegalArgumentException(
-                  "Cannot delete one or more requested assets as they either have children or don't exist");
+                    .getResultList();
+            for (String id : lockOrder) {
+              Asset<?> asset = em.find(Asset.class, id, LockModeType.PESSIMISTIC_WRITE);
+              if (asset != null) {
+                assets.add(asset);
+              }
             }
 
+            if (gatewayId == null && gatewayRootId == null && ids.size() != assets.size()) {
+              throw new IllegalArgumentException("One or more requested assets do not exist");
+            }
+
+            // The locked rows already carry their paths. A cache miss can precede the
+            // persistence event, so use those paths before any asset is marked for deletion.
+            if (checkLocalOwnership
+                && assets.stream()
+                    .anyMatch(
+                        asset ->
+                            gatewayService.getRegisteredGatewayAncestor(asset.getPath()) != null)) {
+              throw new GatewayAssetOwnershipException(
+                  "Cannot directly delete a gateway descendant");
+            }
+
+            if (gatewayRootId != null) {
+              // A pending descendant may have been deleted since the subtree was collected.
+              if (assets.stream().noneMatch(asset -> gatewayRootId.equals(asset.getId()))) {
+                throw new IllegalArgumentException("The requested gateway does not exist");
+              }
+              if (assets.stream()
+                  .anyMatch(
+                      asset ->
+                          !gatewayRootId.equals(asset.getId())
+                              && !asset.pathContains(gatewayRootId))) {
+                throw new IllegalArgumentException("The gateway subtree changed during deletion");
+              }
+            }
+
+            if (gatewayId != null) {
+              for (Asset<?> asset : assets) {
+                requireGatewayOwnership(
+                    em, asset, gatewayId, false, PendingDeletion.ALLOW_SUBJECT_AND_ANCESTORS);
+              }
+              assets.removeIf(Asset::isDeletePending);
+            }
+
+            if (!assets.isEmpty()
+                && !em.createQuery(
+                        """
+                        select child.id from Asset child
+                        where child.parentId in :parents and child.deletePending is false
+                          and child.id not in :ids
+                        """,
+                        String.class)
+                    .setParameter("parents", assets.stream().map(Asset::getId).toList())
+                    .setParameter("ids", ids)
+                    .setMaxResults(1)
+                    .getResultList()
+                    .isEmpty()) {
+              throw new IllegalArgumentException(
+                  "One or more requested assets still have children");
+            }
+
+            assets.sort(
+                Comparator.comparingInt(
+                        (Asset<?> asset) -> asset.getPath() != null ? asset.getPath().length : 0)
+                    .reversed()
+                    .thenComparing(Asset::getCreatedOn));
             assets.forEach(asset -> asset.setDeletePending(true));
           });
 
       orderedAssetIdsToQueue = assets.stream().map(Asset::getId).toList();
     } catch (Exception e) {
+      if (checkLocalOwnership && e instanceof GatewayAssetOwnershipException ownershipException) {
+        throw ownershipException;
+      }
       LOG.log(
           SEVERE,
           "Failed to delete one or more requested assets: " + Arrays.toString(assetIds.toArray()),
@@ -1963,6 +2154,89 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
         });
   }
 
+  /** Indicates that an asset's persisted owner differs from the requesting gateway. */
+  public static class GatewayAssetOwnershipException extends IllegalStateException {
+    /**
+     * Creates an exception describing the ownership conflict.
+     *
+     * @param message the conflict details
+     */
+    private GatewayAssetOwnershipException(String message) {
+      super(message);
+    }
+  }
+
+  /**
+   * Checks that the outermost gateway in the asset's persisted ancestry is the expected owner. The
+   * caller must hold a lock on the subject row. This method read-locks the ancestors in the same
+   * transaction.
+   *
+   * @param em the entity manager for the active transaction that locked the subject
+   * @param asset the locked asset to check
+   * @param gatewayId the expected owner's central asset ID
+   * @param allowGateway whether the subject may be the expected gateway itself
+   * @throws IllegalStateException if the subject or its ancestry is invalid or pending deletion
+   * @throws GatewayAssetOwnershipException if the expected gateway is not the persisted owner
+   */
+  public void requireGatewayOwnership(
+      EntityManager em, Asset<?> asset, String gatewayId, boolean allowGateway) {
+    requireGatewayOwnership(em, asset, gatewayId, allowGateway, PendingDeletion.REJECT);
+  }
+
+  private enum PendingDeletion {
+    REJECT,
+    ALLOW_SUBJECT,
+    ALLOW_SUBJECT_AND_ANCESTORS
+  }
+
+  /**
+   * Checks persisted gateway ownership using the pending deletion policy.
+   *
+   * @param em the entity manager for the active transaction that locked the subject
+   * @param asset the locked asset to check
+   * @param gatewayId the expected owner's central asset ID
+   * @param allowGateway whether the subject may be the expected gateway itself
+   * @param pendingDeletion which rows may be pending deletion
+   * @throws IllegalStateException if the subject or its ancestry is invalid or disallowed
+   * @throws GatewayAssetOwnershipException if the expected gateway is not the persisted owner
+   */
+  private void requireGatewayOwnership(
+      EntityManager em,
+      Asset<?> asset,
+      String gatewayId,
+      boolean allowGateway,
+      PendingDeletion pendingDeletion) {
+    String subject =
+        "gatewayId=" + gatewayId + ", assetId=" + (asset == null ? null : asset.getId());
+    if (asset == null || (!allowGateway && gatewayId.equals(asset.getId()))) {
+      throw new IllegalStateException("Gateway asset ownership conflict: " + subject);
+    }
+    Set<String> visited = new HashSet<>();
+    String owner = null;
+    Asset<?> current = asset;
+    while (current != null) {
+      boolean pendingAllowed =
+          pendingDeletion == PendingDeletion.ALLOW_SUBJECT_AND_ANCESTORS
+              || (pendingDeletion == PendingDeletion.ALLOW_SUBJECT && current == asset);
+      if (!visited.add(current.getId()) || (current.isDeletePending() && !pendingAllowed)) {
+        throw new IllegalStateException("Invalid gateway asset ancestry: " + subject);
+      }
+      if (current instanceof GatewayAsset) {
+        owner = current.getId();
+      }
+      String parentId = current.getParentId();
+      current =
+          parentId == null ? null : em.find(Asset.class, parentId, LockModeType.PESSIMISTIC_READ);
+      if (parentId != null && current == null) {
+        throw new IllegalStateException("Missing gateway asset ancestor: " + subject);
+      }
+    }
+    if (!gatewayId.equals(owner)) {
+      throw new GatewayAssetOwnershipException(
+          "Gateway asset ownership conflict: " + subject + ", owner=" + owner);
+    }
+  }
+
   public <R> R withAssetLock(String assetId, Supplier<R> action) {
     try {
       assetLocks.lock(assetId);
@@ -2182,7 +2456,7 @@ public class AssetStorageService extends RouteBuilder implements ContainerServic
               + timestamp
               + "}");
 
-      // TODO: Use jsonb type directly to optimise over wire data (couldn't get this to work even
+      // TODO: Use jsonb type directly to optimize over wire data (couldn't get this to work even
       // after seeing
       // https://stackoverflow.com/questions/53847917/postgresql-throws-column-is-of-type-jsonb-but-expression-is-of-type-bytea-with)
       Query query =
