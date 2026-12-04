@@ -32,6 +32,7 @@ import {
   Paths,
   type RendererProps,
   type StatePropsOfControl,
+  toDataPathSegments,
   UPDATE_DATA,
   update,
   type VerticalLayout,
@@ -129,6 +130,10 @@ const style = css`
   }
 `;
 
+function needsLiteralKey(key: string): boolean {
+  return key.includes(".") || key.includes("[") || key.includes("]");
+}
+
 function isDynamic(schema: JsonSchema): boolean {
   return (
     schema.allOf === undefined &&
@@ -198,19 +203,31 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
     } else if (this.getChildProps().length > 0) {
       contentTemplate = this.getChildProps()
         .map((childProps: OwnPropsOfRenderer & AdditionalProps) => {
-          if (isControl(childProps.uischema)) {
+          const { uischema } = childProps;
+          if (isControl(uischema)) {
             const controlProps = childProps as OwnPropsOfControl;
             const stateControlProps = mapStateToControlProps(jsonFormsState, controlProps);
             stateControlProps.label =
-              stateControlProps.label ||
-              getLabel(this.schema, rootSchema, undefined, (childProps.uischema as ControlElement).scope) ||
-              "";
+              stateControlProps.label || getLabel(this.schema, rootSchema, undefined, uischema.scope) || "";
             childProps.label = stateControlProps.label;
             childProps.required = !!stateControlProps.required;
-            if (!stateControlProps.required && stateControlProps.data === undefined) {
+            const [key, ...remainingSegments] = toDataPathSegments(uischema.scope);
+            const literalKey = key !== undefined && remainingSegments.length === 0 && needsLiteralKey(key);
+            const value = literalKey ? this.data?.[key] : stateControlProps.data;
+            if (!stateControlProps.required && value === undefined) {
               // Optional property with no data so show this in the add parameter dialog
               optionalProps.push(stateControlProps);
               return html``;
+            }
+            if (literalKey) {
+              const entryControl: ControlElement = { ...uischema, scope: "#", rule: undefined };
+              return this._getLiteralPropertyTemplate(key, value, {
+                ...childProps,
+                schema: stateControlProps.schema,
+                uischema: entryControl,
+                enabled: stateControlProps.enabled,
+                visible: stateControlProps.visible,
+              });
             }
           }
 
@@ -320,16 +337,21 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
     `;
   }
 
-  /**
-   * Renders a dynamic map value with the renderer selected by its schema.
-   * JSON Forms splits data paths on dots, so a key like "29.5" would be interpreted as two nested segments.
-   * For a dotted key, treat the entry value as the root of a scoped data context and rebase its validation errors
-   * to that root. Apply edits to the entry through its literal key in the parent map.
-   */
   private _getDynamicValueTemplate(key: string, value: unknown, props: RendererProps & AdditionalProps) {
+    return needsLiteralKey(key)
+      ? this._getLiteralPropertyTemplate(key, value, props)
+      : getTemplateFromProps(this.state, { ...props, path: Paths.compose(this.path, key) }) || html``;
+  }
+
+  /**
+   * JSON Forms reads dot-delimited paths, while its reducer also interprets brackets as path syntax.
+   * Give the property a safe path in a local data context so its renderer can edit the value and its descendants.
+   * Rebase validation errors to that path and dispatch the result to the original literal key in the parent object.
+   */
+  private _getLiteralPropertyTemplate(key: string, value: unknown, props: OwnPropsOfRenderer & AdditionalProps) {
     const { core, dispatch } = this.state;
-    if (!core || !key.includes(".")) {
-      return getTemplateFromProps(this.state, { ...props, path: Paths.compose(this.path, key) }) || html``;
+    if (!core) {
+      return undefined;
     }
 
     const mapPath = this.path;
@@ -338,13 +360,13 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
     const entryErrors = (errors?: ErrorObject[]) =>
       errors
         ?.filter(({ instancePath }) => instancePath === entryPointer || instancePath.startsWith(entryPointer + "/"))
-        .map((error) => ({ ...error, instancePath: error.instancePath.slice(entryPointer.length) }));
+        .map((error) => ({ ...error, instancePath: "/value" + error.instancePath.slice(entryPointer.length) }));
 
     const entryState: JsonFormsStateContext = {
       ...this.state,
       core: {
         ...core,
-        data: value,
+        data: { value },
         errors: entryErrors(core.errors),
         additionalErrors: entryErrors(core.additionalErrors),
       },
@@ -357,11 +379,15 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
           update(
             mapPath,
             (map) => {
-              if (!Object.hasOwn(map ?? {}, key)) {
+              if (!props.required && !Object.hasOwn(map ?? {}, key)) {
                 return map;
               }
               // Apply descendant edits within the entry, then validate the full form in the parent dispatch.
-              const nextValue = coreReducer({ ...core, data: map[key], validator: undefined }, action).data;
+              map ??= {};
+              const { value: nextValue } = coreReducer(
+                { ...core, data: { value: map[key] }, validator: undefined },
+                action
+              ).data;
               if (nextValue === undefined) {
                 delete map[key];
               } else {
@@ -375,7 +401,7 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
         return action;
       },
     };
-    return getTemplateFromProps(entryState, props) || html``;
+    return getTemplateFromProps(entryState, { ...props, path: "value" });
   }
 
   protected _showJson(ev: Event) {
@@ -436,7 +462,9 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
     };
 
     const onAdd = () => {
-      const key = dynamic ? (keyValue as string) : selectedParameter!.path.split(".").pop()!;
+      const key = dynamic
+        ? (keyValue as string)
+        : (toDataPathSegments(selectedParameter!.uischema.scope).at(-1) ?? selectedParameter!.path.split(".").pop()!);
       const data = { ...this.data };
       const schema = dynamic ? dynamicValueSchema! : selectedParameter!.schema;
       data[key] = Array.isArray(schema.type)

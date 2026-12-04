@@ -31,3 +31,5 @@ export const writeValueConverterSchema: JsonSchema = {
 };
 
 export const writeValueConverterData = { writeValueConverter: { "29.5": 237, "30.0": 241 } };
+
+export const bracketedConverterData = { writeValueConverter: { "[0]": 51, "sensor[0]": 61, ordinary: 71 } };
