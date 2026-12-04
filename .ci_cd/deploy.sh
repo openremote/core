@@ -220,7 +220,7 @@ if [ -f "temp/deployment.tar.gz" ]; then
 fi
 
 # Calculate DB memory settings
-. ./temp/host_init/calculate_db_memory.sh
+. ./temp/host_init/memory.sh
 
 # Calculate host RAM
 export OR_RAM="$(( $(free -m | awk '/^Mem:/{print $2}') * 40 / 100 ))"
