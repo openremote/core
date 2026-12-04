@@ -19,7 +19,9 @@
 import {
   computeLabel,
   type ControlElement,
+  coreReducer,
   createDefaultValue,
+  encode,
   getSchema,
   type GroupLayout,
   isControl,
@@ -30,6 +32,9 @@ import {
   Paths,
   type RendererProps,
   type StatePropsOfControl,
+  toDataPathSegments,
+  UPDATE_DATA,
+  update,
   type VerticalLayout,
 } from "@jsonforms/core";
 import { css, html, PropertyValues, render, type TemplateResult } from "lit";
@@ -59,6 +64,8 @@ import { createRef, type Ref, ref } from "lit/directives/ref.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { when } from "lit/directives/when.js";
 import type { AdditionalProps } from "../base-element";
+import type { JsonFormsStateContext } from "../index";
+import type { ErrorObject } from "ajv";
 
 // language=CSS
 const style = css`
@@ -122,6 +129,10 @@ const style = css`
     }
   }
 `;
+
+function needsLiteralKey(key: string): boolean {
+  return key.includes(".") || key.includes("[") || key.includes("]");
+}
 
 function isDynamic(schema: JsonSchema): boolean {
   return (
@@ -192,19 +203,31 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
     } else if (this.getChildProps().length > 0) {
       contentTemplate = this.getChildProps()
         .map((childProps: OwnPropsOfRenderer & AdditionalProps) => {
-          if (isControl(childProps.uischema)) {
+          const { uischema } = childProps;
+          if (isControl(uischema)) {
             const controlProps = childProps as OwnPropsOfControl;
             const stateControlProps = mapStateToControlProps(jsonFormsState, controlProps);
             stateControlProps.label =
-              stateControlProps.label ||
-              getLabel(this.schema, rootSchema, undefined, (childProps.uischema as ControlElement).scope) ||
-              "";
+              stateControlProps.label || getLabel(this.schema, rootSchema, undefined, uischema.scope) || "";
             childProps.label = stateControlProps.label;
             childProps.required = !!stateControlProps.required;
-            if (!stateControlProps.required && stateControlProps.data === undefined) {
+            const [key, ...remainingSegments] = toDataPathSegments(uischema.scope);
+            const literalKey = key !== undefined && remainingSegments.length === 0 && needsLiteralKey(key);
+            const value = literalKey ? this.data?.[key] : stateControlProps.data;
+            if (!stateControlProps.required && value === undefined) {
               // Optional property with no data so show this in the add parameter dialog
               optionalProps.push(stateControlProps);
               return html``;
+            }
+            if (literalKey) {
+              const entryControl: ControlElement = { ...uischema, scope: "#", rule: undefined };
+              return this._getLiteralPropertyTemplate(key, value, {
+                ...childProps,
+                schema: stateControlProps.schema,
+                uischema: entryControl,
+                enabled: stateControlProps.enabled,
+                visible: stateControlProps.visible,
+              });
             }
           }
 
@@ -276,7 +299,7 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
       this.handleChange(this.path, data);
     };
 
-    const props: RendererProps & AdditionalProps = {
+    const valueProps: RendererProps & AdditionalProps = {
       renderers: this.renderers,
       uischema: controlWithoutLabel("#"),
       enabled: this.enabled,
@@ -286,11 +309,6 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
       minimal: true,
       required: false,
       label: "",
-    };
-
-    const getDynamicValueTemplate: (key: string, value: any) => TemplateResult = (key, value) => {
-      props.path = Paths.compose(this.path, key);
-      return getTemplateFromProps(this.state, props) || html``;
     };
 
     return html`
@@ -307,7 +325,7 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
                                 </or-vaadin-text-field>
                             </div>
                             <div class="value-container">
-                                ${getDynamicValueTemplate(key, value)}
+                                ${this._getDynamicValueTemplate(key, value, valueProps)}
                             </div>
                             <div class="delete-container">
                                 <button class="button-clear" @click="${() => deleteHandler(key)}"><or-icon icon="close-circle"></or-icon></input>
@@ -317,6 +335,73 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
         })}
       </div>
     `;
+  }
+
+  private _getDynamicValueTemplate(key: string, value: unknown, props: RendererProps & AdditionalProps) {
+    return needsLiteralKey(key)
+      ? this._getLiteralPropertyTemplate(key, value, props)
+      : getTemplateFromProps(this.state, { ...props, path: Paths.compose(this.path, key) }) || html``;
+  }
+
+  /**
+   * JSON Forms reads dot-delimited paths, while its reducer also interprets brackets as path syntax.
+   * Give the property a safe path in a local data context so its renderer can edit the value and its descendants.
+   * Rebase validation errors to that path and dispatch the result to the original literal key in the parent object.
+   */
+  private _getLiteralPropertyTemplate(key: string, value: unknown, props: OwnPropsOfRenderer & AdditionalProps) {
+    const { core, dispatch } = this.state;
+    if (!core) {
+      return undefined;
+    }
+
+    const mapPath = this.path;
+    const mapSegments = mapPath ? mapPath.split(".") : [];
+    const entryPointer = "/" + [...mapSegments, key].map(encode).join("/");
+    const entryErrors = (errors?: ErrorObject[]) =>
+      errors
+        ?.filter(({ instancePath }) => instancePath === entryPointer || instancePath.startsWith(entryPointer + "/"))
+        .map((error) => ({ ...error, instancePath: "/value" + error.instancePath.slice(entryPointer.length) }));
+
+    const entryState: JsonFormsStateContext = {
+      ...this.state,
+      core: {
+        ...core,
+        data: { value },
+        errors: entryErrors(core.errors),
+        additionalErrors: entryErrors(core.additionalErrors),
+      },
+      dispatch: (action) => {
+        if (action.type !== UPDATE_DATA) {
+          return dispatch(action);
+        }
+
+        dispatch(
+          update(
+            mapPath,
+            (map) => {
+              if (!props.required && !Object.hasOwn(map ?? {}, key)) {
+                return map;
+              }
+              // Apply descendant edits within the entry, then validate the full form in the parent dispatch.
+              map ??= {};
+              const { value: nextValue } = coreReducer(
+                { ...core, data: { value: map[key] }, validator: undefined },
+                action
+              ).data;
+              if (nextValue === undefined) {
+                delete map[key];
+              } else {
+                map[key] = nextValue;
+              }
+              return map;
+            },
+            action.context
+          )
+        );
+        return action;
+      },
+    };
+    return getTemplateFromProps(entryState, { ...props, path: "value" });
   }
 
   protected _showJson(ev: Event) {
@@ -377,7 +462,9 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
     };
 
     const onAdd = () => {
-      const key = dynamic ? (keyValue as string) : selectedParameter!.path.split(".").pop()!;
+      const key = dynamic
+        ? (keyValue as string)
+        : (toDataPathSegments(selectedParameter!.uischema.scope).at(-1) ?? selectedParameter!.path.split(".").pop()!);
       const data = { ...this.data };
       const schema = dynamic ? dynamicValueSchema! : selectedParameter!.schema;
       data[key] = Array.isArray(schema.type)

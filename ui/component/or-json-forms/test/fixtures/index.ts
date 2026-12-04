@@ -207,6 +207,14 @@ export class JsonForms {
     }
   }
 
+  public getMapValueInput(form: Locator, key: string) {
+    return form
+      .locator(".row")
+      .filter({ has: this.page.locator(`or-vaadin-text-field[value=${JSON.stringify(key)}]`) })
+      .locator("or-vaadin-input")
+      .getByRole("textbox");
+  }
+
   public async getValidity(form: Locator) {
     return form.evaluate((el: OrJSONForms) => el.checkValidity());
   }
@@ -357,3 +365,5 @@ interface ComponentFixtures extends SharedComponentTestFixtures {
 export const ct = base.extend<ComponentFixtures>({
   jsonForms: withPage(JsonForms),
 });
+
+export { expect };
