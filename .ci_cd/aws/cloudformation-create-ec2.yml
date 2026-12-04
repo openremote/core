@@ -1368,7 +1368,7 @@ Resources:
           ReturnData: false
       EvaluationPeriods: 3
       ComparisonOperator: GreaterThanThreshold
-      Threshold: 0
+      Threshold: 20
       AlarmActions:
         - !Ref SnsTopic
       OKActions:
