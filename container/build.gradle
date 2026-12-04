@@ -17,6 +17,7 @@ dependencies {
 
   // SLF4J JUL provider
   api libs.slf4jJdk14
+  implementation libs.opentelemetryApi
 
   api libs.undertowCore
   api libs.undertowWebsocketsJsr
