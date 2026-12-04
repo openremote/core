@@ -3,7 +3,7 @@
 # Retrieve total memory on host
 OR_RAM=$(free -m | awk '/^Mem:/{print $2}')
 
-PG_WRITE_RATE_PER_DAY=$(curl -fsS http://localhost:8406/metrics | awk '/^pg_datapoint_write_rate_per_day/ {printf "%.0f\n", $NF}')
+PG_WRITE_RATE_PER_DAY=$(curl -fsS http://localhost:8406/metrics 2>/dev/null | awk '/^pg_datapoint_write_rate_per_day/ {printf "%.0f\n", $NF}')
 OR_DATA_POINTS_CHUNK_INTERVAL_DAYS=${OR_DATA_POINTS_CHUNK_INTERVAL_DAYS:-7} # 7 days is the default
 
 if [[ -n "$PG_WRITE_RATE_PER_DAY" ]] && (( PG_WRITE_RATE_PER_DAY > 0 )); then
