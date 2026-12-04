@@ -691,7 +691,11 @@ class ModbusTcpTest extends Specification implements ManagerContainerTrait {
     then: "all one-time reads have completed before checking write verification reads"
     conditions.eventually {
       def stored = assetStorageService.find(device.id, true)
-      assert writes.every { config -> stored.getAttribute(config.name).flatMap { it.getValue() }.isPresent() }
+      assert writes.every { config ->
+        stored.getAttribute(config.name).flatMap {
+          it.getValue()
+        }.isPresent()
+      }
     }
 
     and: "the server receives each full-width write and its verification read"

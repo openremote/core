@@ -48,14 +48,14 @@ class ModbusAgentLinkTest extends Specification {
     link.registersAmount == amount
 
     where:
-    amount | type                 || expected
-    null   | ModbusDataType.INT   || 1
-    null   | ModbusDataType.REAL  || 2
+    amount | type || expected
+    null   | ModbusDataType.INT || 1
+    null   | ModbusDataType.REAL || 2
     null   | ModbusDataType.LREAL || 4
-    0      | ModbusDataType.DINT  || 2
-    -1     | ModbusDataType.LINT  || 4
-    1      | ModbusDataType.DINT  || 1
-    4      | null                 || 4
-    null   | null                 || 1
+    0      | ModbusDataType.DINT || 2
+    -1     | ModbusDataType.LINT || 4
+    1      | ModbusDataType.DINT || 1
+    4      | null || 4
+    null   | null || 1
   }
 }
