@@ -67,6 +67,7 @@ dependencies {
 
   implementation libs.sshdNetty
 
+  implementation libs.opentelemetryApi
   otelJavaAgent libs.opentelemetryJavaagent
 
   testImplementation libs.groovyAll
