@@ -357,3 +357,5 @@ interface ComponentFixtures extends SharedComponentTestFixtures {
 export const ct = base.extend<ComponentFixtures>({
   jsonForms: withPage(JsonForms),
 });
+
+export { expect };

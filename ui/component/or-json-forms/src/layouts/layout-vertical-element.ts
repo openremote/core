@@ -19,7 +19,9 @@
 import {
   computeLabel,
   type ControlElement,
+  coreReducer,
   createDefaultValue,
+  encode,
   getSchema,
   type GroupLayout,
   isControl,
@@ -30,6 +32,8 @@ import {
   Paths,
   type RendererProps,
   type StatePropsOfControl,
+  UPDATE_DATA,
+  update,
   type VerticalLayout,
 } from "@jsonforms/core";
 import { css, html, PropertyValues, render, type TemplateResult } from "lit";
@@ -59,6 +63,8 @@ import { createRef, type Ref, ref } from "lit/directives/ref.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { when } from "lit/directives/when.js";
 import type { AdditionalProps } from "../base-element";
+import type { JsonFormsStateContext } from "../index";
+import type { ErrorObject } from "ajv";
 
 // language=CSS
 const style = css`
@@ -276,7 +282,7 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
       this.handleChange(this.path, data);
     };
 
-    const props: RendererProps & AdditionalProps = {
+    const valueProps: RendererProps & AdditionalProps = {
       renderers: this.renderers,
       uischema: controlWithoutLabel("#"),
       enabled: this.enabled,
@@ -286,11 +292,6 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
       minimal: true,
       required: false,
       label: "",
-    };
-
-    const getDynamicValueTemplate: (key: string, value: any) => TemplateResult = (key, value) => {
-      props.path = Paths.compose(this.path, key);
-      return getTemplateFromProps(this.state, props) || html``;
     };
 
     return html`
@@ -307,7 +308,7 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
                                 </or-vaadin-text-field>
                             </div>
                             <div class="value-container">
-                                ${getDynamicValueTemplate(key, value)}
+                                ${this._getDynamicValueTemplate(key, value, valueProps)}
                             </div>
                             <div class="delete-container">
                                 <button class="button-clear" @click="${() => deleteHandler(key)}"><or-icon icon="close-circle"></or-icon></input>
@@ -317,6 +318,64 @@ export class LayoutVerticalElement extends LayoutBaseElement<VerticalLayout | Gr
         })}
       </div>
     `;
+  }
+
+  /**
+   * Renders a dynamic map value with the renderer selected by its schema.
+   * JSON Forms splits data paths on dots, so a key like "29.5" would be interpreted as two nested segments.
+   * For a dotted key, treat the entry value as the root of a scoped data context and rebase its validation errors
+   * to that root. Apply edits to the entry through its literal key in the parent map.
+   */
+  private _getDynamicValueTemplate(key: string, value: unknown, props: RendererProps & AdditionalProps) {
+    const { core, dispatch } = this.state;
+    if (!core || !key.includes(".")) {
+      return getTemplateFromProps(this.state, { ...props, path: Paths.compose(this.path, key) }) || html``;
+    }
+
+    const mapPath = this.path;
+    const mapSegments = mapPath ? mapPath.split(".") : [];
+    const entryPointer = "/" + [...mapSegments, key].map(encode).join("/");
+    const entryErrors = (errors?: ErrorObject[]) =>
+      errors
+        ?.filter(({ instancePath }) => instancePath === entryPointer || instancePath.startsWith(entryPointer + "/"))
+        .map((error) => ({ ...error, instancePath: error.instancePath.slice(entryPointer.length) }));
+
+    const entryState: JsonFormsStateContext = {
+      ...this.state,
+      core: {
+        ...core,
+        data: value,
+        errors: entryErrors(core.errors),
+        additionalErrors: entryErrors(core.additionalErrors),
+      },
+      dispatch: (action) => {
+        if (action.type !== UPDATE_DATA) {
+          return dispatch(action);
+        }
+
+        dispatch(
+          update(
+            mapPath,
+            (map) => {
+              if (!Object.hasOwn(map ?? {}, key)) {
+                return map;
+              }
+              // Apply descendant edits within the entry, then validate the full form in the parent dispatch.
+              const nextValue = coreReducer({ ...core, data: map[key], validator: undefined }, action).data;
+              if (nextValue === undefined) {
+                delete map[key];
+              } else {
+                map[key] = nextValue;
+              }
+              return map;
+            },
+            action.context
+          )
+        );
+        return action;
+      },
+    };
+    return getTemplateFromProps(entryState, props) || html``;
   }
 
   protected _showJson(ev: Event) {
