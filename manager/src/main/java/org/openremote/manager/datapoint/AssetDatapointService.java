@@ -33,6 +33,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.SignStyle;
+import java.time.temporal.ChronoField;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -125,6 +129,12 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   private static final Logger LOG = Logger.getLogger(AssetDatapointService.class.getName());
   private static final Logger DATA_EXPORT_LOG =
       SyslogCategory.getLogger(DATA, AssetDatapointResourceImpl.class);
+  protected static final String EXPORT_ATTRIBUTES_TABLE = "tmp_export_attributes";
+  private static final DateTimeFormatter SQL_TIMESTAMP_FORMATTER =
+      new DateTimeFormatterBuilder()
+          .appendValue(ChronoField.YEAR_OF_ERA, 4, 10, SignStyle.NOT_NEGATIVE)
+          .appendPattern("-MM-dd HH:mm:ss.SSS")
+          .toFormatter(Locale.ROOT);
   protected int maxDatapointAgeWeeks = -1;
   protected int chunkIntervalDays = -1;
   protected int datapointExportLimit;
@@ -467,61 +477,43 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
                     em.unwrap(Session.class)
                         .doWork(
                             connection -> {
-                              String tempTableName = "tmp_export_attributes";
-                              String tempBoundsTableName = "tmp_export_bounds";
                               List<ExportColumn> exportColumns = getExportColumns(attributeRefs);
 
-                              // Create temp tables and insert parameters safely via
-                              // PreparedStatement
-                              // to prevent SQL injection (instead of string-interpolating IDs into
-                              // the query).
-                              try (Statement statement = connection.createStatement()) {
-                                // We have 2 different tables because for attribute_name, we have
-                                // one entry per exported attribute
-                                statement.execute(
-                                    "create temp table "
-                                        + tempTableName
-                                        + " (ordinal integer, entity_id text, attribute_name text, column_key text) on commit drop");
-                                // but for timestamps, we always have only one row, as the export
-                                // period is the same for all attributes
-                                statement.execute(
-                                    "create temp table "
-                                        + tempBoundsTableName
-                                        + " (from_timestamp timestamp, to_timestamp timestamp) on commit drop");
-                              }
-
-                              try (PreparedStatement insertStatement =
-                                  connection.prepareStatement(
-                                      "insert into "
-                                          + tempTableName
-                                          + " (ordinal, entity_id, attribute_name, column_key) values (?, ?, ?, ?)")) {
-                                for (ExportColumn exportColumn : exportColumns) {
-                                  AttributeRef attributeRef = exportColumn.attributeRef();
-                                  insertStatement.setInt(1, exportColumn.ordinal());
-                                  insertStatement.setString(
-                                      2, validateAssetId(attributeRef.getId()));
-                                  insertStatement.setString(3, attributeRef.getName());
-                                  insertStatement.setString(4, exportColumn.columnKey());
-                                  insertStatement.addBatch();
+                              if (isCrosstabFormat(format)) {
+                                // The crosstab category query and the column keys are read from
+                                // this table. It is not used to filter asset_datapoint, see
+                                // buildExportFilter.
+                                try (Statement statement = connection.createStatement()) {
+                                  statement.execute(
+                                      "create temp table "
+                                          + EXPORT_ATTRIBUTES_TABLE
+                                          + " (ordinal integer, entity_id text, attribute_name text, column_key text) on commit drop");
                                 }
-                                insertStatement.executeBatch();
-                              }
 
-                              try (PreparedStatement boundsStatement =
-                                  connection.prepareStatement(
-                                      "insert into "
-                                          + tempBoundsTableName
-                                          + " (from_timestamp, to_timestamp) values (?, ?)")) {
-                                boundsStatement.setObject(
-                                    1, toDatapointLocalDateTime(fromTimestamp));
-                                boundsStatement.setObject(2, toDatapointLocalDateTime(toTimestamp));
-                                boundsStatement.executeUpdate();
+                                try (PreparedStatement insertStatement =
+                                    connection.prepareStatement(
+                                        "insert into "
+                                            + EXPORT_ATTRIBUTES_TABLE
+                                            + " (ordinal, entity_id, attribute_name, column_key) values (?, ?, ?, ?)")) {
+                                  for (ExportColumn exportColumn : exportColumns) {
+                                    AttributeRef attributeRef = exportColumn.attributeRef();
+                                    insertStatement.setInt(1, exportColumn.ordinal());
+                                    insertStatement.setString(
+                                        2, validateAssetId(attributeRef.getId()));
+                                    insertStatement.setString(3, attributeRef.getName());
+                                    insertStatement.setString(4, exportColumn.columnKey());
+                                    insertStatement.addBatch();
+                                  }
+                                  insertStatement.executeBatch();
+                                }
                               }
 
                               // Build the COPY ... TO STDOUT query based on format
                               String copyQuery =
                                   buildCopyToStdoutQuery(
-                                      tempTableName, tempBoundsTableName, format, exportColumns);
+                                      format,
+                                      buildExportFilter(attributeRefs, fromTimestamp, toTimestamp),
+                                      exportColumns);
 
                               try {
                                 PGConnection pgConnection = connection.unwrap(PGConnection.class);
@@ -562,20 +554,20 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   }
 
   /**
-   * Builds a COPY ... TO STDOUT query for streaming CSV data based on the export format. Uses a
-   * temporary table for safe attribute filtering (SQL injection prevention).
+   * Builds a COPY ... TO STDOUT query for streaming CSV data based on the export format. COPY
+   * cannot take bind parameters, so {@code filter} must come from {@link #buildExportFilter}. The
+   * crosstab formats also read {@link #EXPORT_ATTRIBUTES_TABLE}, which must hold {@code
+   * exportColumns}.
    */
-  private String buildCopyToStdoutQuery(
-      String tempTableName,
-      String tempBoundsTableName,
-      DatapointExportFormat format,
-      List<ExportColumn> exportColumns) {
+  protected String buildCopyToStdoutQuery(
+      DatapointExportFormat format, String filter, List<ExportColumn> exportColumns) {
     final String TO_STDOUT_WITH_CSV_HEADER_FORMAT =
         ") TO STDOUT WITH (FORMAT CSV, HEADER, DELIMITER ',');";
     final String TO_STDOUT_WITH_CSV_FORMAT = ") TO STDOUT WITH (FORMAT CSV, DELIMITER ',');";
 
     if (isCrosstabFormat(format)) {
-      String categoryQuery = "select column_key from " + tempTableName + " order by ordinal";
+      String categoryQuery =
+          "select column_key from " + EXPORT_ATTRIBUTES_TABLE + " order by ordinal";
 
       // Column definitions for crosstab result use generated identifiers only.
       String attributeColumns =
@@ -583,54 +575,109 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
               .map(exportColumn -> exportColumn.columnKey() + " text")
               .collect(Collectors.joining(", "));
 
-      // Inner SELECT query for crosstab (uses escaped quotes since it's inside a string argument)
       String innerQuery;
       if (format == DatapointExportFormat.CSV_CROSSTAB_MINUTE) {
         innerQuery =
-            String.format(
-                "select public.time_bucket(''1 minute'', ad.timestamp) as bucket_timestamp, "
-                    + "t.column_key as category, "
-                    + "CASE "
-                    + "  WHEN jsonb_typeof((array_agg(ad.value))[1]) = ''number'' THEN "
-                    + "    round(avg((ad.value#>>''{}'')::numeric) FILTER (WHERE jsonb_typeof(ad.value) = ''number''), 3)::text "
-                    + "  ELSE (array_agg(ad.value ORDER BY ad.timestamp DESC) FILTER (WHERE jsonb_typeof(ad.value) != ''number''))[1]#>>''{}''"
-                    + "END as value "
-                    + "from asset_datapoint ad "
-                    + "join %s t on ad.entity_id = t.entity_id and ad.attribute_name = t.attribute_name "
-                    + "cross join %s b "
-                    + "where ad.timestamp >= b.from_timestamp and ad.timestamp <= b.to_timestamp "
-                    + "group by bucket_timestamp, category "
-                    + "order by bucket_timestamp, category",
-                tempTableName, tempBoundsTableName);
+            "select public.time_bucket('1 minute', ad.timestamp) as bucket_timestamp, "
+                + "t.column_key as category, "
+                + "CASE "
+                + "  WHEN jsonb_typeof((array_agg(ad.value))[1]) = 'number' THEN "
+                + "    round(avg((ad.value#>>'{}')::numeric) FILTER (WHERE jsonb_typeof(ad.value) = 'number'), 3)::text "
+                + "  ELSE (array_agg(ad.value ORDER BY ad.timestamp DESC) FILTER (WHERE jsonb_typeof(ad.value) != 'number'))[1]#>>'{}' "
+                + "END as value "
+                + "from asset_datapoint ad "
+                + "join "
+                + EXPORT_ATTRIBUTES_TABLE
+                + " t on ad.entity_id = t.entity_id and ad.attribute_name = t.attribute_name "
+                + "where "
+                + filter
+                + " group by bucket_timestamp, category "
+                + "order by bucket_timestamp, category";
       } else {
         innerQuery =
-            String.format(
-                "select ad.timestamp, t.column_key as category, ad.value "
-                    + "from asset_datapoint ad "
-                    + "join %s t on ad.entity_id = t.entity_id and ad.attribute_name = t.attribute_name "
-                    + "cross join %s b "
-                    + "where ad.timestamp >= b.from_timestamp and ad.timestamp <= b.to_timestamp "
-                    + "order by ad.timestamp, category",
-                tempTableName, tempBoundsTableName);
+            "select ad.timestamp, t.column_key as category, ad.value "
+                + "from asset_datapoint ad "
+                + "join "
+                + EXPORT_ATTRIBUTES_TABLE
+                + " t on ad.entity_id = t.entity_id and ad.attribute_name = t.attribute_name "
+                + "where "
+                + filter
+                + " order by ad.timestamp, category";
       }
 
-      return String.format(
-          "copy (select * from crosstab('%s', '%s') as ct(timestamp timestamp, %s)%s",
-          innerQuery, categoryQuery, attributeColumns, TO_STDOUT_WITH_CSV_FORMAT);
+      // crosstab takes both queries as text, so they are passed as literals themselves
+      return "copy (select * from crosstab("
+          + toSqlStringLiteral(innerQuery)
+          + ", "
+          + toSqlStringLiteral(categoryQuery)
+          + ") as ct(timestamp timestamp, "
+          + attributeColumns
+          + ")"
+          + TO_STDOUT_WITH_CSV_FORMAT;
     } else {
-      // Plain CSV format using temp table join
       String innerQuery =
-          String.format(
-              "select ad.timestamp, a.name, ad.attribute_name, value "
-                  + "from asset_datapoint ad "
-                  + "join asset a on ad.entity_id = a.id "
-                  + "join %s t on ad.entity_id = t.entity_id and ad.attribute_name = t.attribute_name "
-                  + "cross join %s b "
-                  + "where ad.timestamp >= b.from_timestamp and ad.timestamp <= b.to_timestamp "
-                  + "order by ad.timestamp desc",
-              tempTableName, tempBoundsTableName);
+          "select ad.timestamp, a.name, ad.attribute_name, value "
+              + "from asset_datapoint ad "
+              + "join asset a on ad.entity_id = a.id "
+              + "where "
+              + filter
+              + " order by ad.timestamp desc";
       return "copy (" + innerQuery + TO_STDOUT_WITH_CSV_HEADER_FORMAT;
     }
+  }
+
+  /**
+   * Builds the {@code asset_datapoint ad} filter of an export with the time bounds and the
+   * attributes as literals. With literals, TimescaleDB excludes the chunks outside the range at
+   * plan time and filters compressed batches by attribute; bounds read from a table are only
+   * applied after every chunk is scanned and decompressed.
+   */
+  protected String buildExportFilter(
+      AttributeRef[] attributeRefs, long fromTimestamp, long toTimestamp) {
+    String attributes =
+        Arrays.stream(attributeRefs)
+            .map(
+                attributeRef ->
+                    "("
+                        + toSqlStringLiteral(validateAssetId(attributeRef.getId()))
+                        + ", "
+                        + toSqlStringLiteral(attributeRef.getName())
+                        + ")")
+            .collect(Collectors.joining(", "));
+    return "ad.timestamp >= "
+        + toSqlTimestampLiteral(fromTimestamp)
+        + " and ad.timestamp <= "
+        + toSqlTimestampLiteral(toTimestamp)
+        + " and (ad.entity_id, ad.attribute_name) in ("
+        + attributes
+        + ")";
+  }
+
+  /**
+   * Returns {@code value} as a PostgreSQL escape string constant ({@code E'...'}). Every backslash
+   * and single quote is doubled, so the constant evaluates to exactly {@code value} whatever {@code
+   * standard_conforming_strings} is set to, and the result can itself be passed through this method
+   * to nest it in another literal. The JDBC driver requires the UTF8 client encoding (unless {@code
+   * allowEncodingChanges} is set), in which no multibyte character contains the byte of a quote or
+   * a backslash. NUL is rejected as PostgreSQL text cannot hold it.
+   */
+  protected static String toSqlStringLiteral(String value) {
+    if (value == null || value.indexOf('\0') >= 0) {
+      throw new IllegalArgumentException("Value cannot be used in an SQL literal");
+    }
+    return "E'" + value.replace("\\", "\\\\").replace("'", "''") + "'";
+  }
+
+  /**
+   * Returns {@code timestamp} as a PostgreSQL {@code TIMESTAMP} constant in the same local time as
+   * stored datapoints. The text only consists of digits, separators and the era.
+   */
+  protected static String toSqlTimestampLiteral(long timestamp) {
+    LocalDateTime dateTime = toDatapointLocalDateTime(timestamp);
+    return "TIMESTAMP '"
+        + SQL_TIMESTAMP_FORMATTER.format(dateTime)
+        + (dateTime.getYear() < 1 ? " BC" : "")
+        + "'";
   }
 
   /**
@@ -727,7 +774,7 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
 
   protected record ExportQuery(String query, Map<Integer, Object> parameters) {}
 
-  private record ExportColumn(
+  protected record ExportColumn(
       int ordinal, AttributeRef attributeRef, String displayHeader, String columnKey) {}
 
   private static String validateAssetId(String assetId) {
