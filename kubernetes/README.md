@@ -646,7 +646,7 @@ values file. For example, if Alloy is exposed by the `alloy-otel` service in the
 or:
   otel:
     enabled: true
-    serviceName: openremote-manager
+    serviceName: manager
     endpoint: http://alloy-otel.observability.svc.cluster.local:4318
     protocol: http/protobuf
 ```
