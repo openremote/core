@@ -7,8 +7,6 @@
 # - Running unit and integration tests
 #
 # Jobs are skipped based on which files changed (see the detect-changes job).
-#
-# The calling workflow must not use the same concurrency group as this workflow, GitHub cancels the run as a deadlock.
 # ---------------------------------------------------------------------------------------------------------------------
 
 name: Custom review
@@ -20,7 +18,8 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # In a called workflow github.workflow is the caller's name, the prefix keeps this group apart from the caller's
+  group: custom-review-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
