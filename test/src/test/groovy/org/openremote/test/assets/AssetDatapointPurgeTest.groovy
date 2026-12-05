@@ -83,6 +83,32 @@ class AssetDatapointPurgeTest extends Specification implements ManagerContainerT
     } == "1 day"
   }
 
+  def "Redundant TimescaleDB time index is dropped from the data point hypertables"() {
+
+    given: "the persistence service"
+    def persistenceService = container.getService(PersistenceService.class)
+    def schemaName = persistenceService.persistenceUnitProperties.getProperty(AvailableSettings.DEFAULT_SCHEMA)
+
+    when: "the indexes of the data point tables are read"
+    List<String> indexes = persistenceService.doReturningTransaction { em ->
+      em.createNativeQuery("""
+                SELECT indexname FROM pg_indexes
+                WHERE schemaname = :schema AND tablename IN ('asset_datapoint', 'asset_predicted_datapoint')
+            """).setParameter("schema", schemaName).getResultList() as List<String>
+    }
+
+    then: "the default time indexes should be gone and the others kept"
+    !indexes.contains("asset_datapoint_timestamp_idx")
+    !indexes.contains("asset_predicted_datapoint_timestamp_idx")
+    indexes.containsAll([
+      "asset_datapoint_pkey",
+      "asset_predicted_datapoint_pkey",
+      "asset_datapoint_entity_id_attribute_name_timestamp_idx",
+      // PostgreSQL truncates identifiers to 63 characters
+      "asset_predicted_datapoint_entity_id_attribute_name_timestamp_id"
+    ])
+  }
+
   def "Test TimescaleDB hypercore compression and purge"() {
 
     given: "expected conditions"
