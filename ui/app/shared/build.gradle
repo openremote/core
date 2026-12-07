@@ -165,6 +165,8 @@ tasks.register('generateSources', Copy) {
   from fileTree(projectDir) {
     exclude 'build.gradle'
     exclude 'build/**'
+    // IDE build output, which holds an earlier copy of these files
+    exclude 'bin/**'
     exclude 'cache/**'
   }
   into layout.buildDirectory.dir("classes/main/org/openremote/web/${project.name}")
