@@ -1084,7 +1084,8 @@ export class PageAlarms extends Page<AppStateKeyed> {
         .some((input) => !input.checkValidity());
     }
 
-    if (this.alarm && !this.alarm.title) {
+    const alarm = this.alarm ?? this.creationState?.alarmModel;
+    if (alarm && !alarm.title) {
       saveBtn.disabled = true;
     }
   }
