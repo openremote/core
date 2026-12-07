@@ -122,6 +122,13 @@ class MQTTClientProtocolTest extends Specification implements ManagerContainerTr
       LOG.info("Received on topic=${it.topic}")
       received.add(it)
     }
+    // The broker publishes the last will to the hallway notes whenever the connection closes without a DISCONNECT.
+    // The client reconnects at once, so whether and when its new subscription receives that update depends on timing
+    def isLastWill = { MQTTMessage<String> message ->
+      ValueUtil.parse(message.payload, AttributeEvent.class).flatMap {
+        it.value
+      }.orElse(null) == "LAST WILL"
+    }
     def client = new MQTT_IOClient(
             clientId,
             host,
@@ -229,9 +236,9 @@ class MQTTClientProtocolTest extends Specification implements ManagerContainerTr
     assetProcessingService.sendAttributeEvent(new AttributeEvent(managerTestSetup.apartment1KitchenId, Asset.NOTES, Integer.toString(counter++)))
     assetProcessingService.sendAttributeEvent(new AttributeEvent(managerTestSetup.apartment1LivingroomId, Asset.NOTES, Integer.toString(counter++)))
 
-    then: "5 messages should have been received"
+    then: "5 messages should have been received, besides the last will of the forced disconnect"
     conditions.eventually {
-      assert received.size() == 5
+      assert received.count { !isLastWill(it) } == 5
       assert received.any {
         it.topic == subscriptions[0] && ValueUtil.parse(it.payload, AttributeEvent.class).get().value.orElse(null) == "0"
       }
@@ -287,9 +294,9 @@ class MQTTClientProtocolTest extends Specification implements ManagerContainerTr
     assetProcessingService.sendAttributeEvent(new AttributeEvent(managerTestSetup.apartment1KitchenId, Asset.NOTES, Integer.toString(counter++)))
     assetProcessingService.sendAttributeEvent(new AttributeEvent(managerTestSetup.apartment1LivingroomId, Asset.NOTES, Integer.toString(counter++)))
 
-    then: "5 messages should have been received"
+    then: "5 messages should have been received, besides the last will of the connection error"
     conditions.eventually {
-      assert received.size() == 5
+      assert received.count { !isLastWill(it) } == 5
       assert received.any {
         it.topic == subscriptions[0] && ValueUtil.parse(it.payload, AttributeEvent.class).get().value.orElse(null) == "0"
       }
