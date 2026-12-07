@@ -1,13 +1,8 @@
-# OpenRemote AGENTS.md file
+# OpenRemote Core AGENTS.md
 
 ## Security
 
 Read [SECURITY.md](SECURITY.md) before looking for or reporting vulnerabilities.
-
-## DB update scripts
-
-Flyway is used to automate execution of DB update scripts.  
-When naming scripts, use \<date>_\<time> as version number, date being YYYYMMDD and time being HHmm in UTC e.g. `V20260611_0755__Changes.sql` (the `V` prefix is required by Flyway and must be uppercase)
 
 ## Dev environment
 
@@ -24,13 +19,44 @@ Do not add "Co-authored-by", "Generated with", or any other AI attribution trail
 - Follow the [PR template](.github/pull_request_template.md). Apply at most one type label: `Bug`, `Enhancement`, `Feature`, or `Documentation`.
 - Apply `Breaking Change` for compatibility breaks, including REST API changes, or upgrades that require a manual step beyond the standard procedure. In the PR description, explain what breaks, how to migrate, and which versions are required. Use a **Breaking change and migration** heading or an example when helpful.
 
+## Code conventions
+
+### DB update scripts
+
+Flyway is used to automate execution of DB update scripts.
+When naming scripts, use \<date>_\<time> as version number, date being YYYYMMDD and time being HHmm in UTC e.g. `V20260611_0755__Changes.sql` (the `V` prefix is required by Flyway and must be uppercase).
+
+### Model and JSON
+
+Don't put `@JsonProperty` on `@JsonCreator` parameters whose name already matches the property; the build compiles with `-parameters` and registers `ParameterNamesModule`. Add it only when the names differ.
+
+Keep Jackson types (`JsonNode`, `ObjectNode`) out of model fields and public signatures; they are an implementation dependency. Use the typed model instead: `AttributeMap`, `MetaMap`, `NamedMap`, or the DTO itself.
+
+Bind a request body to its model class and validate it with JSR-380 (`@NotNull`, `@NotBlank`, `@Min`, ...), so each violation carries its path; see `AssetValidator`. Read a JSON tree only where each kind of defect needs its own error, and keep the tree inside the method that reads it.
+
+`NamedMap`, so `AttributeMap` and `MetaMap`, is unordered. Use `LinkedHashMap` to keep an order that already carries meaning, and `TreeMap` only when a sorted, stable serialization is the goal.
+
+### REST resources
+
+#### Endpoint roles
+
+Annotate every endpoint with the resource role of its domain, e.g. `read:alarms` or `write:notifications`. Use `read:admin` or `write:admin` only where the domain has no resource role, or where admin-only access is a deliberate decision. The admin roles are standalone, so holding `write:admin` does not grant `write:notifications`.
+
+#### Access control
+
+Access control belongs in the resource implementation, not in the service. Extend `ManagerWebResource` and use its checks rather than reaching for the identity provider: `throwIfNotRealmActiveAndAccessible` and `throwIfRestrictedUser` reject with a 403, and `isRealmActiveAndAccessible` and `isRestrictedUser` are there for conditions that need more than a rejection. Resolve the entity first and return 404 when it is missing, then require access to its realm, and apply restricted user rules in the same place. Service methods take already authorized input and state that in their javadoc with "Callers are responsible for enforcing realm authorization." Alarms and notifications are the reference for this shape; equivalent endpoints across the two must enforce the same way. Flows that never pass through a resource, such as notifications published to the message broker, authorize inside the service instead.
+
+### Spelling
+
+Write code, comments and docs in US English, e.g. `color`, not `colour`.
+
 ## Tests
 
 ### Writing tests
 
 All backend tests are Groovy Spock specifications. Unit tests live in the project that holds the code, under `<project>/src/test/groovy`. Use an integration test in the `test` project only when the behavior needs a running manager. Tests for anything under `ui/` follow `ui/AGENTS.md`.
 
-Since Spock 2.0, unrolling is the default, don't add un-necessary @Unroll annotations.
+Since Spock 2.0, unrolling is the default, so don't add `@Unroll`.
 
 A `WebApplicationException` thrown by a JAX-RS proxy carries a response that holds its connection open until it is closed. Read the status through `ex.response.withCloseable`, so a spec that asserts on many rejections does not run the connection pool dry. The closure result becomes the condition, so assert inside it and return `true`:
 
@@ -50,30 +76,6 @@ Start the container in `setupSpec`, not in each feature method, and remove any t
 When running integration tests, part of the stack (PostgreSQL and Keycloak) must be running. Start it with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.
 
 Spock snapshots are stored under `model/src/test/resources/snapshots`. Rewrite them with `./gradlew :model:test -PupdateSnapshots` and review the resulting diff, since a mismatch is only reported as a test failure otherwise.
-
-## Model and JSON
-
-Don't put `@JsonProperty` on `@JsonCreator` parameters whose name already matches the property; the build compiles with `-parameters` and registers `ParameterNamesModule`. Add it only when the names differ.
-
-Keep Jackson types (`JsonNode`, `ObjectNode`) out of model fields and public signatures; they are an implementation dependency. Use the typed model instead: `AttributeMap`, `MetaMap`, `NamedMap`, or the DTO itself.
-
-Bind a request body to its model class and validate it with JSR-380 (`@NotNull`, `@NotBlank`, `@Min`, ...), so each violation carries its path; see `AssetValidator`. Read a JSON tree only where each kind of defect needs its own error, and keep the tree inside the method that reads it.
-
-`NamedMap`, so `AttributeMap` and `MetaMap`, is unordered. Use `LinkedHashMap` to keep an order that already carries meaning, and `TreeMap` only when a sorted, stable serialization is the goal.
-
-## REST resources
-
-### Endpoint roles
-
-Annotate every endpoint with the resource role of its domain, e.g. `read:alarms` or `write:notifications`. Use `read:admin` or `write:admin` only where the domain has no resource role, or where admin-only access is a deliberate decision. The admin roles are standalone, so holding `write:admin` does not grant `write:notifications`.
-
-### Access control
-
-Access control belongs in the resource implementation, not in the service. Extend `ManagerWebResource` and use its checks rather than reaching for the identity provider: `throwIfNotRealmActiveAndAccessible` and `throwIfRestrictedUser` reject with a 403, and `isRealmActiveAndAccessible` and `isRestrictedUser` are there for conditions that need more than a rejection. Resolve the entity first and return 404 when it is missing, then require access to its realm, and apply restricted user rules in the same place. Service methods take already authorized input and state that in their javadoc with "Callers are responsible for enforcing realm authorization." Alarms and notifications are the reference for this shape; equivalent endpoints across the two must enforce the same way. Flows that never pass through a resource, such as notifications published to the message broker, authorize inside the service instead.
-
-## Spelling
-
-Write code, comments and docs in US English, e.g. `color`, not `colour`.
 
 ## UI
 
