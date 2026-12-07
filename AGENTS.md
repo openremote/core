@@ -1,5 +1,9 @@
 # OpenRemote AGENTS.md file
 
+## Security
+
+Read [SECURITY.md](SECURITY.md) before looking for or reporting vulnerabilities.
+
 ## DB update scripts
 
 Flyway is used to automate execution of DB update scripts.  
@@ -73,7 +77,7 @@ Write code, comments and docs in US English, e.g. `color`, not `colour`.
 
 ## UI
 
-Frontend conventions live in `ui/AGENTS.md`. Read it before changing anything under `ui/`.
+Frontend conventions live in [ui/AGENTS.md](ui/AGENTS.md). Read it before changing anything under `ui/`.
 
 ## CI/CD pipeline
 
