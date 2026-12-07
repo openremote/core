@@ -21,6 +21,10 @@ Do not add "Co-authored-by", "Generated with", or any other AI attribution trail
 
 ## Code conventions
 
+### Spelling
+
+Write code, comments and docs in US English, e.g. `color`, not `colour`.
+
 ### DB update scripts
 
 Flyway is used to automate execution of DB update scripts.
@@ -46,9 +50,11 @@ Annotate every endpoint with the resource role of its domain, e.g. `read:alarms`
 
 Access control belongs in the resource implementation, not in the service. Extend `ManagerWebResource` and use its checks rather than reaching for the identity provider: `throwIfNotRealmActiveAndAccessible` and `throwIfRestrictedUser` reject with a 403, and `isRealmActiveAndAccessible` and `isRestrictedUser` are there for conditions that need more than a rejection. Resolve the entity first and return 404 when it is missing, then require access to its realm, and apply restricted user rules in the same place. Service methods take already authorized input and state that in their javadoc with "Callers are responsible for enforcing realm authorization." Alarms and notifications are the reference for this shape; equivalent endpoints across the two must enforce the same way. Flows that never pass through a resource, such as notifications published to the message broker, authorize inside the service instead.
 
-### Spelling
+### Persistence
 
-Write code, comments and docs in US English, e.g. `color`, not `colour`.
+Read entities in `PersistenceService.doReadOnlyTransaction`, which loads them read-only so the commit skips their dirty check. Changes to entities it loads are not saved, so write in `doTransaction` or `doReturningTransaction`. A query that runs in a caller's transaction sets `AvailableHints.HINT_READ_ONLY` instead.
+
+A JSON column (`@JdbcTypeCode(SqlTypes.JSON)`) counts as changed only when the JSON it is stored as changes; `FlushEntityEventListener` compares it. Its value types need no `equals()` or `hashCode()` for this. Hibernate still asks a type's own `equals()` first, and a value it reports equal counts as unchanged, so an `equals()` that ignores stored fields hides their changes.
 
 ## Tests
 

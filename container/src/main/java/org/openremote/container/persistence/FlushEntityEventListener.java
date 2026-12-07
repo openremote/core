@@ -18,20 +18,86 @@
  */
 package org.openremote.container.persistence;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import java.util.Arrays;
 import org.hibernate.engine.spi.EntityEntry;
 import org.hibernate.engine.spi.SessionImplementor;
+import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.event.internal.DefaultFlushEntityEventListener;
 import org.hibernate.event.spi.FlushEntityEvent;
 import org.hibernate.persister.entity.EntityPersister;
+import org.hibernate.type.BasicType;
 import org.hibernate.type.Type;
+import org.openremote.model.util.ValueUtil;
 
 /**
  * This listener will only push the dirty properties through to the interceptor's onFlushDirty.
+ *
+ * <p>It also compares JSON properties by the JSON they are stored as, so a JSON value type needs no
+ * {@code equals()}: Hibernate compares a JSON value with its loaded copy using {@code equals()},
+ * which without value equality marks every loaded entity dirty and writes it back on flush.
  *
  * <p>Unfortunately there are internal and private dependencies which makes extending not ideal but
  * it is fine for our use case.
  */
 public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
+
+  @Override
+  protected void dirtyCheck(FlushEntityEvent event) {
+    super.dirtyCheck(event);
+
+    int[] dirtyProperties = event.getDirtyProperties();
+    EntityEntry entry = event.getEntityEntry();
+    Object[] loadedState = entry.getLoadedState();
+    if (dirtyProperties == null || dirtyProperties.length == 0 || loadedState == null) {
+      return;
+    }
+
+    Type[] types = entry.getPersister().getPropertyTypes();
+    Object[] values = event.getPropertyValues();
+    int[] changedProperties =
+        Arrays.stream(dirtyProperties)
+            .filter(i -> !isUnchangedJson(types[i], values[i], loadedState[i], event.getSession()))
+            .toArray();
+
+    if (changedProperties.length != dirtyProperties.length) {
+      event.setDirtyProperties(changedProperties);
+    }
+  }
+
+  /** Whether the property is stored as JSON and both values are stored as the same JSON. */
+  @SuppressWarnings("unchecked")
+  protected static boolean isUnchangedJson(
+      Type type, Object value, Object loadedValue, SharedSessionContractImplementor session) {
+    if (!(type instanceof BasicType<?> basicType) || !basicType.getJdbcType().isJson()) {
+      return false;
+    }
+    if (value == null || loadedValue == null) {
+      return value == loadedValue;
+    }
+
+    BasicType<Object> jsonType = (BasicType<Object>) basicType;
+    String json = toJson(jsonType, value, session);
+    String loadedJson = toJson(jsonType, loadedValue, session);
+    if (json.equals(loadedJson)) {
+      return true;
+    }
+    try {
+      // Object keys can serialize in a different order
+      return ValueUtil.JSON.readTree(json).equals(ValueUtil.JSON.readTree(loadedJson));
+    } catch (JsonProcessingException e) {
+      return false;
+    }
+  }
+
+  protected static String toJson(
+      BasicType<Object> type, Object value, SharedSessionContractImplementor session) {
+    return session
+        .getFactory()
+        .getSessionFactoryOptions()
+        .getJsonFormatMapper()
+        .toString(value, type.getJavaTypeDescriptor(), session);
+  }
 
   @Override
   protected boolean handleInterception(FlushEntityEvent event) {
