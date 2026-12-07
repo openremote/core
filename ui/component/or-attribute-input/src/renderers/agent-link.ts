@@ -31,10 +31,11 @@ import {
   uiTypeIs,
   formatIs,
 } from "@openremote/or-json-forms";
-import { InputType, type OrInputChangedEvent } from "@openremote/or-mwc-components/or-mwc-input";
-import { html } from "lit";
-import "@openremote/or-mwc-components/or-mwc-input";
+import type { OrVaadinComboBox } from "@openremote/or-vaadin-components/or-vaadin-combo-box";
+import { html, type TemplateResult } from "lit";
+import "@openremote/or-vaadin-components/or-vaadin-combo-box";
 import { i18next } from "@openremote/or-translate";
+import { live } from "lit/directives/live.js";
 import { until } from "lit/directives/until.js";
 
 /**
@@ -107,9 +108,34 @@ export function loadAgents(): PromiseLike<Agent[]> {
   return loadingPromise;
 }
 
-/** The agents to pick from for an agent link, as value and label pairs. */
-export function getAgentOptions(agents: Agent[]): [string, string][] {
-  return agents.map((agent) => [agent.id!, agent.name + " (" + agent.id + ")"]);
+/**
+ * Picks one of the agents, disabled while they are loading or there are none. A combo box rather than a select, so
+ * the list can be filtered and the agent id copied out of the field.
+ */
+export function getAgentPickerTemplate(
+  agents: Agent[] | undefined,
+  value: unknown,
+  onChange: (agent: Agent | undefined) => void,
+  errorMessage = ""
+): TemplateResult {
+  return html`
+    <or-vaadin-combo-box
+      required
+      class="agent-id-picker"
+      placeholder=${i18next.t("selectAgent")}
+      ?disabled=${!agents?.length}
+      ?invalid=${!!errorMessage}
+      error-message=${errorMessage}
+      .items=${agents?.map((agent) => ({ value: agent.id, label: agent.name + " (" + agent.id + ")" })) ?? []}
+      .value=${live(value ?? "")}
+      @change=${(ev: Event) => {
+        const id = (ev.currentTarget as OrVaadinComboBox).value;
+        onChange(agents?.find((agent) => agent.id === id));
+      }}
+    >
+      <or-translate slot="label" value="agentId"></or-translate>
+    </or-vaadin-combo-box>
+  `;
 }
 
 const agentIdTester: RankedTester = rankWith(6, and(uiTypeIs("Control"), formatIs("or-agent-id")));
@@ -136,23 +162,6 @@ const agentIdRenderer = (state: JsonFormsStateContext, props: ControlProps) => {
     }
   };
 
-  const loadedTemplatePromise = loadAgents().then((agents) => {
-    const options = getAgentOptions(agents);
-
-    return html`
-      <or-mwc-input
-        .label="${i18next.t("agentId")}"
-        required
-        class="agent-id-picker"
-        @or-mwc-input-changed="${(ev: OrInputChangedEvent) => onAgentChanged(agents.find((agent) => agent.id === ev.detail.value))}"
-        type="${InputType.SELECT}"
-        .value="${props.data}"
-        .placeholder="${i18next.t("selectAgent")}"
-        .options="${options}"
-      ></or-mwc-input>
-    `;
-  });
-
   const template = html`
     <style>
       .agent-id-picker {
@@ -161,7 +170,10 @@ const agentIdRenderer = (state: JsonFormsStateContext, props: ControlProps) => {
         width: 100%;
       }
     </style>
-    ${until(loadedTemplatePromise, html`<or-mwc-input class="agent-id-picker" .type="${InputType.SELECT}"></or-mwc-input>`)}
+    ${until(
+      loadAgents().then((agents) => getAgentPickerTemplate(agents, props.data, onAgentChanged)),
+      getAgentPickerTemplate(undefined, props.data, onAgentChanged)
+    )}
   `;
 
   return getTemplateWrapper(template, undefined);

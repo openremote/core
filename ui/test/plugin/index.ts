@@ -171,9 +171,14 @@ async function buildBundle(ctConfig: FullConfig, configDir: string): Promise<Con
     },
     devtool: "source-map",
     devServer: {
-      static: {
-        directory: dirs.templateDir,
-      },
+      static: [
+        { directory: dirs.templateDir, watch: false },
+        // Ace loads its syntax workers from the server root, so the bundled copies have to be served from there
+        { directory: path.dirname(require.resolve("ace-builds/src-noconflict/worker-json.js")), watch: false },
+      ],
+      // Tests run against one build, so a rebuild must not reload the pages under test
+      hot: false,
+      liveReload: false,
       // Force ipv4
       host: "127.0.0.1",
       port: 0,
