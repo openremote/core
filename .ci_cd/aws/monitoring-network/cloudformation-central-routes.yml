@@ -1,0 +1,39 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::LanguageExtensions
+Description: Explicit central return routes for one customer monitoring connection
+
+Parameters:
+  MonitoringRouteTableIds:
+    Type: CommaDelimitedList
+    AllowedPattern: "rtb-([0-9a-f]{8}|[0-9a-f]{17})"
+    Description: Unique existing route tables in the monitoring VPC approved for this connection
+  CustomerVpcCidr:
+    Type: String
+    AllowedPattern: '((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(1[6-9]|2[0-8])'
+    Description: Exact canonical customer IPv4 VPC CIDR, /16 through /28; verify against AWS before applying
+  PeeringConnectionId:
+    Type: String
+    AllowedPattern: "pcx-([0-9a-f]{8}|[0-9a-f]{17})"
+    Description: Active connection ID from the approved customer networking stack output
+
+Resources:
+  # The peering belongs to the customer stack and must already be active.
+  # Table-derived logical IDs keep routes stable when the list is reordered.
+  "Fn::ForEach::MonitoringRoutes":
+    - RouteTableId
+    - !Ref MonitoringRouteTableIds
+    - "CustomerRoute&{RouteTableId}":
+        Type: AWS::EC2::Route
+        Properties:
+          RouteTableId: "${RouteTableId}"
+          DestinationCidrBlock: !Ref CustomerVpcCidr
+          VpcPeeringConnectionId: !Ref PeeringConnectionId
+
+Outputs:
+  PeeringConnectionId:
+    Value: !Ref PeeringConnectionId
+  CustomerVpcCidr:
+    Value: !Ref CustomerVpcCidr
+  MonitoringRouteTableIds:
+    Value:
+      Fn::Join: [",", !Ref MonitoringRouteTableIds]

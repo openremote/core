@@ -124,6 +124,13 @@ public class ModbusAgentLink extends AgentLink<ModbusAgentLink> {
     this.registersAmount = registersAmount;
   }
 
+  int resolveRegisterCount() {
+    if (registersAmount != null && registersAmount > 0) {
+      return registersAmount;
+    }
+    return readValueType != null ? readValueType.getRegisterCount() : 1;
+  }
+
   public enum ReadMemoryArea {
     COIL,
     DISCRETE,

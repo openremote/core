@@ -1,0 +1,83 @@
+name: Monitoring Network
+run-name: Check monitoring connection settings
+
+on:
+  workflow_dispatch:
+    inputs:
+      ACCOUNT_NAME:
+        description: "Approved account/connection name (configuration lookup only)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# First slice of the networking operation: no Preview/Apply or network writes yet.
+jobs:
+  configuration:
+    name: Read connection settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: monitoring-network
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check if core repo
+        id: is_core_repo
+        uses: openremote/core/.github/actions/check-if-core-repo@357f1387fbc99e7a59752a62064f0bdade57612d
+
+      - name: Checkout selected core revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check configuration reader role
+        id: reader
+        env:
+          READER_ROLE_ARN: ${{ vars.MONITORING_NETWORK_CONFIG_ROLE_ARN }}
+        run: |
+          if [[ ! "$READER_ROLE_ARN" =~ ^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_-]{1,64}$ ]]; then
+            echo '::error::Set MONITORING_NETWORK_CONFIG_ROLE_ARN to the configuration reader role ARN in the monitoring-network environment.'
+            exit 1
+          fi
+          echo "account=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate configuration reader through OIDC
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ vars.MONITORING_NETWORK_CONFIG_ROLE_ARN }}
+          allowed-account-ids: ${{ steps.reader.outputs.account }}
+          role-session-name: monitoring-config-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+
+      - name: Read and validate connection settings
+        env:
+          CONNECTION_NAME: ${{ inputs.ACCOUNT_NAME }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/connection.sh "$CONNECTION_NAME" \
+            > "$RUNNER_TEMP/monitoring-connection.json"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/monitoring-core-revision.txt"
+
+      - name: Summarize configuration check
+        run: |
+          jq -r --arg revision "$GITHUB_SHA" '
+            "## Monitoring connection settings\n",
+            "Parameter: `\(.parameter.name)` (version \(.parameter.version))\n",
+            "Core revision: `\($revision)`\n",
+            "Customer account: `\(.accounts.customer)`\n",
+            "Monitoring account: `\(.accounts.monitoring)`\n",
+            "Configuration lookup passed. No network preview or changes were performed."
+          ' "$RUNNER_TEMP/monitoring-connection.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Archive monitoring connection and core revision
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitoring-connection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/monitoring-connection.json
+            ${{ runner.temp }}/monitoring-core-revision.txt
+          if-no-files-found: error
+          retention-days: 7
