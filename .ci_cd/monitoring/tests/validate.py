@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Render and validate the base and optional trace configuration without running Alloy."""
+"""Render and validate the base, trace and profile configurations without running Alloy."""
+import itertools
 import json
 import os
 from pathlib import Path
@@ -27,8 +28,8 @@ def main():
             path.chmod(0o444)
         environment.update(LOKI_PASSWORD_FILE=str(directory / "loki_password"),
                            METRICS_PASSWORD_FILE=str(directory / "metrics_password"))
-        for traces in (False, True):
-            mode = "traces" if traces else "base"
+        for traces, profiles in itertools.product((False, True), repeat=2):
+            mode = f"traces={traces} profiles={profiles}"
             command = compose + ["--env-file", str(ROOT / "customer.env.example"),
                                  "-f", str(ROOT / "compose.yaml")]
             if traces:
@@ -36,6 +37,9 @@ def main():
                                    OTLP_HTTP_LISTEN_ADDRESS="127.0.0.1:4318",
                                    TEMPO_OTLP_ENDPOINT="https://tempo.example.com")
                 command += ["-f", str(ROOT / "compose.traces.yaml")]
+            if profiles:
+                environment.update(PYROSCOPE_LISTEN_ADDRESS="127.0.0.1", PYROSCOPE_URL="https://profiles.example.com")
+                command += ["-f", str(ROOT / "compose.profiles.yaml")]
             model = json.loads(subprocess.check_output(
                 command + ["config", "--format", "json"], env=environment, text=True))
             assert set(model["services"]) == {"alloy"}, "Expected one collector"
@@ -48,6 +52,11 @@ def main():
             else:
                 assert not any(key.startswith(("OTLP_", "TEMPO_", "OTEL_"))
                                for key in service["environment"])
+            if profiles:
+                expected.add("profiles.alloy")
+                assert service["environment"]["PYROSCOPE_LISTEN_PORT"] == "4040"
+            else:
+                assert not any(key.startswith("PYROSCOPE_") for key in service["environment"])
             mounts = [mount for mount in service["volumes"]
                       if mount["target"].startswith("/etc/alloy/config/")]
             assert {Path(m["target"]).name for m in mounts} == expected

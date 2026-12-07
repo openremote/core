@@ -2,7 +2,7 @@
 
 One Linux collector forwards Docker logs to Loki and embedded host metrics to
 Prometheus. An optional override receives application traces and forwards them to
-Tempo. The collector is independent of the application Compose network and lifecycle.
+Tempo. A second override forwards application profiles to Pyroscope. The collector is independent of the application Compose network and lifecycle.
 Application logging to CloudWatch and existing application-metric scrapes continue.
 
 The [host deployment script](deployment.md) adds mount/ownership checks, direct
@@ -15,7 +15,8 @@ defaults to planning and allows deployment only through explicit manual dispatch
 
 - `compose.yaml`: logs and host metrics, one service and external state volume.
 - `compose.traces.yaml`: optional traces in the same service.
-- `config/`: one source for logs, host metrics and trace pipelines.
+- `compose.profiles.yaml`: optional profile receiver and writer in the same service.
+- `config/`: Alloy pipelines selected by the Compose files.
 - `customer.env.example`: non-secret settings and password file paths.
 
 Keep one environment file in the customer repository. Set independent, stable
@@ -100,6 +101,30 @@ overriding incoming values for those keys. Application `service.name` is preserv
 Batching and the memory limiter remain enabled; the latter applies backpressure
 under pressure but does not guarantee that the process cannot exhaust memory.
 Review combined logs/metrics/trace load during runtime acceptance.
+
+## Optional Java profiles
+
+Set `PYROSCOPE_LISTEN_ADDRESS` to an assigned private IP reachable from the
+application container. Use loopback for host-local clients. The listener defaults
+to port 4040 and accepts native Java Flight Recorder uploads at `POST /ingest`.
+Restrict access to intended clients using the same host/network controls as OTLP.
+Set `PYROSCOPE_URL` to the gateway HTTPS base URL. Alloy appends the incoming
+path, authenticates with the existing Loki writer credential and adds the
+`customer` and `environment` labels. The sender supplies the application name.
+
+With an environment file based on `customer.env.example`, render the profile configuration:
+
+```sh
+docker compose --env-file /path/to/customer/deployment/alloy.env \
+  -f .ci_cd/monitoring/compose.yaml \
+  -f .ci_cd/monitoring/compose.profiles.yaml config --quiet
+```
+
+Include `-f .ci_cd/monitoring/compose.traces.yaml` to enable traces as well.
+Set `enable-profiles: true` in the workflow caller for deployment. Turning the
+input off and redeploying removes the profile listener from the managed collector.
+Check `pyroscope_write_sent_profiles_total`, `pyroscope_write_retries_total` and
+`pyroscope_write_dropped_profiles_total` on Alloy's management metrics endpoint.
 
 ## Runtime and persistence
 

@@ -1,0 +1,13 @@
+services:
+  alloy:
+    environment:
+      PYROSCOPE_LISTEN_ADDRESS: ${PYROSCOPE_LISTEN_ADDRESS:?Set an explicit private or loopback host IP}
+      PYROSCOPE_LISTEN_PORT: ${PYROSCOPE_LISTEN_PORT:-4040}
+      PYROSCOPE_URL: ${PYROSCOPE_URL:?Set the central Pyroscope HTTPS base URL}
+    volumes:
+      - type: bind
+        source: ./config/profiles.alloy
+        target: /etc/alloy/config/profiles.alloy
+        read_only: true
+        bind:
+          create_host_path: false

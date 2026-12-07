@@ -26,6 +26,7 @@ The calling job grants `contents: read` and `id-token: write`. It supplies:
 | `configuration-file` | Relative non-secret caller file; defaults to `.ci_cd/monitoring/staging.env`.              |
 | `create-state`       | Boolean, default false; authorize creation of missing owned state on a first installation. |
 | `enable-traces`      | Boolean, default false; enable optional trace configuration.                               |
+| `enable-profiles`    | Boolean, default false. Include the profile files and enable the private receiver.          |
 
 The job selects the caller repository's `monitoring-staging` GitHub environment.
 Configure its deployment branch rules before running, allowing only reviewed branches.
@@ -36,6 +37,11 @@ caller workflow to exist on its default branch for manual dispatch. Publish a re
 caller there (it may still pin the reviewed core feature commit) and successfully
 run a manual **plan** before stopping an existing collector. Do not turn a push event
 into a deployment as a workaround for an unavailable dispatch button.
+
+For profiles, update the deployment document stack with the template at the pinned
+Core revision and set the environment's numeric document version to the version
+that includes `EnableProfiles`. With profiles disabled, the workflow uses the
+original bundle layout and omits the new SSM parameter, which also works with v1.
 
 Set these non-secret variables in that environment:
 

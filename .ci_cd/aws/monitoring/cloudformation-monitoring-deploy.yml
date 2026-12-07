@@ -74,6 +74,11 @@ Resources:
             interpolationType: ENV_VAR
             allowedValues: ["false", "true"]
             default: "false"
+          EnableProfiles:
+            type: String
+            interpolationType: ENV_VAR
+            allowedValues: ["false", "true"]
+            default: "false"
         mainSteps:
           - name: monitoringDeploy
             action: aws:runShellScript
@@ -110,6 +115,7 @@ Resources:
                              AWS_RETRY_MODE="standard")
                   REQUIRED = {"deploy.py", "compose.yaml", "compose.traces.yaml", "customer.env",
                               "config/logs.alloy", "config/host-metrics.alloy", "config/traces.alloy"}
+                  PROFILE_FILES = {"compose.profiles.yaml", "config/profiles.alloy"}
                   OPTIONAL = {"image.override.yaml"}
                   MAX_DOWNLOAD = 8 * 1024 * 1024
                   MAX_FILE = 1024 * 1024
@@ -140,7 +146,8 @@ Resources:
                       return json.loads(result.stdout)
 
 
-                  def unpack(archive, destination):
+                  def unpack(archive, destination, profiles=False):
+                      required = REQUIRED | PROFILE_FILES if profiles else REQUIRED
                       seen, size = set(), 0
                       with tarfile.open(archive, "r|gz") as bundle:
                           for index, member in enumerate(bundle):
@@ -150,7 +157,7 @@ Resources:
                               if member.isdir():
                                   require(member.name == "config", "Unexpected archive directory")
                                   continue
-                              require(member.name in REQUIRED | OPTIONAL and member.isfile() and not member.issparse(),
+                              require(member.name in required | OPTIONAL and member.isfile() and not member.issparse(),
                                       "Unexpected archive path or type")
                               require(0 <= member.size <= MAX_FILE, "Archive file exceeds size limit")
                               size += member.size
@@ -162,7 +169,7 @@ Resources:
                                   require(len(content) == member.size, "Archive file size mismatch")
                                   output.write(content)
                               target.chmod(0o600)
-                      require(REQUIRED <= seen, "Bundle is missing required deployment files")
+                      require(required <= seen, "Bundle is missing required deployment files")
 
 
                   def main():
@@ -174,6 +181,7 @@ Resources:
                       require(version != "null", "An explicit non-null S3 version is required")
                       checksum = parameter("SHA256", "[0-9a-f]{64}", 64)
                       create = parameter("CreateState", "true|false", 5)
+                      profiles = parameter("EnableProfiles", "true|false", 5) == "true"
                       traces = parameter("EnableTraces", "true|false", 5)
                       require(aws(["sts", "get-caller-identity"]).get("Arn") == CALLER, "Unexpected EC2 caller identity")
                       require(SECRET.startswith("arn:${AWS::Partition}:secretsmanager:" + REGION + ":" + ACCOUNT + ":secret:"),
@@ -191,7 +199,7 @@ Resources:
                           require(hashlib.sha256(archive.read_bytes()).hexdigest() == checksum, "Artifact checksum mismatch")
                           source = work / "source"
                           source.mkdir(mode=0o700)
-                          unpack(archive, source)
+                          unpack(archive, source, profiles)
                           print("PASS exact artifact version, checksum and file layout", flush=True)
                           print(json.dumps(dict(action=action, project=PROJECT, bucket=BUCKET, key=key,
                                                 version_id=version, sha256=checksum)), flush=True)
@@ -203,6 +211,8 @@ Resources:
                               command += ["--secret-arn", SECRET]
                           if create == "true":
                               command.append("--create-state")
+                          if profiles:
+                              command.append("--profiles")
                           if traces == "true":
                               command.append("--traces")
                           # Reviewed code only: output from deploy.py is intentionally safe to send to SSM.

@@ -63,7 +63,7 @@ def compose_command():
 def compose(directory, env_file, project):
     command = compose_command() + ["--project-directory", str(directory), "--env-file", str(env_file),
                                    "-p", project, "-f", str(directory / "compose.yaml")]
-    for name in ("compose.traces.yaml", "image.override.yaml", "runtime.override.yaml"):
+    for name in ("compose.traces.yaml", "compose.profiles.yaml", "image.override.yaml", "runtime.override.yaml"):
         if (directory / name).exists():
             command += ["-f", str(directory / name)]
     return command
@@ -131,7 +131,7 @@ def check_settings(model, project):
     require(service.get("network_mode") == "host", "Collector must use the host network")
     settings = service["environment"]
     require(not re.fullmatch(settings["SOURCE_COMPOSE_PROJECT"], project), "Log selection must exclude the monitoring project")
-    for key in ("LOKI_URL", "METRICS_URL", "TEMPO_OTLP_ENDPOINT"):
+    for key in ("LOKI_URL", "METRICS_URL", "TEMPO_OTLP_ENDPOINT", "PYROSCOPE_URL"):
         if key in settings:
             url = urllib.parse.urlsplit(settings[key])
             require(url.scheme == "https" and url.hostname and not url.username and not url.password,
@@ -141,16 +141,18 @@ def check_settings(model, project):
     require(len(addresses) == 1 and addresses[0].startswith("127.0.0.1:"), "Management must listen on loopback")
     ports = [int(addresses[0].rsplit(":", 1)[1])]
     private_networks = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
+    endpoints = [settings[key].rsplit(":", 1) for key in ("OTLP_GRPC_LISTEN_ADDRESS", "OTLP_HTTP_LISTEN_ADDRESS")
+                 if key in settings]
+    if "PYROSCOPE_LISTEN_ADDRESS" in settings:
+        address = str(ipaddress.ip_address(settings["PYROSCOPE_LISTEN_ADDRESS"]))
+        endpoints.append((address, settings["PYROSCOPE_LISTEN_PORT"]))
     assigned = None
-    for key in ("OTLP_GRPC_LISTEN_ADDRESS", "OTLP_HTTP_LISTEN_ADDRESS"):
-        if key not in settings:
-            continue
-        address, port = settings[key].rsplit(":", 1)
+    for address, port in endpoints:
         ip = ipaddress.ip_address(address.strip("[]"))
-        require(ip.is_loopback or any(ip in network for network in private_networks), "OTLP requires a loopback or private host IP")
+        require(ip.is_loopback or any(ip in network for network in private_networks), "Receiver requires a loopback or private host IP")
         if assigned is None:
             assigned = {a["local"] for interface in json.loads(run(["ip", "-j", "address", "show"])) for a in interface.get("addr_info", [])}
-        require(str(ip) in assigned, "OTLP address is not assigned to this host")
+        require(str(ip) in assigned, "Receiver address is not assigned to this host")
         ports.append(int(port))
     require(len(ports) == len(set(ports)) and all(1024 <= p <= 65535 for p in ports), "Invalid or duplicate listener ports")
     require(model["volumes"]["alloy-data"].get("external") is True, "State volume must be external")
@@ -178,10 +180,12 @@ def read_secret(arn, account):
     return {key: value[key].encode() for key in required}
 
 
-def files(source, env_file, traces):
+def files(source, env_file, traces, profiles=False):
     names = ["compose.yaml", "config/logs.alloy", "config/host-metrics.alloy"]
     if traces:
         names += ["compose.traces.yaml", "config/traces.alloy"]
+    if profiles:
+        names += ["compose.profiles.yaml", "config/profiles.alloy"]
     if (source / "image.override.yaml").exists():
         names += ["image.override.yaml"]
     result = {name: (source / name).read_bytes() for name in names}
@@ -198,9 +202,13 @@ def write_files(directory, contents):
 
 
 def same_files(directory, contents):
-    return directory is not None and all((directory / name).is_file() and (directory / name).read_bytes() == value
-                                        for name, value in contents.items()) and (
-        (directory / "compose.traces.yaml").exists() == ("compose.traces.yaml" in contents))
+    if directory is None:
+        return False
+    for override in ("compose.traces.yaml", "compose.profiles.yaml"):
+        if (directory / override).exists() != (override in contents):
+            return False
+    return all((directory / name).is_file() and (directory / name).read_bytes() == value
+               for name, value in contents.items())
 
 
 def pointer(root, name):
@@ -339,7 +347,7 @@ def operate(args):
         activate(root, release, args.project, args.data_uuid)
         return
     require(args.env_file is not None, "--env-file is required")
-    contents = files(args.source.resolve(), args.env_file.resolve(), args.traces)
+    contents = files(args.source.resolve(), args.env_file.resolve(), args.traces, args.profiles)
     # A plan uses a temporary copy, never installed configuration or persistent state.
     with tempfile.TemporaryDirectory(prefix="alloy-plan-") as temporary:
         scratch = Path(temporary)
@@ -361,6 +369,8 @@ def operate(args):
             print(json.dumps({"project": args.project, "container": record["State"]["Status"] if record else "missing",
                               "state_volume": name, "create_state": not bool(existing_volume),
                               "image": model["services"]["alloy"]["image"], "traces": args.traces,
+                              "profiles": args.profiles, "listener_ports": ports,
+                              "profile_listen_address": model["services"]["alloy"]["environment"].get("PYROSCOPE_LISTEN_ADDRESS"),
                               "root_free_bytes": shutil.disk_usage("/").free,
                               "data_free_bytes": shutil.disk_usage(DATA).free,
                               "next": "Deploy will resolve image and compare configuration/passwords before applying Compose"}, indent=2))
@@ -402,6 +412,7 @@ def main():
     parser.add_argument("--data-uuid")
     parser.add_argument("--secret-arn")
     parser.add_argument("--traces", action="store_true")
+    parser.add_argument("--profiles", action="store_true")
     parser.add_argument("--create-state", action="store_true")
     parser.add_argument("--release", type=Path, help="Explicit retained rollback target; defaults to previous successful release")
     args = parser.parse_args()

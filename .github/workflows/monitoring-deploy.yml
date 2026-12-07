@@ -32,6 +32,10 @@ on:
         description: Enable the optional trace configuration
         type: boolean
         default: false
+      enable-profiles:
+        description: Enable the optional profile receiver and writer
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -56,6 +60,7 @@ jobs:
       COMPOSE_PROJECT: ${{ inputs.compose-project }}
       CONFIGURATION_FILE: ${{ inputs.configuration-file }}
       CREATE_STATE: ${{ inputs.create-state }}
+      ENABLE_PROFILES: ${{ inputs.enable-profiles }}
       ENABLE_TRACES: ${{ inputs.enable-traces }}
     steps:
       - name: Validate staging settings
@@ -84,6 +89,7 @@ jobs:
           [[ "$CONFIGURATION_FILE" =~ ^[A-Za-z0-9_./-]+$ ]] || exit 1
           case "/$CONFIGURATION_FILE/" in *'/../'*|*'//'* ) exit 1 ;; esac
           [[ "$CREATE_STATE" =~ ^(true|false)$ ]] || exit 1
+          [[ "$ENABLE_PROFILES" =~ ^(true|false)$ ]] || exit 1
           [[ "$ENABLE_TRACES" =~ ^(true|false)$ ]] || exit 1
 
       - name: Check out selected customer configuration
@@ -113,11 +119,12 @@ jobs:
           mkdir "$work"
           mkdir -p "$work/input/config"
           source=core/.ci_cd/monitoring
-          for name in deploy.py compose.yaml compose.traces.yaml; do
+          files=(deploy.py compose.yaml compose.traces.yaml config/logs.alloy config/host-metrics.alloy config/traces.alloy)
+          if [ "$ENABLE_PROFILES" = true ]; then
+            files+=(compose.profiles.yaml config/profiles.alloy)
+          fi
+          for name in "${files[@]}"; do
             cp "$source/$name" "$work/input/$name"
-          done
-          for name in logs.alloy host-metrics.alloy traces.alloy; do
-            cp "$source/config/$name" "$work/input/config/$name"
           done
           cp "project/$CONFIGURATION_FILE" "$work/input/customer.env"
           # Render only: no image pull, secret retrieval, volume or container creation.
@@ -125,10 +132,11 @@ jobs:
           if [ "$ENABLE_TRACES" = true ]; then
             compose+=(-f "$work/input/compose.traces.yaml")
           fi
+          if [ "$ENABLE_PROFILES" = true ]; then
+            compose+=(-f "$work/input/compose.profiles.yaml")
+          fi
           "${compose[@]}" -p "$COMPOSE_PROJECT" config --quiet
-          tar -czf "$work/bundle.tar.gz" -C "$work/input" \
-            deploy.py compose.yaml compose.traces.yaml customer.env \
-            config/logs.alloy config/host-metrics.alloy config/traces.alloy
+          tar -czf "$work/bundle.tar.gz" -C "$work/input" customer.env "${files[@]}"
           checksum=$(sha256sum "$work/bundle.tar.gz" | cut -d ' ' -f 1)
           printf 'path=%s\nsha256=%s\n' "$work/bundle.tar.gz" "$checksum" >> "$GITHUB_OUTPUT"
           printf 'Customer revision: %s\nCore revision: %s\nSHA256: %s\n' \
@@ -179,8 +187,9 @@ jobs:
           printf 'Bucket: %s\nKey: %s\nVersion: %s\nSHA256: %s\n' \
             "$bucket" "$key" "$version" "$BUNDLE_SHA256" | tee -a "$GITHUB_STEP_SUMMARY"
           parameters=$(jq -cn --arg release "$release_id" --arg version "$version" --arg sha "$BUNDLE_SHA256" \
-            --arg create "$CREATE_STATE" --arg traces "$ENABLE_TRACES" --arg action "$OPERATION" \
-            '{Action:[$action],ReleaseId:[$release],VersionId:[$version],SHA256:[$sha],CreateState:[$create],EnableTraces:[$traces]}')
+            --arg create "$CREATE_STATE" --arg traces "$ENABLE_TRACES" --arg profiles "$ENABLE_PROFILES" --arg action "$OPERATION" \
+            '{Action:[$action],ReleaseId:[$release],VersionId:[$version],SHA256:[$sha],CreateState:[$create],EnableTraces:[$traces]}
+             + (if $profiles == "true" then {EnableProfiles:[$profiles]} else {} end)')
           command_id=$(AWS_MAX_ATTEMPTS=1 aws ssm send-command \
             --document-name "$DOCUMENT_NAME" --document-version "$DOCUMENT_VERSION" \
             --instance-ids "$INSTANCE_ID" --parameters "$parameters" --timeout-seconds 60 \

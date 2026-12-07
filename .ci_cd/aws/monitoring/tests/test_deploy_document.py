@@ -63,7 +63,7 @@ class DeploymentDocumentTest(unittest.TestCase):
         payload = payload if payload is not None else self.bundle()
         settings = dict(SSM_Action=action, SSM_ReleaseId="review-123-1", SSM_VersionId="v1.+/=",
                         SSM_SHA256=hashlib.sha256(payload).hexdigest(), SSM_CreateState="false",
-                        SSM_EnableTraces="false", AWS_ACCESS_KEY_ID="must-not-inherit", AWS_PROFILE="ignored")
+                        SSM_EnableProfiles="false", SSM_EnableTraces="false", AWS_ACCESS_KEY_ID="must-not-inherit", AWS_PROFILE="ignored")
         settings.update(options or {})
         calls, extracted = [], []
 
@@ -105,6 +105,7 @@ class DeploymentDocumentTest(unittest.TestCase):
             self.assertEqual("--secret-arn" in command, action == "deploy")
             self.assertEqual("--create-state" in command, settings["SSM_CreateState"] == "true")
             self.assertEqual("--traces" in command, settings["SSM_EnableTraces"] == "true")
+            self.assertEqual("--profiles" in command, settings["SSM_EnableProfiles"] == "true")
             if action == "deploy":
                 self.assertEqual(command[command.index("--secret-arn") + 1], VALUES["MonitoringSecretArn"])
             if scenario == "timeout":
@@ -153,6 +154,16 @@ class DeploymentDocumentTest(unittest.TestCase):
                 calls, error = self.exercise(action=action, options=options)
                 self.assertIsNone(error)
                 self.assertEqual(len(calls), 3)
+
+    def test_profile_bundle_must_match_requested_option(self):
+        entries = [(name, b"fixture", tarfile.REGTYPE) for name in sorted(self.module.PROFILE_FILES)]
+        options = {"SSM_EnableProfiles": "true"}
+        for extra, settings, success in ((entries, options, True), (entries, {}, False),
+                                         (entries[:1], options, False), ([], options, False)):
+            with self.subTest(extra=extra, settings=settings):
+                calls, error = self.exercise(self.bundle(lambda members: members.extend(extra)), options=settings)
+                self.assertEqual(error is None, success)
+                self.assertEqual(any("--profiles" in command for command in calls), success)
 
     def test_real_packaging_layout(self):
         source = TEMPLATE.parents[2] / "monitoring"

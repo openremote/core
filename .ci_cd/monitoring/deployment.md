@@ -30,6 +30,7 @@ The default host layout is:
   releases/<timestamp-and-random-suffix>/
     compose.yaml
     compose.traces.yaml       # only when enabled
+    compose.profiles.yaml     # only when enabled
     customer.env
     config/
     image.override.yaml      # resolved registry digest
@@ -86,7 +87,7 @@ sudo -n python3 .ci_cd/monitoring/deploy.py deploy \
   --create-state
 ```
 
-Add `--traces` to both commands when intended. Only deploy/rollback acquire the
+Select `--traces` and `--profiles` independently. Pass the same options to plan and deploy. Only deploy/rollback acquire the
 nonblocking installation lock. The sequence is: check mount/ownership/settings;
 fetch and validate passwords; pull/pin image and prepare private files; validate
 Alloy without network/host mounts; establish or check writable state; apply only

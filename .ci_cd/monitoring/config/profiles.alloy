@@ -1,0 +1,24 @@
+pyroscope.receive_http "applications" {
+  http {
+    listen_address = sys.env("PYROSCOPE_LISTEN_ADDRESS")
+    listen_port    = sys.env("PYROSCOPE_LISTEN_PORT")
+  }
+
+  forward_to = [pyroscope.write.central.receiver]
+}
+
+pyroscope.write "central" {
+  external_labels = {
+    customer    = sys.env("ALLOY_CUSTOMER"),
+    environment = sys.env("ALLOY_ENVIRONMENT"),
+  }
+
+  endpoint {
+    url = sys.env("PYROSCOPE_URL")
+
+    basic_auth {
+      username = sys.env("LOKI_USERNAME")
+      password = local.file.loki_password.content
+    }
+  }
+}

@@ -24,14 +24,15 @@ class DeploymentTest(unittest.TestCase):
         self.directory = Path(self.stack.enter_context(tempfile.TemporaryDirectory())).resolve()
         self.source = self.directory / "source"
         self.source.mkdir()
-        for name in ("compose.yaml", "compose.traces.yaml", "config/logs.alloy", "config/host-metrics.alloy", "config/traces.alloy"):
+        for name in ("compose.yaml", "compose.traces.yaml", "compose.profiles.yaml", "config/profiles.alloy",
+                     "config/logs.alloy", "config/host-metrics.alloy", "config/traces.alloy"):
             target = self.source / name
             target.parent.mkdir(exist_ok=True)
             target.write_bytes((ROOT / name).read_bytes())
         self.env_file = self.directory / "customer.env"
         self.env_file.write_text((ROOT / "customer.env.example").read_text())
         self.args = argparse.Namespace(action="deploy", project="alloy-fixture", root=self.directory / "installation",
-                                       source=self.source, env_file=self.env_file, traces=False, create_state=True,
+                                       source=self.source, env_file=self.env_file, traces=False, profiles=False, create_state=True,
                                        data_uuid="data-uuid", secret_arn="test-arn", release=None)
         self.root = self.args.root / self.args.project
         self.record = None
@@ -153,6 +154,26 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(deploy.pointer(self.root, "previous"), second)
         self.assertEqual(self.state_marker, "retained-marker")
 
+    def test_profile_toggle_and_rollback_preserve_state(self):
+        self.args.traces = True
+        self.operate()
+        self.args.create_state = False
+        self.args.profiles = True
+        self.operate()
+        enabled = deploy.pointer(self.root, "current")
+        self.assertTrue((enabled / "config/profiles.alloy").is_file())
+        self.operate()
+        self.assertEqual(self.starts, 2)
+        self.args.profiles = False
+        self.operate()
+        disabled = deploy.pointer(self.root, "current")
+        self.assertNotEqual(disabled, enabled)
+        self.assertFalse((disabled / "compose.profiles.yaml").exists())
+        self.assertTrue((disabled / "compose.traces.yaml").is_file())
+        self.operate("rollback")
+        self.assertEqual(deploy.pointer(self.root, "current"), enabled)
+        self.assertEqual(self.state_marker, "retained-marker")
+
     def test_missing_container_and_boot_reconstruction_reuse_state(self):
         self.operate()
         self.record = None
@@ -272,6 +293,21 @@ class ValidationTest(unittest.TestCase):
             self.assertEqual(deploy.check_settings(model, "fixture")[1], [12345, 4317])
         with patch.object(deploy, "run", return_value="[]"):
             with self.assertRaisesRegex(deploy.Error, "not assigned"):
+                deploy.check_settings(model, "fixture")
+
+        settings = model["services"]["alloy"]["environment"]
+        settings.update(PYROSCOPE_LISTEN_ADDRESS="10.0.1.2", PYROSCOPE_LISTEN_PORT="4040",
+                        PYROSCOPE_URL="https://profiles.example")
+        with patch.object(deploy, "run", return_value='[{"addr_info":[{"local":"10.0.1.2"}]}]'):
+            self.assertEqual(deploy.check_settings(model, "fixture")[1], [12345, 4317, 4040])
+            settings["PYROSCOPE_LISTEN_PORT"] = "4317"
+            with self.assertRaisesRegex(deploy.Error, "duplicate listener"):
+                deploy.check_settings(model, "fixture")
+            settings["PYROSCOPE_LISTEN_ADDRESS"] = "0.0.0.0"
+            with self.assertRaisesRegex(deploy.Error, "loopback or private"):
+                deploy.check_settings(model, "fixture")
+            settings["PYROSCOPE_URL"] = "http://profiles.example"
+            with self.assertRaisesRegex(deploy.Error, "HTTPS"):
                 deploy.check_settings(model, "fixture")
 
 

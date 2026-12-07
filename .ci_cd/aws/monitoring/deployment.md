@@ -66,6 +66,8 @@ customer.env
 config/logs.alloy
 config/host-metrics.alloy
 config/traces.alloy
+compose.profiles.yaml        # required when EnableProfiles=true
+config/profiles.alloy        # required when EnableProfiles=true
 image.override.yaml          # optional resolved digest for exact reconstruction
 ```
 
@@ -85,6 +87,7 @@ COPYFILE_DISABLE=1 tar -czf bundle.tar.gz -C bundle-input \
   config/logs.alloy config/host-metrics.alloy config/traces.alloy
 ```
 
+Append both profile files to the list only for profile-enabled bundles.
 Append `image.override.yaml` to the explicit file list when reconstructing a resolved
 release. `COPYFILE_DISABLE=1` avoids Apple metadata entries when packaging on macOS.
 Never include `credentials/`, password values, tests or `runtime.override.yaml`.
@@ -111,6 +114,7 @@ version prevents a later upload at the same key from changing this request.
 | `SHA256`          | Lowercase SHA-256 of the archive.                                                                  |
 | `CreateState`     | `false` by default; `true` only for an explicitly reviewed fresh installation, including its plan. |
 | `EnableTraces`    | `false` by default; select `true` consistently for plan/deploy when trace settings are reviewed.   |
+| `EnableProfiles`  | Defaults to `false`. Set to `true` for both plan and deploy when including the two profile files. |
 
 SSM parameters use `ENV_VAR` interpolation and are validated again in Python. Require
 an agent supporting this interpolation; no fallback inserts input into shell code.

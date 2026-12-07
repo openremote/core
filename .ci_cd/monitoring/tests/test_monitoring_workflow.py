@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local workflow checks; fake AWS calls, no SSM invocation or Docker lifecycle changes."""
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -38,9 +39,12 @@ elif args[:2] == ['ssm', 'send-command']:
     assert args[args.index('--document-name') + 1] == 'openremote-monitoring-staging-deploy'
     assert args[args.index('--document-version') + 1] == '1'
     assert args[args.index('--instance-ids') + 1] == 'i-0123456789abcdef0'
-    assert json.loads(args[args.index('--parameters') + 1]) == {
+    expected = {
         'Action': [os.environ['OPERATION']], 'ReleaseId': [os.environ['OPERATION'] + '-123-1'], 'VersionId': ['version.+/='],
         'SHA256': ['a' * 64], 'CreateState': [os.environ['CREATE_STATE']], 'EnableTraces': [os.environ['ENABLE_TRACES']]}
+    if os.environ['ENABLE_PROFILES'] == 'true':
+        expected['EnableProfiles'] = ['true']
+    assert json.loads(args[args.index('--parameters') + 1]) == expected
     print('fixture-command-id')
 elif args[:3] == ['ssm', 'wait', 'command-executed']:
     sys.exit(0 if scenario in ('success', 'success-base', 'deploy', 'delayed-success') else 1)
@@ -89,13 +93,13 @@ class MonitoringWorkflowTest(unittest.TestCase):
                         AWS_REGION='eu-west-1', INSTANCE_ID='i-0123456789abcdef0',
                         DOCUMENT_NAME='openremote-monitoring-staging-deploy', DOCUMENT_VERSION='2',
                         COMPOSE_PROJECT='alloy-customer-staging', CONFIGURATION_FILE='.ci_cd/monitoring/staging.env',
-                        CREATE_STATE='true', ENABLE_TRACES='false')
+                        CREATE_STATE='true', ENABLE_PROFILES='false', ENABLE_TRACES='false')
         cases = [(None, None), ('CORE_REVISION', 'main'), ('EXPECTED_ACCOUNT_ID', '999999999999'),
                  ('ROLE_ARN', 'arn:aws:iam::123456789012:role/application'),
                  ('DOCUMENT_VERSION', '$LATEST'), ('INSTANCE_ID', 'i-wrong'),
                  ('CONFIGURATION_FILE', '../outside.env'), ('CONFIGURATION_FILE', '/tmp/secret'),
                  ('COMPOSE_PROJECT', '-wrong'), ('CREATE_STATE', 'yes'),
-                 ('ENABLE_TRACES', 'true;echo bad'), ('OPERATION', 'deploy'), ('OPERATION', 'rollback')]
+                 ('ENABLE_PROFILES', 'yes'), ('ENABLE_TRACES', 'true;echo bad'), ('OPERATION', 'deploy'), ('OPERATION', 'rollback')]
         for key, value in cases:
             with self.subTest(key=key):
                 env = dict(os.environ, **settings)
@@ -115,7 +119,7 @@ class MonitoringWorkflowTest(unittest.TestCase):
                        AWS_REGION='eu-west-1', INSTANCE_ID='i-0123456789abcdef0',
                        DOCUMENT_NAME='openremote-monitoring-staging-deploy', DOCUMENT_VERSION='1',
                        COMPOSE_PROJECT='alloy-customer-staging', CONFIGURATION_FILE='.ci_cd/monitoring/staging.env',
-                       CREATE_STATE='true', ENABLE_TRACES='true')
+                       CREATE_STATE='true', ENABLE_PROFILES='false', ENABLE_TRACES='true')
             result = subprocess.run(['/bin/bash'], input=validation, env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode == 0, event == 'workflow_dispatch', result.stderr)
 
@@ -123,12 +127,13 @@ class MonitoringWorkflowTest(unittest.TestCase):
         script = next(step['run'] for step in STEPS if step.get('id') == 'bundle')
         required = {'deploy.py', 'compose.yaml', 'compose.traces.yaml', 'customer.env',
                     'config/logs.alloy', 'config/host-metrics.alloy', 'config/traces.alloy'}
-        for traces in ('false', 'true'):
+        profile_files = {'compose.profiles.yaml', 'config/profiles.alloy'}
+        for traces, profiles in itertools.product(('false', 'true'), repeat=2):
             with tempfile.TemporaryDirectory() as temporary:
                 work = Path(temporary)
                 source = work / 'core/.ci_cd/monitoring'
                 (source / 'config').mkdir(parents=True)
-                for name in required - {'customer.env'}:
+                for name in (required | profile_files) - {'customer.env'}:
                     (source / name).write_text('fixture ' + name)
                 (source / 'credentials').mkdir()
                 (source / 'credentials/loki_password').write_text('must-not-be-packaged')
@@ -144,14 +149,14 @@ class MonitoringWorkflowTest(unittest.TestCase):
                 (binary / 'sha256sum').write_text('#!' + sys.executable + '\nimport hashlib,sys\nprint(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest(),sys.argv[1])\n')
                 (binary / 'sha256sum').chmod(0o700)
                 env = dict(os.environ, PATH=str(binary) + ':' + os.environ['PATH'], RUNNER_TEMP=str(work),
-                           GITHUB_SHA=REVISION, CORE_REVISION=REVISION, ENABLE_TRACES=traces,
+                           GITHUB_SHA=REVISION, CORE_REVISION=REVISION, ENABLE_TRACES=traces, ENABLE_PROFILES=profiles,
                            COMPOSE_PROJECT='alloy-customer-staging', CONFIGURATION_FILE='.ci_cd/monitoring/staging.env', GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1',
                            GITHUB_OUTPUT=str(work / 'output'), GITHUB_STEP_SUMMARY=str(work / 'summary'), COPYFILE_DISABLE='1')
                 result = subprocess.run(['/bin/bash'], input=script, cwd=work, env=env, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 bundle = work / 'monitoring-123-1/bundle.tar.gz'
                 with tarfile.open(bundle) as archive:
-                    self.assertEqual(set(archive.getnames()), required)
+                    self.assertEqual(set(archive.getnames()), required | profile_files if profiles == 'true' else required)
                     self.assertEqual(archive.extractfile('customer.env').read(), (config / 'staging.env').read_bytes())
                 self.assertIn(hashlib.sha256(bundle.read_bytes()).hexdigest(), (work / 'output').read_text())
 
@@ -171,6 +176,7 @@ class MonitoringWorkflowTest(unittest.TestCase):
                                BUNDLE_PATH=str(work / 'bundle.tar.gz'), BUNDLE_SHA256='a' * 64,
                                GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', GITHUB_STEP_SUMMARY=str(work / 'summary'),
                                EXPECTED_ACCOUNT_ID='123456789012', CREATE_STATE='false' if scenario == 'success-base' else 'true',
+                               ENABLE_PROFILES='true' if scenario == 'deploy' else 'false',
                                ENABLE_TRACES='false' if scenario == 'success-base' else 'true',
                                AWS_REGION='eu-west-1', INSTANCE_ID='i-0123456789abcdef0',
                                DOCUMENT_NAME='openremote-monitoring-staging-deploy', DOCUMENT_VERSION='1')
