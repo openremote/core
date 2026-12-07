@@ -204,8 +204,8 @@ Before the first live run:
 
 1. Review and deploy infrastructure's configuration-reader IAM template in the central
    account in `eu-west-1`, using the existing GitHub OIDC provider. Verify the exact
-   core/environment subject format; the template uses the repository-name subject.
-   If core uses immutable-ID subjects, review the exact trust adjustment first.
+   core/environment subject format; the updated templates use core's immutable
+   owner/repository IDs. Existing name-only trusts must be updated before running.
 2. Create/protect core's `monitoring-network` GitHub environment. Restrict deployment
    branches to reviewed code and configure the required operator review. Set its
    variable `MONITORING_NETWORK_CONFIG_ROLE_ARN` to the reader stack's output. Match
@@ -262,8 +262,12 @@ remain pending. The workflow obtains each account's credentials separately throu
 OIDC; the central role does not assume the customer role.
 
 `cloudformation-customer-role.yml` supports exact repository/environment trust. For
-this centrally run design, set `GitHubRepository` to `openremote/core`, even though
-the role is deployed in the customer account. The account-local OIDC provider is a
+this centrally run design, set `GitHubRepository` to
+`openremote@4995595/core@50994619`, even though the role is deployed in the customer
+account. This is GitHub's immutable subject prefix without `repo:`; confirm it with
+`gh api repos/openremote/core/actions/oidc/customization/sub`. Both numeric IDs are
+required. When updating an existing stack, replace the old `openremote/core` parameter
+value and review the trust-policy change without changing resource permissions. The account-local OIDC provider is a
 prerequisite. The central acceptance and route-provisioning IAM templates
 live in infrastructure. Application and Alloy identities remain unchanged.
 
@@ -295,7 +299,7 @@ service role; the future workflow must reject that situation before writes.
 | Parameter               | Meaning                                                                    |
 | ----------------------- | -------------------------------------------------------------------------- |
 | `RoleName`              | Exact pathless customer role name; must match the central acceptance trust |
-| `GitHubRepository`      | `openremote/core` for the centrally initiated workflow                     |
+| `GitHubRepository`      | `openremote@4995595/core@50994619` for the centrally initiated workflow                     |
 | `GitHubEnvironment`     | Protected account-level environment; default `monitoring-network`          |
 | `NetworkStackName`      | Exact dedicated customer peering/routes stack name                         |
 | `CustomerVpcId`         | Existing customer VPC in this account/region                               |
