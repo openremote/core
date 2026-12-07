@@ -11,8 +11,7 @@ jobs:
   ui-app-tests:
     name: UI App Tests
     if: ${{ !inputs.skip }}
-    # Pinned, as the Playwright version in use has no browser builds for newer Ubuntu images
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
