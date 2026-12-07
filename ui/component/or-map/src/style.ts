@@ -277,16 +277,20 @@ export const mapAssetCardStyle = css`
 
   .attribute-name,
   .attribute-value {
-    flex: 1 1 0;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .attribute-name {
+    flex: 1;
     color: var(--lumo-tertiary-text-color);
   }
 
+  /* Capped, so a long value cannot squeeze the name out */
   .attribute-value {
+    max-width: 50%;
     text-align: right;
   }
 
