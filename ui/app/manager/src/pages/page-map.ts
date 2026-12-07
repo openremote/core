@@ -23,6 +23,7 @@ import "@openremote/or-map";
 import {
   type MapAssetCardConfig,
   type OrMap,
+  OrMapAssetCardCloseEvent,
   OrMapAssetCardLoadAssetEvent,
   OrMapClickedEvent,
   type OrMapMarkerAsset,
@@ -394,6 +395,7 @@ export class PageMap extends Page<MapStateKeyed> {
   constructor(store: Store<MapStateKeyed>) {
     super(store);
     this.addEventListener(OrMapAssetCardLoadAssetEvent.NAME, this._onLoadAssetEvent);
+    this.addEventListener(OrMapAssetCardCloseEvent.NAME, this._onCloseAssetCardEvent);
   }
 
   protected render() {
@@ -477,5 +479,9 @@ export class PageMap extends Page<MapStateKeyed> {
 
   protected _onLoadAssetEvent(loadAssetEvent: OrMapAssetCardLoadAssetEvent) {
     router.navigate(getAssetsRoute(false, loadAssetEvent.detail));
+  }
+
+  protected _onCloseAssetCardEvent() {
+    router.navigate(getMapRoute());
   }
 }

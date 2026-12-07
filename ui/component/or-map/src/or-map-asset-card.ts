@@ -32,6 +32,8 @@ import {
 } from "@openremote/model";
 import manager, { subscribe, Util } from "@openremote/core";
 import "@openremote/or-icon";
+import { i18next } from "@openremote/or-translate";
+import "@openremote/or-vaadin-components/or-vaadin-button";
 import { mapAssetCardStyle } from "./style";
 import { getMarkerIconAndColorFromAssetType } from "./util";
 import { getMarkerConfigAttributeName, type MapMarkerAssetConfig } from "./markers/or-map-marker-asset";
@@ -59,9 +61,22 @@ export class OrMapAssetCardLoadAssetEvent extends CustomEvent<string> {
   }
 }
 
+export class OrMapAssetCardCloseEvent extends CustomEvent<string> {
+  public static readonly NAME = "or-map-asset-card-close";
+
+  constructor(assetId: string) {
+    super(OrMapAssetCardCloseEvent.NAME, {
+      bubbles: true,
+      composed: true,
+      detail: assetId,
+    });
+  }
+}
+
 declare global {
   export interface HTMLElementEventMap {
     [OrMapAssetCardLoadAssetEvent.NAME]: OrMapAssetCardLoadAssetEvent;
+    [OrMapAssetCardCloseEvent.NAME]: OrMapAssetCardCloseEvent;
   }
 }
 
@@ -93,22 +108,25 @@ export class OrMapAssetCard extends subscribe(manager)(OrElement) {
     return mapAssetCardStyle;
   }
 
-  protected shouldUpdate(_changedProperties: PropertyValues): boolean {
-    if (_changedProperties.has("assetId")) {
+  protected willUpdate(changedProperties: PropertyValues): void {
+    if (changedProperties.has("assetId")) {
       this.title = "";
-      this.assetIds = this.assetId && this.assetId.length > 0 ? [this.assetId] : undefined;
-
-      if (_changedProperties.size === 1) {
-        return false;
+      // Show nothing of the previous asset while the selected one loads
+      if (!changedProperties.has("asset")) {
+        this.asset = undefined;
       }
+      this.assetIds = this.assetId && this.assetId.length > 0 ? [this.assetId] : undefined;
     }
 
-    return super.shouldUpdate(_changedProperties);
+    super.willUpdate(changedProperties);
   }
 
   public _onEvent(event: SharedEvent) {
     if (event.eventType === "asset") {
       const assetEvent = event as AssetEvent;
+      if (this.assetId && assetEvent.asset?.id !== this.assetId) {
+        return;
+      }
 
       switch (assetEvent.cause) {
         case AssetEventCause.READ:
@@ -149,7 +167,6 @@ export class OrMapAssetCard extends subscribe(manager)(OrElement) {
 
     const icon = this._getIcon();
     const color = this._getColor();
-    const styleStr = color ? "--internal-or-map-asset-card-header-color: #" + color + ";" : "";
     const cardConfig = this._getCardConfig();
     const attributes = Object.values(this.asset.attributes!).filter(
       (attr) => attr.name !== WellknownAttributes.LOCATION
@@ -170,41 +187,42 @@ export class OrMapAssetCard extends subscribe(manager)(OrElement) {
     const highlightedAttr = getMarkerConfigAttributeName(this.markerconfig, this.asset.type);
 
     return html`
-      <div id="card-container" style="${styleStr}">
+      <div id="card-container">
         <div id="header">
-          ${icon ? html`<or-icon icon="${icon}"></or-icon>` : ``}
+          ${icon ? html`<or-icon icon="${icon}" style="${color ? `color: #${color}` : ``}"></or-icon>` : ``}
           <span id="title">${this.asset.name}</span>
+          <or-vaadin-button
+            id="close"
+            theme="icon tertiary-inline contrast"
+            aria-label="${i18next.t("close")}"
+            @click=${() => this._close(this.asset!.id!)}
+          >
+            <or-icon icon="close"></or-icon>
+          </or-vaadin-button>
         </div>
-        <div id="attribute-list">
-          <ul>
-            ${attrs.map((attr) => {
-              if (!this.asset || !this.asset.type) {
-                return;
-              }
-              const descriptors = AssetModelUtil.getAttributeAndValueDescriptors(this.asset.type, attr.name, attr);
-              if (descriptors && descriptors.length) {
-                const label = Util.getAttributeLabel(attr, descriptors[0], this.asset.type, true);
-                const value = Util.getAttributeValueAsString(attr, descriptors[0], this.asset.type, false, "-");
-                const classes = { highlighted: highlightedAttr === attr.name };
-                return html`<li class="${classMap(classes)}">
-                  <span class="attribute-name">${label}</span><span class="attribute-value">${value}</span>
-                </li>`;
-              }
-            })}
-          </ul>
-        </div>
+        <ul id="attribute-list">
+          ${attrs.map((attr) => {
+            if (!this.asset || !this.asset.type) {
+              return;
+            }
+            const descriptors = AssetModelUtil.getAttributeAndValueDescriptors(this.asset.type, attr.name, attr);
+            if (descriptors && descriptors.length) {
+              const label = Util.getAttributeLabel(attr, descriptors[0], this.asset.type, true);
+              const value = Util.getAttributeValueAsString(attr, descriptors[0], this.asset.type, false, "-");
+              const classes = { highlighted: highlightedAttr === attr.name };
+              return html`<li class="${classMap(classes)}">
+                <span class="attribute-name">${label}</span><span class="attribute-value">${value}</span>
+              </li>`;
+            }
+          })}
+        </ul>
         ${
           cardConfig && cardConfig.hideViewAsset
             ? html``
             : html`
-                <div id="footer">
-                  <or-vaadin-button
-                    style="--lumo-primary-text-color: var(--internal-or-map-asset-card-header-color);"
-                    @click=${() => this._loadAsset(this.asset!.id!)}
-                  >
-                    <or-translate value="viewAsset"></or-translate>
-                  </or-vaadin-button>
-                </div>
+                <or-vaadin-button id="view-asset" @click=${() => this._loadAsset(this.asset!.id!)}>
+                  <or-translate value="viewAsset"></or-translate>
+                </or-vaadin-button>
               `
         }
       </div>
@@ -213,6 +231,10 @@ export class OrMapAssetCard extends subscribe(manager)(OrElement) {
 
   protected _loadAsset(assetId: string) {
     this.dispatchEvent(new OrMapAssetCardLoadAssetEvent(assetId));
+  }
+
+  protected _close(assetId: string) {
+    this.dispatchEvent(new OrMapAssetCardCloseEvent(assetId));
   }
 
   protected _getIcon(): string | undefined {
