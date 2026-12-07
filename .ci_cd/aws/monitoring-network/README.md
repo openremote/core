@@ -6,9 +6,9 @@ one connection; no per-environment enable flag belongs here. Per-host access is
 [#3402](https://github.com/openremote/core/issues/3402).
 
 Available: the customer provisioning role, customer peering/routes template and central
-return-routes template, plus read-only configuration lookup. Central IAM templates are
-prepared in infrastructure. A manual core workflow can check configuration; network
-Preview/Apply and live validation remain pending.
+return-routes template, plus read-only configuration lookup and network inspection.
+Central IAM templates are maintained in infrastructure. The manual core workflow
+inspects both accounts; network Preview/Apply and live inspection validation remain pending.
 Do not run a live migration from this directory yet.
 
 ## Provisioning ownership
@@ -30,8 +30,8 @@ The target is one operation called from account provisioning, plus a standalone 
 workflow for existing accounts and retries. Customer application/Alloy workflows do
 not provision this shared connection or receive central route-writing permissions.
 The earlier customer-repository caller design is superseded. The workflow currently
-checks configuration only; network operations and account integration are not
-implemented yet. The existing account workflow is unchanged.
+reads configuration and inspects existing network resources; network changes and
+account integration are not implemented yet. The existing account workflow is unchanged.
 
 ## Operator interface and connection configuration
 
@@ -188,60 +188,93 @@ be `String`/`text` with the requested name, account and region and a positive ve
 
 This is **not a networking Preview**. It does not verify role existence/permissions,
 VPC CIDRs, route-table ownership, existing peerings/routes, or CloudFormation state.
-Those live checks belong to the next operation slice. Neither a successful lookup nor
-a parameter update authorizes skipping review of the eventual change sets.
+The workflow performs those reads in the inspection step below. Neither a successful
+lookup nor a parameter update authorizes skipping review of eventual change sets.
 
-## Manual workflow: configuration check
+## Manual workflow: read-only inspection
 
-[Monitoring Network](../../../.github/workflows/monitoring-network.yml) is the initial
-entry point for the eventual Preview/Apply operation. Currently it **only reads and
-validates configuration**. It is manually dispatched in `openremote/core`, uses the
-fixed `monitoring-network` GitHub environment, and has one input: `ACCOUNT_NAME`.
-There is no network action selector yet, no automatic push/PR trigger, and no customer
-caller. Network deployment roles are not assumed by this job.
+[Monitoring Network](../../../.github/workflows/monitoring-network.yml) is manually
+run in `openremote/core`, using the protected `monitoring-network` environment and
+one input: `ACCOUNT_NAME`. It reads configuration once, then authenticates separately
+as the customer and central provisioning roles and inspects their network resources.
+There is no action selector, automatic push/PR trigger or customer caller yet.
+**No change set, peering operation, route write or host restart is performed.**
 
-Before the first live run:
+Before the first inspection:
 
-1. Review and deploy infrastructure's configuration-reader IAM template in the central
-   account in `eu-west-1`, using the existing GitHub OIDC provider. Verify the exact
-   core/environment subject format; the updated templates use core's immutable
-   owner/repository IDs. Existing name-only trusts must be updated before running.
-2. Create/protect core's `monitoring-network` GitHub environment. Restrict deployment
-   branches to reviewed code and configure the required operator review. Set its
-   variable `MONITORING_NETWORK_CONFIG_ROLE_ARN` to the reader stack's output. Match
-   this workflow's fixed environment when provisioning the reader role.
-3. Publish the approved connection parameter as described above. The complete schema
-   is required. This check does not confirm that the deployment roles or VPCs exist;
-   use reviewed prerequisite outputs for the actual connection, not example values.
-4. Make the workflow available on core's default branch through normal review/merge.
-   GitHub requires that for `workflow_dispatch`. A branch-only workflow cannot be
-   dispatched just by adding `--ref`; after it exists on the default branch, select a
-   reviewed test branch allowed by the environment. Do not add a push trigger or widen
-   OIDC trust to bypass this prerequisite.
+1. Provision the configuration reader and both provisioning roles using the reviewed
+   templates and connection settings. Match core's exact immutable repository/environment
+   OIDC subject in all three trusts. The acceptance role is a prerequisite for later
+   provisioning; this inspection does not assume it or test its permissions.
+2. Protect core's `monitoring-network` environment and set
+   `MONITORING_NETWORK_CONFIG_ROLE_ARN` to the reader stack's output. Keep the existing
+   branch/reviewer restrictions; do not broaden them to bypass a failed run.
+3. Publish the approved connection parameter as described above, using actual prerequisite
+   outputs. The reader needs access to that parameter; each provisioning role needs the
+   Describe/List permissions already included in its template.
+4. Review and merge the workflow revision before running it where the environment only
+   permits `main`. GitHub also requires the workflow to exist on the default branch for
+   manual dispatch. No AWS resources need to be removed before running this inspection.
 
-In core's Actions tab select **Monitoring Network → Run workflow**, choose the reviewed
-branch and enter the approved account/connection name. Approve the environment job if
-required. The job authenticates through OIDC, reads the parameter once and produces:
+In core's **Actions → Monitoring Network → Run workflow**, select the reviewed revision,
+enter the approved connection name, and approve the environment job if required.
+Read the configuration and network sections in the run summary. Download the artifacts
+if any review reason needs investigation:
 
-- A successful **Read and validate connection settings** step.
-- A summary showing the parameter name/version, core revision and both accounts.
-- An artifact containing `monitoring-connection.json` and `monitoring-core-revision.txt`,
-  retained for seven days. These contain non-secret infrastructure identifiers and are
-  visible to users with access to the run/artifacts; never put credentials in this JSON.
+- `monitoring-connection-<run>-<attempt>` contains the resolved parameter name/version,
+  connection settings and core revision. It is uploaded before the network reads.
+- `monitoring-inspection-<run>-<attempt>` contains the combined report and both account
+  inventories. It is uploaded even when the completed report requires review.
+- Both artifacts are retained for seven days and contain infrastructure identifiers,
+  not credentials. They are visible to users with access to the run/artifacts.
 
-Compare these results with the approved parameter. There is no CloudFormation change
-set, route modification, peering operation or host restart in this workflow. A failed
-lookup stops the job before summary/artifact upload. Correct the reported prerequisite
-or parameter before rerunning; failure is not a reason to broaden IAM permissions.
+Interpret the result as follows:
 
-Once a successful read is confirmed, dispatch a **nonexistent name under the same
-namespace**: authentication should succeed, lookup should fail, and no resolved-input
-artifact should be uploaded. An invalid name such as `invalid/name` should also fail.
-These checks do not prove denial outside the prefix, because the script rejects such
-names before calling AWS. Review the deployed reader policy and validate forbidden
-reads/writes separately using IAM policy simulation; do not attempt a real write as
-an authorization test. Live validation is pending and must be recorded before this
-workflow is accepted for operational use.
+| Result | Operator response |
+| --- | --- |
+| Authentication or AWS read fails | Check the named role/read and deployed trust/policy. The job stops; failure is never interpreted as an absent resource. |
+| `review_required` (red workflow) | Read `blockers`, `peerings` and `relevant_routes` in the report. Resolve ownership/conflicts or prepare an explicit migration. Nothing was changed. |
+| `inspection_passed` | No conflict was found within the inspected scope. Continue to separately reviewed change-set implementation; this is not approval to Apply or proof of working connectivity. |
+
+For an existing manually created connection, `peering_outside_configured_stack` and
+`route_outside_configured_stack` are expected. A central-requested peering also reports
+`peering_direction_or_identity_mismatch`, because the target design uses the customer
+as requester. Preserve those resources until the explicit migration is reviewed.
+A clean connection with no peering/routes can pass inspection but is not connected yet.
+
+For live validation, check both authenticated accounts, VPC CIDRs, approved table IDs,
+stack statuses and relevant routes against the known inventory. Confirm the expected
+review reasons for existing manual resources and that current telemetry remains fresh.
+The earlier negative lookup checks remain useful when changing lookup behavior: a
+nonexistent name or `invalid/name` must fail before network inspection. They do not
+prove authorization boundaries; use policy review/simulation for those checks.
+
+## What the inspection checks
+
+`inspect.sh` uses the same Bash/jq/AWS CLI tools as `connection.sh`, plus `mktemp`.
+It takes `customer` or `monitoring` and the already resolved connection JSON. It requires
+credentials for that side's exact provisioning role; it does not log in or assume roles.
+Each AWS call has a 60-second timeout and five-second termination grace period.
+Private temporary response files are removed when the script exits.
+
+The reader verifies the account/role, VPC availability and ownership, and exact approved
+route-table membership. It reads peerings in both directions and the configured stack's
+status/resource list. Only AWS's explicit stack-not-found response means an absent stack;
+a denied read or timeout stops inspection. A successful read prints one inventory JSON.
+
+`inspection-report.jq` combines both inventories and flags overlapping/unsupported IPv4
+CIDRs, inconsistent peering observations, multiple or non-active connections, wrong
+requester/accepter identities, conflicting routes, stack resources missing from the
+inspected scope, unfinished stacks and stacks with a service role. It supports the
+same single-primary-IPv4-CIDR layout as the templates. It reports exact and overlapping
+routes to the peer CIDR, excluding default routes; unrelated routes are left alone.
+
+Ownership is checked **only against the two configured stacks**. A resource outside
+those stacks might belong to another stack; the report does not authorize adoption or
+deletion. This is not a full CloudFormation drift check. It does not validate template
+contents, SGs/NACLs, subnet coverage, DNS, IPv6 connectivity, quotas, acceptance-role
+permissions or packet delivery. Reads are sequential snapshots, not an atomic view;
+future Preview/Apply must re-read state before proposing or executing changes.
 
 ## Identities and ownership
 
@@ -257,9 +290,8 @@ credentials, without a CloudFormation service role. It is the `RequesterRoleName
 trusted by the central acceptance role. The acceptance role only accepts the approved
 VPC pair; a separate central provisioning identity operates the return-route stack.
 Infrastructure's `grafana/networking/cloudformation-central-route-role.yml` defines
-that identity with exact core/environment OIDC trust; deployment and live validation
-remain pending. The workflow obtains each account's credentials separately through
-OIDC; the central role does not assume the customer role.
+that identity with exact core/environment OIDC trust; provision it before inspection.
+The workflow obtains each account's credentials separately through OIDC; the central role does not assume the customer role.
 
 `cloudformation-customer-role.yml` supports exact repository/environment trust. For
 this centrally run design, set `GitHubRepository` to
@@ -292,7 +324,7 @@ The networking stack name must differ from the IAM prerequisite stack name, the
 standard VPC stack and application stacks. It must be new, or demonstrably owned by
 this integration. Do not reuse an unrelated existing stack or one with a stored
 CloudFormation service-role ARN. CloudFormation can reuse a previously assigned
-service role; the future workflow must reject that situation before writes.
+service role; inspection flags that situation before any future writes.
 
 ## Parameters
 
@@ -434,15 +466,16 @@ From the core repository root, with Bash, jq and `timeout` available on `PATH`:
 
 ```sh
 bash -n .ci_cd/aws/monitoring-network/connection.sh
-shellcheck .ci_cd/aws/monitoring-network/connection.sh
+bash -n .ci_cd/aws/monitoring-network/inspect.sh
+shellcheck .ci_cd/aws/monitoring-network/connection.sh .ci_cd/aws/monitoring-network/inspect.sh
 uv run --no-project --with-requirements .ci_cd/aws/monitoring-network/tests/requirements.txt python -B -m unittest discover -s .ci_cd/aws/monitoring-network/tests -v
 uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-*.yml
 go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes= .github/workflows/monitoring-network.yml
 ```
 
-Python offline tests exercise the real Bash lookup with a fake AWS CLI, check the
-workflow summary, and protect the intended trust, permission and resource boundaries.
-The lookup tests do not need AWS credentials or access. ShellCheck checks the script; lint
+Python offline tests exercise the Bash readers with a fake AWS CLI, check the jq report
+and workflow summaries, and protect the intended trust, permission and resource boundaries.
+These tests do not need AWS credentials or access. ShellCheck checks the scripts; lint
 validates the CloudFormation schema. They do not prove AWS authorization, SCPs, the provider's
 tag-on-create behavior, rollback or role-assumption behavior. Validate those using the
 actual role and disposable resources when the connection template/workflow are ready.
