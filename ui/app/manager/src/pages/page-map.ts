@@ -176,9 +176,9 @@ export class PageMap extends Page<MapStateKeyed> {
       or-map-asset-card {
         height: 35vh;
         position: absolute;
-        bottom: 0;
-        right: 0;
-        width: 100vw;
+        right: 10px;
+        bottom: 10px;
+        left: 10px;
         z-index: 3;
       }
 
@@ -190,6 +190,8 @@ export class PageMap extends Page<MapStateKeyed> {
         or-map-asset-card {
           position: absolute;
           top: var(--card-top, 56px);
+          right: auto;
+          bottom: auto;
           left: 10px;
           width: 320px;
           margin: 0;
