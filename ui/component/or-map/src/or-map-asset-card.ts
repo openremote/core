@@ -111,10 +111,7 @@ export class OrMapAssetCard extends subscribe(manager)(OrElement) {
   protected willUpdate(changedProperties: PropertyValues): void {
     if (changedProperties.has("assetId")) {
       this.title = "";
-      // Show nothing of the previous asset while the selected one loads
-      if (!changedProperties.has("asset")) {
-        this.asset = undefined;
-      }
+      // The previous asset stays until the selected one arrives, so the card does not collapse in between
       this.assetIds = this.assetId && this.assetId.length > 0 ? [this.assetId] : undefined;
     }
 
@@ -141,8 +138,9 @@ export class OrMapAssetCard extends subscribe(manager)(OrElement) {
     }
 
     if (event.eventType === "attribute") {
-      if (this.asset) {
-        this.asset = Util.updateAsset(this.asset, event as AttributeEvent);
+      const attributeEvent = event as AttributeEvent;
+      if (this.asset && attributeEvent.ref?.id === this.asset.id) {
+        this.asset = Util.updateAsset(this.asset, attributeEvent);
         this.requestUpdate();
       }
     }

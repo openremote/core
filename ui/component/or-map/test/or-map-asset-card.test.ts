@@ -115,23 +115,30 @@ ct("should show attribute values as they change", async ({ mount }) => {
   await expect(component.getByRole("listitem").filter({ hasText: "X2" })).toHaveCount(1);
 });
 
-ct("should not show the previous asset while the next one loads", async ({ mount }) => {
+ct("should keep showing the previous asset until the selected one arrives", async ({ mount }) => {
   const asset = structuredClone(waterMeter);
   const next = structuredClone(gasMeter);
+  const stale = { ...structuredClone(waterMeter), name: "Water meter #124 (stale)" };
   const component = await mount(OrMapAssetCard, { props: { asset, assetId: asset.id } });
-  await expect(component.getByText("Water meter #124")).toBeVisible();
 
   await component.update({ props: { assetId: next.id } });
-  // Used to keep showing the previous asset until the next one arrived
-  await expect(component.getByText("Water meter #124")).toHaveCount(0);
+  // The card used to empty until the selected asset arrived, which made it collapse and flicker
+  await expect(component.getByText("Water meter #124")).toBeVisible();
 
   await component.evaluate(
     (card: any, assets) => {
-      card._onEvent({ eventType: "asset", cause: "READ", asset: assets.previous });
-      card._onEvent({ eventType: "asset", cause: "READ", asset: assets.next });
+      card._onEvent({ eventType: "asset", cause: "READ", asset: assets.stale });
+      card._onEvent({ eventType: "attribute", ref: { id: assets.next.id, name: "model" }, value: "G3", timestamp: 1 });
     },
-    { previous: asset, next }
+    { stale, next }
   );
+  // Events of an asset that is not selected leave the card as it is
+  await expect(component.getByText("Water meter #124 (stale)")).toHaveCount(0);
+  await expect(component.getByRole("listitem").filter({ hasText: "X1" })).toHaveCount(1);
+
+  await component.evaluate((card: any, selected) => {
+    card._onEvent({ eventType: "asset", cause: "READ", asset: selected });
+  }, next);
 
   await expect(component.getByText("Gas meter #7")).toBeVisible();
   await expect(component.getByText("Water meter #124")).toHaveCount(0);
