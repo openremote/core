@@ -193,7 +193,7 @@ or:
   # Additional agent settings, such as sampling, can be supplied through or.env.
   otel:
     enabled: false
-    serviceName: "openremote-manager"
+    serviceName: "manager"
     endpoint: ""
     protocol: "http/protobuf"
 
