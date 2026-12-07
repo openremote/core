@@ -144,7 +144,7 @@ public class GatewayClientService extends RouteBuilder implements ContainerServi
   public synchronized void startProducers(Container container) {
     // The database includes any changes received before the producer phase.
     List<GatewayConnection> connections =
-        persistenceService.doReturningTransaction(
+        persistenceService.doReadOnlyTransaction(
             entityManager ->
                 entityManager
                     .createQuery("select gc from GatewayConnection gc", GatewayConnection.class)

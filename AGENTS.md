@@ -57,6 +57,12 @@ Bind a request body to its model class and validate it with JSR-380 (`@NotNull`,
 
 `NamedMap`, so `AttributeMap` and `MetaMap`, is unordered. Use `LinkedHashMap` to keep an order that already carries meaning, and `TreeMap` only when a sorted, stable serialization is the goal.
 
+## Persistence
+
+Read entities in `PersistenceService.doReadOnlyTransaction`, which loads them read-only so the commit skips their dirty check. Changes to entities it loads are not saved, so write in `doTransaction` or `doReturningTransaction`. A query that runs in a caller's transaction sets `AvailableHints.HINT_READ_ONLY` instead.
+
+A JSON column (`@JdbcTypeCode(SqlTypes.JSON)`) counts as changed only when the JSON it is stored as changes; `FlushEntityEventListener` compares it. Its value types need no `equals()` or `hashCode()` for this. Hibernate still asks a type's own `equals()` first, and a value it reports equal counts as unchanged, so an `equals()` that ignores stored fields hides their changes.
+
 ## REST resources
 
 ### Endpoint roles
