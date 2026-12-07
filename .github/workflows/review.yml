@@ -189,6 +189,14 @@ jobs:
     with:
       skip: ${{ needs.detect-changes.outputs.ui_any_modified != 'true' }}
 
+  publish-maven-dry-run:
+    name: Publish
+    needs: [detect-changes, install-dist]
+    if: ${{ !failure() && !cancelled() }}
+    uses: "./.github/workflows/publish-maven-dry-run.yml"
+    with:
+      skip: ${{ needs.detect-changes.outputs.any_modified != 'true' }}
+
   get-version-details: # Only here to check if it can build successfully
     name: Build / Get version details
     needs: install-dist

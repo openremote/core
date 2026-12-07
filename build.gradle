@@ -243,6 +243,43 @@ nexusPublishing {
 }
 group = 'io.openremote'
 
+// The files publishing uploads, written to a local directory to report their count and size
+def mavenCentralPreviewRepo = layout.buildDirectory.dir('maven-central-preview')
+
+tasks.register('cleanMavenCentralPreview', Delete) {
+  delete mavenCentralPreviewRepo
+}
+
+subprojects {
+  pluginManager.withPlugin('maven-publish') {
+    publishing.repositories.maven {
+      name = 'mavenCentralPreview'
+      url = mavenCentralPreviewRepo
+    }
+    // Snapshots get a new timestamp on every publish, so earlier ones would be counted too
+    tasks.withType(PublishToMavenRepository).configureEach {
+      if (name.endsWith('ToMavenCentralPreviewRepository')) {
+        dependsOn ':cleanMavenCentralPreview'
+      }
+    }
+  }
+}
+
+tasks.register('mavenCentralPreview', MavenCentralPreview) {
+  group = 'publishing'
+  description = 'Publishes all publications to build/maven-central-preview and reports their files and size'
+  repositoryDirectory = mavenCentralPreviewRepo
+  publicationVersion = project.version.toString()
+  summaryFile = providers.environmentVariable('GITHUB_STEP_SUMMARY')
+  dependsOn {
+    subprojects.collectMany {
+      it.tasks.withType(PublishToMavenRepository).matching { task ->
+        task.name.endsWith('ToMavenCentralPreviewRepository')
+      }.toList()
+    }
+  }
+}
+
 tasks.register('checkFilesGitIgnoredNew', Exec) {
   // The provided checkFilesGitIgnored task doesn't work on Windows so here's one that does
   def args = []
