@@ -119,7 +119,7 @@ class CustomerRoleTest(unittest.TestCase):
             self.assertIsNone(re.fullmatch(table_pattern, table))
         accepted = {
             "RoleName": "monitoring-network-provisioning",
-            "GitHubRepository": "example/customer",
+            "GitHubRepository": "openremote@4995595/core@50994619",
             "GitHubEnvironment": "monitoring-network",
             "NetworkStackName": "monitoring-network-primary",
             "MonitoringVpcArn": "arn:aws:ec2:eu-west-1:123456789012:vpc/vpc-0123456789abcdef0",
@@ -132,6 +132,10 @@ class CustomerRoleTest(unittest.TestCase):
                 self.assertIsNone(re.fullmatch(pattern, "*"))
                 self.assertIsNone(re.fullmatch(pattern, value + "*"))
                 self.assertIsNone(re.fullmatch(pattern, ""))
+        for value in ("openremote/core", "openremote@4995595/core", "openremote/core@50994619",
+                      "repo:openremote@4995595/core@50994619", "openremote@*/core@50994619",
+                      "openremote@4995595/core@50994619:environment:other"):
+            self.assertIsNone(re.fullmatch(parameters["GitHubRepository"]["AllowedPattern"], value))
         for value in ("path/role", "role?", "arn:aws:iam::123456789012:role/name"):
             self.assertIsNone(re.fullmatch(parameters["RoleName"]["AllowedPattern"], value))
         self.assertIsNone(re.fullmatch(parameters["GitHubEnvironment"]["AllowedPattern"], "monitoring:production"))

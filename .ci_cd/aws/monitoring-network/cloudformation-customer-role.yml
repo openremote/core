@@ -9,8 +9,8 @@ Parameters:
     MaxLength: 64
   GitHubRepository:
     Type: String
-    Description: Exact owner/repository of the customer workflow caller
-    AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    Description: "Immutable owner@ID/repository@ID from the core OIDC subject prefix, without repo:"
+    AllowedPattern: "[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+"
   GitHubEnvironment:
     Type: String
     Default: monitoring-network
