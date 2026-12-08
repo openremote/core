@@ -230,11 +230,11 @@ if any review reason needs investigation:
 
 Interpret the result as follows:
 
-| Result | Operator response |
-| --- | --- |
-| Authentication or AWS read fails | Check the named role/read and deployed trust/policy. The job stops; failure is never interpreted as an absent resource. |
-| `review_required` (red workflow) | Read `blockers`, `peerings` and `relevant_routes` in the report. Resolve ownership/conflicts or prepare an explicit migration. Nothing was changed. |
-| `inspection_passed` | No conflict was found within the inspected scope. Continue to separately reviewed change-set implementation; this is not approval to Apply or proof of working connectivity. |
+| Result                           | Operator response                                                                                                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication or AWS read fails | Check the named role/read and deployed trust/policy. The job stops; failure is never interpreted as an absent resource.                                                      |
+| `review_required` (red workflow) | Read `blockers`, `peerings` and `relevant_routes` in the report. Resolve ownership/conflicts or prepare an explicit migration. Nothing was changed.                          |
+| `inspection_passed`              | No conflict was found within the inspected scope. Continue to separately reviewed change-set implementation; this is not approval to Apply or proof of working connectivity. |
 
 For an existing manually created connection, `peering_outside_configured_stack` and
 `route_outside_configured_stack` are expected. A central-requested peering also reports
@@ -331,7 +331,7 @@ service role; inspection flags that situation before any future writes.
 | Parameter               | Meaning                                                                    |
 | ----------------------- | -------------------------------------------------------------------------- |
 | `RoleName`              | Exact pathless customer role name; must match the central acceptance trust |
-| `GitHubRepository`      | `openremote@4995595/core@50994619` for the centrally initiated workflow                     |
+| `GitHubRepository`      | `openremote@4995595/core@50994619` for the centrally initiated workflow    |
 | `GitHubEnvironment`     | Protected account-level environment; default `monitoring-network`          |
 | `NetworkStackName`      | Exact dedicated customer peering/routes stack name                         |
 | `CustomerVpcId`         | Existing customer VPC in this account/region                               |
