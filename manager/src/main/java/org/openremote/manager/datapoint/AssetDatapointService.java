@@ -129,7 +129,7 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   private static final Logger LOG = Logger.getLogger(AssetDatapointService.class.getName());
   private static final Logger DATA_EXPORT_LOG =
       SyslogCategory.getLogger(DATA, AssetDatapointResourceImpl.class);
-  protected static final String EXPORT_ATTRIBUTES_TABLE = "tmp_export_attributes";
+  private static final String EXPORT_ATTRIBUTES_TABLE = "tmp_export_attributes";
   private static final DateTimeFormatter SQL_TIMESTAMP_FORMATTER =
       new DateTimeFormatterBuilder()
           .appendValue(ChronoField.YEAR_OF_ERA, 4, 10, SignStyle.NOT_NEGATIVE)
@@ -559,7 +559,7 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
    * crosstab formats also read {@link #EXPORT_ATTRIBUTES_TABLE}, which must hold {@code
    * exportColumns}.
    */
-  protected String buildCopyToStdoutQuery(
+  private String buildCopyToStdoutQuery(
       DatapointExportFormat format, String filter, List<ExportColumn> exportColumns) {
     final String TO_STDOUT_WITH_CSV_HEADER_FORMAT =
         ") TO STDOUT WITH (FORMAT CSV, HEADER, DELIMITER ',');";
@@ -632,7 +632,7 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
    * plan time and filters compressed batches by attribute; bounds read from a table are only
    * applied after every chunk is scanned and decompressed.
    */
-  protected String buildExportFilter(
+  private String buildExportFilter(
       AttributeRef[] attributeRefs, long fromTimestamp, long toTimestamp) {
     String attributes =
         Arrays.stream(attributeRefs)
@@ -661,7 +661,7 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
    * allowEncodingChanges} is set), in which no multibyte character contains the byte of a quote or
    * a backslash. NUL is rejected as PostgreSQL text cannot hold it.
    */
-  protected static String toSqlStringLiteral(String value) {
+  private static String toSqlStringLiteral(String value) {
     if (value == null || value.indexOf('\0') >= 0) {
       throw new IllegalArgumentException("Value cannot be used in an SQL literal");
     }
@@ -672,7 +672,7 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
    * Returns {@code timestamp} as a PostgreSQL {@code TIMESTAMP} constant in the same local time as
    * stored datapoints. The text only consists of digits, separators and the era.
    */
-  protected static String toSqlTimestampLiteral(long timestamp) {
+  private static String toSqlTimestampLiteral(long timestamp) {
     LocalDateTime dateTime = toDatapointLocalDateTime(timestamp);
     return "TIMESTAMP '"
         + SQL_TIMESTAMP_FORMATTER.format(dateTime)
@@ -747,7 +747,7 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
    * <p>It returns a structure containing the parametrized query as a string and the parameter
    * values.
    */
-  protected ExportQuery getSelectExportQuery(
+  private ExportQuery getSelectExportQuery(
       AttributeRef[] attributeRefs, long fromTimestamp, long toTimestamp) {
     StringBuilder sb =
         new StringBuilder(
@@ -772,9 +772,9 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
     return new ExportQuery(sb.toString(), parameters);
   }
 
-  protected record ExportQuery(String query, Map<Integer, Object> parameters) {}
+  private record ExportQuery(String query, Map<Integer, Object> parameters) {}
 
-  protected record ExportColumn(
+  private record ExportColumn(
       int ordinal, AttributeRef attributeRef, String displayHeader, String columnKey) {}
 
   private static String validateAssetId(String assetId) {
