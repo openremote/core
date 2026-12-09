@@ -2468,18 +2468,18 @@ __metadata:
     "@openremote/model": "workspace:*"
     "@openremote/or-icon": "workspace:*"
     "@openremote/util": "workspace:*"
-    "@playwright/experimental-ct-core": "npm:1.59.1"
-    "@playwright/test": "npm:1.59.1"
+    "@playwright/experimental-ct-core": "npm:1.61.1"
+    "@playwright/test": "npm:1.61.1"
     "@rspack/cli": "npm:~2.1.10"
     "@rspack/core": "npm:~2.1.10"
     "@rspack/dev-server": "npm:~2.1.0"
-    "@sand4rt/experimental-ct-web": "npm:1.59.1"
+    "@sand4rt/experimental-ct-web": "npm:1.61.0"
     css-loader: "npm:^7.1.2"
     html-webpack-plugin: "npm:^5.6.6"
     i18next: "npm:^26.7.1"
     i18next-http-backend: "npm:^4.0.4"
-    playwright: "npm:1.59.1"
-    playwright-core: "npm:1.59.1"
+    playwright: "npm:1.61.1"
+    playwright-core: "npm:1.61.1"
     ts-loader: "npm:~9.5.2"
     typescript: "npm:~5.9.3"
     webpack: "npm:^5.112.2"
@@ -2823,25 +2823,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@playwright/experimental-ct-core@npm:1.59.1":
-  version: 1.59.1
-  resolution: "@playwright/experimental-ct-core@npm:1.59.1"
+"@playwright/experimental-ct-core@npm:1.61.1":
+  version: 1.61.1
+  resolution: "@playwright/experimental-ct-core@npm:1.61.1"
   dependencies:
-    playwright: "npm:1.59.1"
-    playwright-core: "npm:1.59.1"
+    playwright: "npm:1.61.1"
+    playwright-core: "npm:1.61.1"
     vite: "npm:^6.4.1"
-  checksum: 10c0/085b3de8173bef25513c0ba571dc456017fe69844e8a5a0b3c746b6d3726c487129b998bf85dba9527e0f3b90fe924c050c07a21ddeac5f8d33b407950e75562
+  checksum: 10c0/c4bb2faa8abec9b1d9aabd9f667ec326ab8a0329ddf5e0e16f9b77ebaa5f5bf4f42d9a2fa49e96cfc72ee37bc0d56ee62b5da1e2ee19115991918ea6b01c695f
   languageName: node
   linkType: hard
 
-"@playwright/test@npm:1.59.1":
-  version: 1.59.1
-  resolution: "@playwright/test@npm:1.59.1"
+"@playwright/test@npm:1.61.1":
+  version: 1.61.1
+  resolution: "@playwright/test@npm:1.61.1"
   dependencies:
-    playwright: "npm:1.59.1"
+    playwright: "npm:1.61.1"
   bin:
     playwright: cli.js
-  checksum: 10c0/8c2d94a860d3c254a0b114df2f888ad0a0e9310f45b6059bd5d4da196d965cadf6922267cef0881cfa9784d4bef6d78363d2c2d94caa64be67ff644c41162137
+  checksum: 10c0/45004139eaa7c7ec8129e4ed77a9d734aa09ed40b69162b871e4123f1d70217b7b73651431a9343ed5090d5fed11c6df1bff2a56ff4b87dc7b0371b5da87cf9c
   languageName: node
   linkType: hard
 
@@ -3708,14 +3708,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@sand4rt/experimental-ct-web@npm:1.59.1":
-  version: 1.59.1
-  resolution: "@sand4rt/experimental-ct-web@npm:1.59.1"
+"@sand4rt/experimental-ct-web@npm:1.61.0":
+  version: 1.61.0
+  resolution: "@sand4rt/experimental-ct-web@npm:1.61.0"
   dependencies:
-    "@playwright/experimental-ct-core": "npm:1.59.1"
+    "@playwright/experimental-ct-core": "npm:1.61.1"
   bin:
     playwright: cli.js
-  checksum: 10c0/3e4698a13c359c133f60e6ac81502b8da3e8fcd15256853273ba43be77f5adb819043a68f2b4a10a0694cd17d1605a1f27ac6019ec33232d0cb3baff13efee6e
+  checksum: 10c0/78f1087b59b8aff3db45409493ccb89908322aebdb8e664c79ac204c2483172724cba0dc322f3825954f92d68ab91060eb62be21573be7c2ddb3152d7d29c458
   languageName: node
   linkType: hard
 
@@ -9492,27 +9492,27 @@ __metadata:
   languageName: node
   linkType: hard
 
-"playwright-core@npm:1.59.1":
-  version: 1.59.1
-  resolution: "playwright-core@npm:1.59.1"
+"playwright-core@npm:1.61.1":
+  version: 1.61.1
+  resolution: "playwright-core@npm:1.61.1"
   bin:
     playwright-core: cli.js
-  checksum: 10c0/d41a74d9681ce3beb3d5239e9ed577710b4ad099a6ca2476219c6599d51e9cb4b80bd72ed82c528da6a5d929c18ae3b872cf02bb83f78fa1c2cb9199c501abee
+  checksum: 10c0/c28896ba82a602182e240ed4f9c467fb0dd9cb57d510f8aba9f25183fe1cde3a0105725a29baffa4157fe885bbb11e228032a2aad0424111584fde45303f07bd
   languageName: node
   linkType: hard
 
-"playwright@npm:1.59.1":
-  version: 1.59.1
-  resolution: "playwright@npm:1.59.1"
+"playwright@npm:1.61.1":
+  version: 1.61.1
+  resolution: "playwright@npm:1.61.1"
   dependencies:
     fsevents: "npm:2.3.2"
-    playwright-core: "npm:1.59.1"
+    playwright-core: "npm:1.61.1"
   dependenciesMeta:
     fsevents:
       optional: true
   bin:
     playwright: cli.js
-  checksum: 10c0/dfe38396e616e5c4f98825ce90037bb96e477c5a2bd9258a24854f8ce72a8a41427b19098863866f85aa0216e70287dd537c4438d761aca93995e31ae099c533
+  checksum: 10c0/cea1bc4d2a64ec3ef683891606774029da7b8a8036ed98332565cec2f8e89549ca1fab9a89fbfba4e08e27e0d7e7d148031e965af66d5ff97bb3c34058cfcad0
   languageName: node
   linkType: hard
 

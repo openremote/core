@@ -53,6 +53,7 @@ dependencies {
   api libs.camelHealth
   api libs.camelManagement
   api libs.micrometerRegistryPrometheus
+  implementation libs.opentelemetryApi
   api libs.corsFilter
 }
 
