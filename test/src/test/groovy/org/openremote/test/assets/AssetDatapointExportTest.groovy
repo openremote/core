@@ -495,6 +495,7 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
     def assetStorageService = container.getService(AssetStorageService.class)
     def assetDatapointService = container.getService(AssetDatapointService.class)
+    def persistenceService = container.getService(PersistenceService.class)
     assetDatapointService.datapointExportLimit = 10000
 
     and: "two attributes of one asset have datapoints at known timestamps"
@@ -561,6 +562,9 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     ]*.toString()
 
     cleanup:
+    if (asset != null) {
+      deleteDatapoints(persistenceService, asset.id, [attributeA, attributeB])
+    }
     if (assetDatapointService != null) {
       assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
     }
@@ -593,10 +597,16 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     assetDatapointService.upsertValues(asset.id, attributeName, [10, 20, 30, 40].collect { days ->
       new ValueDatapoint<>(millis(anchor.minusDays(days)), (double) days)
     } + [new ValueDatapoint<>(millis(anchor.minusMinutes(30)), 1d)])
-    def chunkCount = withConnection(persistenceService) { connection ->
-      queryStrings(connection, "select chunk_name from timescaledb_information.chunks where hypertable_name = 'asset_datapoint'").size()
+    def scannedChunkCount = { String where ->
+      def plan = withConnection(persistenceService) { connection ->
+        queryStrings(connection, "explain select ad.timestamp, ad.value from asset_datapoint ad where " + where).join("\n")
+      }
+      (plan =~ /(?<!compress)_hyper_\d+_\d+_chunk/).collect { it }.unique().size()
     }
-    assert chunkCount >= 3
+    def sqlTimestamp = { LocalDateTime dateTime ->
+      "TIMESTAMP '" + dateTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")) + "'"
+    }
+    assert scannedChunkCount("ad.timestamp >= ${sqlTimestamp(anchor.minusDays(41))} and ad.timestamp <= ${sqlTimestamp(anchor)}") >= 3
 
     when: "the filter for a 1 hour export of that attribute is built"
     def from = millis(anchor.minusHours(1))
@@ -613,16 +623,17 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     !exportQuery.contains("tmp_export")
 
     and: "the planner only reads the chunk that holds the requested hour"
-    def plan = withConnection(persistenceService) { connection ->
-      queryStrings(connection, "explain select ad.timestamp, ad.value from asset_datapoint ad where " + filter).join("\n")
-    }
-    def scannedChunks = (plan =~ /(?<!compress)_hyper_\d+_\d+_chunk/).collect { it }.unique()
-    scannedChunks.size() == 1
+    scannedChunkCount(filter) == 1
 
     and: "the filter returns only the datapoint in that hour"
     withConnection(persistenceService) { connection ->
       queryStrings(connection, "select ad.value::text from asset_datapoint ad where " + filter)
     } == ["1.0"]
+
+    cleanup:
+    if (asset != null) {
+      deleteDatapoints(persistenceService, asset.id, [attributeName])
+    }
   }
 
   def "Export SQL literals keep quotes and backslashes inside the literal"() {
@@ -708,6 +719,9 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     cleanup:
     if (persistenceService != null) {
       setDatabaseSessionSetting(persistenceService, "standard_conforming_strings", "on", EXPORT_TEST_DATABASE_POOL_SIZE)
+      if (asset != null) {
+        deleteDatapoints(persistenceService, asset.id, [quotedName])
+      }
     }
     if (assetDatapointService != null) {
       assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
@@ -791,41 +805,21 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
   }
 
   private static void setDatabaseSessionTimeZone(PersistenceService persistenceService, String timeZone, int connectionCount) {
-    def connectionProvider = getConnectionProvider(persistenceService)
-    def connections = []
-    try {
-      connectionCount.times {
-        connections.add(connectionProvider.getConnection())
-      }
-      connections.each { connection ->
-        def statement = connection.createStatement()
-        try {
-          statement.execute("set time zone '${timeZone}'")
-        } finally {
-          statement.close()
-        }
-      }
-    } finally {
-      connections.each { connection ->
-        connectionProvider.closeConnection(connection)
-      }
-    }
+    setDatabaseSessionSetting(persistenceService, "TimeZone", "'${timeZone}'", connectionCount)
   }
 
   private static String getDatabaseSessionTimeZone(PersistenceService persistenceService) {
     withConnection(persistenceService) { connection ->
-      def statement = connection.createStatement()
-      try {
-        def resultSet = statement.executeQuery("select current_setting('TimeZone')")
-        try {
-          resultSet.next()
-          return resultSet.getString(1)
-        } finally {
-          resultSet.close()
-        }
-      } finally {
-        statement.close()
-      }
+      queryStrings(connection, "select current_setting('TimeZone')").first()
+    }
+  }
+
+  private static void deleteDatapoints(PersistenceService persistenceService, String assetId, List<String> attributeNames) {
+    persistenceService.doTransaction { em ->
+      em.createQuery("delete from AssetDatapoint dp where dp.assetId = ?1 and dp.attributeName in ?2")
+              .setParameter(1, assetId)
+              .setParameter(2, attributeNames)
+              .executeUpdate()
     }
   }
 
