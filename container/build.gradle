@@ -17,6 +17,7 @@ dependencies {
 
   // SLF4J JUL provider
   api libs.slf4jJdk14
+  implementation libs.opentelemetryApi
 
   api libs.undertowCore
   api libs.undertowWebsocketsJsr
@@ -52,6 +53,7 @@ dependencies {
   api libs.camelHealth
   api libs.camelManagement
   api libs.micrometerRegistryPrometheus
+  implementation libs.opentelemetryApi
   api libs.corsFilter
 }
 

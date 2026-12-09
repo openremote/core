@@ -1,0 +1,180 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Dedicated GitHub OIDC role for one customer monitoring network stack
+
+Parameters:
+  RoleName:
+    Type: String
+    Description: Pathless role name also configured on the central acceptance stack
+    AllowedPattern: "[A-Za-z0-9+=,.@_-]+"
+    MaxLength: 64
+  GitHubRepository:
+    Type: String
+    Description: "Immutable owner@ID/repository@ID from the core OIDC subject prefix, without repo:"
+    AllowedPattern: "[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+"
+  GitHubEnvironment:
+    Type: String
+    Default: monitoring-network
+    Description: Account-level GitHub environment; configure its protection and branch rules separately
+    AllowedPattern: "[A-Za-z0-9_-]+"
+    MaxLength: 255
+  NetworkStackName:
+    Type: String
+    Description: Exact dedicated customer peering/routes stack name, different from this IAM stack
+    AllowedPattern: "[A-Za-z][A-Za-z0-9-]*"
+    MaxLength: 128
+  CustomerVpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Existing customer VPC; this role cannot create or replace it
+  CustomerRouteTableIds:
+    Type: CommaDelimitedList
+    AllowedPattern: "rtb-([0-9a-f]{8}|[0-9a-f]{17})"
+    Description: Explicit existing customer route tables whose route entries may be managed
+  MonitoringVpcArn:
+    Type: String
+    Description: Exact monitoring VPC ARN in the same region and partition
+    AllowedPattern: "arn:aws:ec2:[a-z0-9-]+:[0-9]{12}:vpc/vpc-([0-9a-f]{8}|[0-9a-f]{17})"
+  AcceptanceRoleArn:
+    Type: String
+    Description: PeeringAcceptanceRoleArn output from the approved central acceptance stack
+    AllowedPattern: "arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+"
+
+# The account-wide GitHub OIDC provider is an existing prerequisite, managed by CfCT.
+# This role uses its own credentials through CloudFormation, not a service role.
+Resources:
+  CustomerNetworkRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      Description: Provisions only the configured customer monitoring connection
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepository}:environment:${GitHubEnvironment}"
+      Policies:
+        - PolicyName: CustomerMonitoringNetwork
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InspectRegionalNetwork
+                Effect: Allow
+                Action:
+                  - ec2:DescribeVpcs
+                  - ec2:DescribeVpcAttribute
+                  - ec2:DescribeVpcPeeringConnections
+                  - ec2:DescribeRouteTables
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeNetworkAcls
+                  - ec2:DescribeSecurityGroups
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Sid: PreviewDedicatedStack
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${NetworkStackName}/*"
+                Condition:
+                  "Null":
+                    cloudformation:RoleArn: "true"
+              - Sid: OperateDedicatedStack
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:ListStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:ListChangeSets
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ContinueUpdateRollback
+                  - cloudformation:TagResource
+                  - cloudformation:UntagResource
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${NetworkStackName}/*"
+              - Sid: AssumeCentralAcceptanceRole
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource: !Ref AcceptanceRoleArn
+              - Sid: RequestFromCustomerVpc
+                Effect: Allow
+                Action: ec2:CreateVpcPeeringConnection
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${CustomerVpcId}"
+              - Sid: CreateConfiguredPeering
+                Effect: Allow
+                Action: ec2:CreateVpcPeeringConnection
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc-peering-connection/*"
+                Condition:
+                  ArnEquals:
+                    ec2:RequesterVpc: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${CustomerVpcId}"
+                    ec2:AccepterVpc: !Ref MonitoringVpcArn
+                  StringEquals:
+                    aws:RequestTag/openremote:monitoring-network: !Ref NetworkStackName
+              - Sid: TagPeeringOnCreation
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc-peering-connection/*"
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction: CreateVpcPeeringConnection
+                    aws:RequestTag/openremote:monitoring-network: !Ref NetworkStackName
+              - Sid: UpdateOwnedPeeringTags
+                Effect: Allow
+                Action:
+                  - ec2:CreateTags
+                  - ec2:DeleteTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc-peering-connection/*"
+                Condition:
+                  StringEquals:
+                    ec2:ResourceTag/openremote:monitoring-network: !Ref NetworkStackName
+                  ForAllValues:StringNotEquals:
+                    aws:TagKeys: openremote:monitoring-network
+              - Sid: DeleteOwnedConfiguredPeering
+                Effect: Allow
+                Action: ec2:DeleteVpcPeeringConnection
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc-peering-connection/*"
+                Condition:
+                  ArnEquals:
+                    ec2:RequesterVpc: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${CustomerVpcId}"
+                    ec2:AccepterVpc: !Ref MonitoringVpcArn
+                  StringEquals:
+                    ec2:ResourceTag/openremote:monitoring-network: !Ref NetworkStackName
+              - Sid: ManageRoutesInApprovedTables
+                Effect: Allow
+                Action:
+                  - ec2:CreateRoute
+                  - ec2:ReplaceRoute
+                  - ec2:DeleteRoute
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:route-table/*"
+                Condition:
+                  ArnEquals:
+                    ec2:Vpc: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${CustomerVpcId}"
+                  StringEquals:
+                    ec2:RouteTableID: !Ref CustomerRouteTableIds
+      Tags:
+        - Key: Component
+          Value: monitoring-network
+        - Key: NetworkStack
+          Value: !Ref NetworkStackName
+
+Outputs:
+  CustomerNetworkRoleArn:
+    Description: Role to assume through GitHub OIDC for the customer networking workflow
+    Value: !GetAtt CustomerNetworkRole.Arn
+  CustomerNetworkRoleName:
+    Description: RequesterRoleName for the central acceptance prerequisite
+    Value: !Ref CustomerNetworkRole
+  TrustedGitHubSubject:
+    Description: Exact repository/environment subject authorized by this role
+    Value: !Sub "repo:${GitHubRepository}:environment:${GitHubEnvironment}"
+  NetworkStackName:
+    Description: Dedicated customer networking stack this role may operate
+    Value: !Ref NetworkStackName
