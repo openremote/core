@@ -1,23 +1,36 @@
 name: Monitoring Network
-run-name: Inspect monitoring network
+run-name: Monitoring network — ${{ inputs.ACTION }}
 
 on:
   workflow_dispatch:
     inputs:
       ACCOUNT_NAME:
-        description: "Approved account/connection name (read-only network inspection)"
+        description: "Approved account/connection name"
         required: true
         type: string
+      ACTION:
+        description: "Inspect existing resources or create unexecuted change sets"
+        required: true
+        type: choice
+        default: preview
+        options:
+          - inspect
+          - preview
 
 permissions:
   contents: read
 
-# Read-only inspection: no change sets, peering operations or route writes.
+# Serialize proposals for the same shared connection; do not cancel an in-flight run.
+concurrency:
+  group: monitoring-network-${{ inputs.ACCOUNT_NAME }}
+  cancel-in-progress: false
+
+# Preview creates CloudFormation metadata only. There is no execution path.
 jobs:
   configuration:
-    name: Inspect connection and network
+    name: Inspect and preview connection
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     environment: monitoring-network
     permissions:
       contents: read
@@ -91,7 +104,7 @@ jobs:
           retention-days: 7
 
       - name: Authenticate customer inspection through OIDC
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.customer_role }}
@@ -107,7 +120,7 @@ jobs:
             > "$RUNNER_TEMP/monitoring-customer.json"
 
       - name: Authenticate central inspection through OIDC
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
@@ -154,4 +167,73 @@ jobs:
             ${{ runner.temp }}/monitoring-customer.json
             ${{ runner.temp }}/monitoring-central.json
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Authenticate customer preview through OIDC
+        if: ${{ inputs.ACTION == 'preview' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.customer_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.customer_account }}
+          role-session-name: monitoring-preview-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Preview customer peering and routes
+        if: ${{ inputs.ACTION == 'preview' }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/preview.sh customer "$RUNNER_TEMP" \
+            "monitoring-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Authenticate central preview through OIDC
+        if: ${{ inputs.ACTION == 'preview' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.monitoring_account }}
+          role-session-name: monitoring-preview-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Preview central return routes
+        if: ${{ inputs.ACTION == 'preview' }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/preview.sh monitoring "$RUNNER_TEMP" \
+            "monitoring-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Summarize preview
+        if: ${{ !cancelled() && inputs.ACTION == 'preview' }}
+        run: |
+          echo '## Change-set preview' >> "$GITHUB_STEP_SUMMARY"
+          for side in customer monitoring; do
+            result="$RUNNER_TEMP/$side-preview.json"
+            if [[ -f "$result" ]]; then
+              jq -r '
+                "\(.side): **\(.status)**\n",
+                (if .change_set_id then "Change set: `\(.change_set_id)`\n" else empty end),
+                (.changes[]? | "- \(.Action) `\(.LogicalResourceId)` (\(.ResourceType)), replacement: \(.Replacement // "n/a")"),
+                (.reason // "")
+              ' "$result" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$side: preview not reached; see earlier inspection/authentication steps." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          echo 'No change set was executed. Review the artifacts and CloudFormation details; do not execute these proposals manually.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Archive preview evidence
+        if: ${{ !cancelled() && inputs.ACTION == 'preview' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitoring-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/*-preview*.json
+            ${{ runner.temp }}/*-before-preview.json
+            ${{ runner.temp }}/*-create-response.json
+            ${{ runner.temp }}/*-change-set.json
+            ${{ runner.temp }}/monitoring-route-intent.json
+          if-no-files-found: warn
           retention-days: 7
