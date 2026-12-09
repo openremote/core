@@ -90,7 +90,7 @@ if ($config|length) != 1 or ($customer|length) != 1 or ($monitoring|length) != 1
 {operation: "inspect", network_changed: false, preview_created: false,
  status: (if ($blockers|length) == 0 then "inspection_passed" else "review_required" end),
  parameter: $input.parameter, blockers: $blockers,
- next: (if ($blockers|length) == 0 then "Implement/review change-set Preview; this is not approval to Apply."
+ next: (if ($blockers|length) == 0 then "Inspection passed; Preview may propose change sets. This is not approval to execute them."
         else "Review existing resources and ownership; prepare an explicit migration where needed. No resources were changed." end),
  ownership_scope: "Only the two configured stacks were inspected. Outside does not prove a resource is unmanaged.",
  customer: {account: $c.identity.Account, vpc: $c.vpc.VpcId, cidr: $c.vpc.CidrBlock,
