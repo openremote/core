@@ -20,6 +20,7 @@ package org.openremote.manager.rules.facade;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.openremote.manager.asset.AssetStorageService;
 import org.openremote.manager.datapoint.AssetPredictedDatapointService;
 import org.openremote.manager.rules.RulesEngineId;
@@ -69,6 +70,15 @@ public class PredictedFacade<T extends Ruleset> extends PredictedDatapoints {
   public void updateValue(AttributeRef attributeRef, Object value, LocalDateTime timestamp) {
     // No scope check here, it's already done in called method
     updateValue(attributeRef.getId(), attributeRef.getName(), value, timestamp);
+  }
+
+  @Override
+  public void updateValues(
+      String assetId, String attributeName, List<ValueDatapoint<?>> valuesAndTimestamps) {
+    if (!FacadeHelper.doesRuleEngineScopeAllowAccess(rulesEngineId, assetId, assetStorageService)) {
+      return;
+    }
+    assetPredictedDatapointService.updateValues(assetId, attributeName, valuesAndTimestamps);
   }
 
   @Override

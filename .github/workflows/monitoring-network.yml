@@ -1,0 +1,239 @@
+name: Monitoring Network
+run-name: Monitoring network — ${{ inputs.ACTION }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ACCOUNT_NAME:
+        description: "Approved account/connection name"
+        required: true
+        type: string
+      ACTION:
+        description: "Inspect existing resources or create unexecuted change sets"
+        required: true
+        type: choice
+        default: preview
+        options:
+          - inspect
+          - preview
+
+permissions:
+  contents: read
+
+# Serialize proposals for the same shared connection; do not cancel an in-flight run.
+concurrency:
+  group: monitoring-network-${{ inputs.ACCOUNT_NAME }}
+  cancel-in-progress: false
+
+# Preview creates CloudFormation metadata only. There is no execution path.
+jobs:
+  configuration:
+    name: Inspect and preview connection
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: monitoring-network
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout selected core revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The repository check inspects source files, so it must run after checkout.
+      - name: Check if core repo
+        id: is_core_repo
+        uses: openremote/core/.github/actions/check-if-core-repo@357f1387fbc99e7a59752a62064f0bdade57612d
+
+      - name: Check configuration reader role
+        id: reader
+        env:
+          READER_ROLE_ARN: ${{ vars.MONITORING_NETWORK_CONFIG_ROLE_ARN }}
+        run: |
+          if [[ ! "$READER_ROLE_ARN" =~ ^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_-]{1,64}$ ]]; then
+            echo '::error::Set MONITORING_NETWORK_CONFIG_ROLE_ARN to the configuration reader role ARN in the monitoring-network environment.'
+            exit 1
+          fi
+          echo "account=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate configuration reader through OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ vars.MONITORING_NETWORK_CONFIG_ROLE_ARN }}
+          allowed-account-ids: ${{ steps.reader.outputs.account }}
+          role-session-name: monitoring-config-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+
+      - name: Read and validate connection settings
+        id: connection
+        env:
+          CONNECTION_NAME: ${{ inputs.ACCOUNT_NAME }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/connection.sh "$CONNECTION_NAME" \
+            > "$RUNNER_TEMP/monitoring-connection.json"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/monitoring-core-revision.txt"
+          jq -r '
+            "customer_role=\(.connection.customer.provisioning_role_arn)",
+            "customer_account=\(.accounts.customer)",
+            "monitoring_role=\(.connection.monitoring.provisioning_role_arn)",
+            "monitoring_account=\(.accounts.monitoring)"
+          ' "$RUNNER_TEMP/monitoring-connection.json" >> "$GITHUB_OUTPUT"
+
+      - name: Summarize configuration check
+        run: |
+          jq -r --arg revision "$GITHUB_SHA" '
+            "## Monitoring connection settings\n",
+            "Parameter: `\(.parameter.name)` (version \(.parameter.version))\n",
+            "Core revision: `\($revision)`\n",
+            "Customer account: `\(.accounts.customer)`\n",
+            "Monitoring account: `\(.accounts.monitoring)`\n",
+            "Configuration lookup passed. No network preview or changes were performed."
+          ' "$RUNNER_TEMP/monitoring-connection.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Archive monitoring connection and core revision
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitoring-connection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/monitoring-connection.json
+            ${{ runner.temp }}/monitoring-core-revision.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Authenticate customer inspection through OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.customer_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.customer_account }}
+          role-session-name: monitoring-inspect-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Inspect customer network
+        run: |
+          bash .ci_cd/aws/monitoring-network/inspect.sh customer "$RUNNER_TEMP/monitoring-connection.json" \
+            > "$RUNNER_TEMP/monitoring-customer.json"
+
+      - name: Authenticate central inspection through OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.monitoring_account }}
+          role-session-name: monitoring-inspect-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Inspect central network
+        run: |
+          bash .ci_cd/aws/monitoring-network/inspect.sh monitoring "$RUNNER_TEMP/monitoring-connection.json" \
+            > "$RUNNER_TEMP/monitoring-central.json"
+
+      - name: Report network inspection
+        id: inspection
+        run: |
+          jq -n --slurpfile config "$RUNNER_TEMP/monitoring-connection.json" \
+            --slurpfile customer "$RUNNER_TEMP/monitoring-customer.json" \
+            --slurpfile monitoring "$RUNNER_TEMP/monitoring-central.json" \
+            -f .ci_cd/aws/monitoring-network/inspection-report.jq > "$RUNNER_TEMP/monitoring-inspection.json"
+          echo 'report_created=true' >> "$GITHUB_OUTPUT"
+          jq -r '
+            "## Network inspection\n",
+            "Result: `\(.status)`\n",
+            "Customer: `\(.customer.account)` / `\(.customer.vpc)` / `\(.customer.cidr)`\n",
+            "Monitoring: `\(.monitoring.account)` / `\(.monitoring.vpc)` / `\(.monitoring.cidr)`\n",
+            "Stacks: customer `\(.customer.stack.status)`, central `\(.monitoring.stack.status)`\n",
+            "Peering connections: \([.peerings[].id] | join(", "))\n",
+            "Relevant routes: \(.relevant_routes | length)\n",
+            "Review reasons: \(.blockers | join(", "))\n",
+            .next,
+            "\nNo network resources changed. Connectivity and peering acceptance were not tested."
+          ' "$RUNNER_TEMP/monitoring-inspection.json" >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.status == "inspection_passed"' "$RUNNER_TEMP/monitoring-inspection.json" >/dev/null
+
+      - name: Archive network inspection evidence
+        if: ${{ !cancelled() && steps.inspection.outputs.report_created == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitoring-inspection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/monitoring-inspection.json
+            ${{ runner.temp }}/monitoring-customer.json
+            ${{ runner.temp }}/monitoring-central.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Authenticate customer preview through OIDC
+        if: ${{ inputs.ACTION == 'preview' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.customer_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.customer_account }}
+          role-session-name: monitoring-preview-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Preview customer peering and routes
+        if: ${{ inputs.ACTION == 'preview' }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/preview.sh customer "$RUNNER_TEMP" \
+            "monitoring-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Authenticate central preview through OIDC
+        if: ${{ inputs.ACTION == 'preview' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.monitoring_account }}
+          role-session-name: monitoring-preview-${{ github.run_id }}
+          role-duration-seconds: 900
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Preview central return routes
+        if: ${{ inputs.ACTION == 'preview' }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/preview.sh monitoring "$RUNNER_TEMP" \
+            "monitoring-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Summarize preview
+        if: ${{ !cancelled() && inputs.ACTION == 'preview' }}
+        run: |
+          echo '## Change-set preview' >> "$GITHUB_STEP_SUMMARY"
+          for side in customer monitoring; do
+            result="$RUNNER_TEMP/$side-preview.json"
+            if [[ -f "$result" ]]; then
+              jq -r '
+                "\(.side): **\(.status)**\n",
+                (if .change_set_id then "Change set: `\(.change_set_id)`\n" else empty end),
+                (.changes[]? | "- \(.Action) `\(.LogicalResourceId)` (\(.ResourceType)), replacement: \(.Replacement // "n/a")"),
+                (.reason // "")
+              ' "$result" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$side: preview not reached; see earlier inspection/authentication steps." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          echo 'No change set was executed. Review the artifacts and CloudFormation details; do not execute these proposals manually.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Archive preview evidence
+        if: ${{ !cancelled() && inputs.ACTION == 'preview' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitoring-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/*-preview*.json
+            ${{ runner.temp }}/*-before-preview.json
+            ${{ runner.temp }}/*-create-response.json
+            ${{ runner.temp }}/*-change-set.json
+            ${{ runner.temp }}/monitoring-route-intent.json
+          if-no-files-found: warn
+          retention-days: 7
