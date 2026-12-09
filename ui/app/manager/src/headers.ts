@@ -123,6 +123,17 @@ export function headerItemLogs<S extends AppStateKeyed, A extends AnyAction>(orA
   };
 }
 
+export function headerItemLogLevels<S extends AppStateKeyed, A extends AnyAction>(orApp: OrApp<S>): HeaderItem {
+  return {
+    icon: "tune-vertical",
+    value: "logLevels",
+    href: "logs/override",
+    text: "logLevelOverride.menuItem",
+    hideMobile: true,
+    roles: () => manager.isSuperUser(),
+  };
+}
+
 export function headerItemNotifications<S extends AppStateKeyed, A extends AnyAction>(orApp: OrApp<S>): HeaderItem {
   return {
     icon: "message",
