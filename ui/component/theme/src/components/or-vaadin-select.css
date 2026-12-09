@@ -23,7 +23,8 @@
   --_lumo-vaadin-select-inject: 1;
   --_lumo-vaadin-select-inject-modules:
     lumo_mixins_field-label, lumo_mixins_field-required, lumo_mixins_field-error-message, lumo_mixins_field-button,
-    lumo_mixins_field-helper, lumo_mixins_field-base, lumo_components_select, lumo_mixins_field-internal;
+    lumo_mixins_field-helper, lumo_mixins_field-base, lumo_mixins_sr-only, lumo_components_select,
+    lumo_mixins_field-internal;
 
   --_lumo-vaadin-select-item-inject: 1;
   --_lumo-vaadin-select-item-inject-modules: lumo_components_item;
