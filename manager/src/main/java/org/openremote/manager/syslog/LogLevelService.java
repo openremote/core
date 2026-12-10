@@ -21,6 +21,7 @@ package org.openremote.manager.syslog;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -35,11 +36,13 @@ import org.openremote.model.Container;
 import org.openremote.model.ContainerService;
 import org.openremote.model.syslog.LogLevel;
 import org.openremote.model.syslog.LogLevelOverride;
+import org.openremote.model.syslog.LogOutput;
 
 /**
  * Applies a temporary {@link LogLevelOverride} to JUL loggers and the console handler, and restores
  * the previous levels at the end time, when ended early, or when the service stops. Nothing is
- * persisted, so a restart also restores the levels from the logging configuration.
+ * persisted, so a restart also restores the levels from the logging configuration. While an
+ * override is active, a {@link LogOutputBuffer} keeps the recent records of its loggers.
  */
 public class LogLevelService implements ContainerService {
 
@@ -55,6 +58,7 @@ public class LogLevelService implements ContainerService {
   // loggers weakly, so an unreferenced logger could lose its overridden level
   protected final Map<Logger, Level> capturedLoggerLevels = new HashMap<>();
   protected final Map<Handler, Level> capturedHandlerLevels = new HashMap<>();
+  protected LogOutputBuffer outputBuffer;
 
   @Override
   public int getPriority() {
@@ -67,9 +71,7 @@ public class LogLevelService implements ContainerService {
     scheduledExecutorService = container.getScheduledExecutor();
 
     if (container.hasService(ManagerWebService.class)) {
-      container
-          .getService(ManagerWebService.class)
-          .addApiSingleton(new LogLevelResourceImpl(this));
+      container.getService(ManagerWebService.class).addApiSingleton(new LogLevelResourceImpl(this));
     }
   }
 
@@ -83,6 +85,11 @@ public class LogLevelService implements ContainerService {
 
   public synchronized LogLevelOverride getOverride() {
     return activeOverride;
+  }
+
+  /** Returns the newest captured records after the given sequence number, oldest first. */
+  public synchronized LogOutput getOutput(long after, int limit) {
+    return outputBuffer != null ? outputBuffer.get(after, limit) : new LogOutput(List.of(), false);
   }
 
   /**
@@ -125,6 +132,11 @@ public class LogLevelService implements ContainerService {
       }
     }
 
+    // Added after the levels are set, because the buffer resolves which records belong to the
+    // override from the logger levels
+    outputBuffer = new LogOutputBuffer(override.getLevels().keySet());
+    Logger.getLogger("").addHandler(outputBuffer);
+
     LogLevelOverride applied =
         new LogLevelOverride(Map.copyOf(override.getLevels()), override.getEndTime());
     activeOverride = applied;
@@ -159,6 +171,11 @@ public class LogLevelService implements ContainerService {
     capturedLoggerLevels.clear();
     capturedHandlerLevels.forEach(Handler::setLevel);
     capturedHandlerLevels.clear();
+    if (outputBuffer != null) {
+      Logger.getLogger("").removeHandler(outputBuffer);
+      outputBuffer.close();
+      outputBuffer = null;
+    }
     activeOverride = null;
   }
 

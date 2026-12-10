@@ -25,8 +25,12 @@ import org.openremote.container.web.WebResource;
 import org.openremote.model.http.RequestParams;
 import org.openremote.model.syslog.LogLevelOverride;
 import org.openremote.model.syslog.LogLevelResource;
+import org.openremote.model.syslog.LogOutput;
 
 public class LogLevelResourceImpl extends WebResource implements LogLevelResource {
+
+  protected static final int DEFAULT_OUTPUT_LIMIT = 50;
+  protected static final int MAX_OUTPUT_LIMIT = 200;
 
   protected final LogLevelService logLevelService;
 
@@ -54,6 +58,16 @@ public class LogLevelResourceImpl extends WebResource implements LogLevelResourc
   public void endOverride(@BeanParam RequestParams requestParams) {
     requireSuperUser();
     logLevelService.endOverride(getUsername());
+  }
+
+  @Override
+  public LogOutput getOutput(@BeanParam RequestParams requestParams, Long after, Integer limit) {
+    requireSuperUser();
+    int outputLimit = limit != null ? limit : DEFAULT_OUTPUT_LIMIT;
+    if (outputLimit < 1 || outputLimit > MAX_OUTPUT_LIMIT) {
+      throw new BadRequestException("Limit must be between 1 and " + MAX_OUTPUT_LIMIT);
+    }
+    return logLevelService.getOutput(after != null ? after : 0, outputLimit);
   }
 
   protected void requireSuperUser() {
