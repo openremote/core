@@ -21,6 +21,7 @@ package org.openremote.model.syslog;
 import static jakarta.ws.rs.core.MediaType.APPLICATION_JSON;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.security.RolesAllowed;
@@ -30,9 +31,7 @@ import org.openremote.model.Constants;
 import org.openremote.model.http.OpenApiResponses;
 import org.openremote.model.http.RequestParams;
 
-@Tag(
-    name = "Logging",
-    description = "Temporarily override Manager log levels without a restart")
+@Tag(name = "Logging", description = "Temporarily override Manager log levels without a restart")
 @Path("logging")
 @OpenApiResponses.Authenticated
 public interface LogLevelResource {
@@ -78,4 +77,25 @@ public interface LogLevelResource {
           "Restores the log levels that were active before the override. This operation is restricted to a super administrator.")
   @OpenApiResponses.NoContent
   void endOverride(@BeanParam RequestParams requestParams);
+
+  @GET
+  @Path("override/output")
+  @Produces(APPLICATION_JSON)
+  @RolesAllowed({Constants.READ_ADMIN_ROLE})
+  @Operation(
+      operationId = "getLogOutput",
+      summary = "Retrieve log records captured by the active log level override",
+      description =
+          "Returns the newest records logged after the given sequence number by the loggers in the active override, oldest first. The manager keeps up to 5000 records in memory and clears them when the override ends. Returns no records when no override is active. This operation is restricted to a super administrator.")
+  @OpenApiResponses.Ok
+  LogOutput getOutput(
+      @BeanParam RequestParams requestParams,
+      @Parameter(description = "Return only records with a higher sequence number.", example = "0")
+          @QueryParam("after")
+          Long after,
+      @Parameter(
+              description = "Maximum number of records to return, from 1 to 200.",
+              example = "50")
+          @QueryParam("limit")
+          Integer limit);
 }

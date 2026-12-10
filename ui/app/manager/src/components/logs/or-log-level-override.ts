@@ -19,6 +19,7 @@
 import { css, html, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
+import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { createRef, ref } from "lit/directives/ref.js";
 import moment from "moment";
@@ -27,6 +28,7 @@ import { LogLevel, type LogLevelOverride } from "@openremote/model";
 import { OrElement } from "@openremote/or-element";
 import { i18next, translate } from "@openremote/or-translate";
 import "@openremote/or-icon";
+import "./or-log-level-output";
 import { showSnackbar } from "@openremote/or-mwc-components/or-mwc-snackbar";
 import "@openremote/or-vaadin-components/or-vaadin-badge";
 import "@openremote/or-vaadin-components/or-vaadin-button";
@@ -682,6 +684,11 @@ export class OrLogLevelOverride extends translate(i18next)(OrElement) {
           <or-icon icon="information-outline"></or-icon>
           <span>${i18next.t("logLevelOverride.consoleNote", { level: lowest })}</span>
         </div>
+
+        ${
+          // A new override starts a new element, so rows of the previous one don't stay
+          keyed(this._override, html`<or-log-level-output></or-log-level-output>`)
+        }
       </div>
     `;
   }
