@@ -477,7 +477,7 @@ public class NotificationService extends RouteBuilder implements ContainerServic
    * realm authorization.
    */
   public SentNotification getSentNotification(Long notificationId) {
-    return persistenceService.doReturningTransaction(
+    return persistenceService.doReadOnlyTransaction(
         em -> em.find(SentNotification.class, notificationId));
   }
 
@@ -516,7 +516,7 @@ public class NotificationService extends RouteBuilder implements ContainerServic
         authContext);
     builder.append(buildOrderBy(sort, descending));
 
-    return persistenceService.doReturningTransaction(
+    return persistenceService.doReadOnlyTransaction(
         entityManager -> {
           TypedQuery<SentNotification> query =
               entityManager.createQuery(builder.toString(), SentNotification.class);

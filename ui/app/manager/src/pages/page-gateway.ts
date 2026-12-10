@@ -738,7 +738,7 @@ export class PageGateway extends Page<AppStateKeyed> {
     if (connection.attributeFilters.length === 0) {
       return false;
     }
-    const excludedKeys = ["duration", "matcher", "durationParsedMillis", "skipAlways"];
+    const excludedKeys = ["duration", "matcher", "skipAlways"];
     const customFilter = connection.attributeFilters.find((filter) => {
       const unknownKeys = Object.keys(filter).filter((key) => !excludedKeys.includes(key));
       return unknownKeys.length > 0;

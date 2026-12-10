@@ -29,7 +29,7 @@ class GatewayClientStartupTest extends Specification {
     given:
     def configured = Stub(GatewayConnection) { getLocalRealm() >> "realm" }
     def connector = Mock(GatewayClientConnector)
-    def persistence = Stub(PersistenceService) { doReturningTransaction(_) >> [configured] }
+    def persistence = Stub(PersistenceService) { doReadOnlyTransaction(_) >> [configured] }
     def service = Spy(GatewayClientService)
     service.persistenceService = persistence
 

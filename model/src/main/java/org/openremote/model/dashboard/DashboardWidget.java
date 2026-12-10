@@ -21,8 +21,6 @@ package org.openremote.model.dashboard;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
-import java.util.Objects;
-import org.openremote.model.util.ValueUtil;
 
 public class DashboardWidget {
 
@@ -82,22 +80,5 @@ public class DashboardWidget {
 
   public Object getWidgetConfig() {
     return widgetConfig;
-  }
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof DashboardWidget that)) return false;
-    return Objects.equals(id, that.id)
-        && Objects.equals(displayName, that.displayName)
-        && Objects.equals(gridItem, that.gridItem)
-        && Objects.equals(widgetTypeId, that.widgetTypeId)
-        && ValueUtil.objectsEqualsWithJSONFallback(widgetConfig, that.widgetConfig);
-  }
-
-  @Override
-  public int hashCode() {
-    // widgetConfig is left out; its JSON arrays deserialize to Object[] and hash by identity
-    return Objects.hash(id, displayName, gridItem, widgetTypeId);
   }
 }
