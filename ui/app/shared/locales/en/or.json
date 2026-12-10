@@ -769,7 +769,7 @@
     "rootNote": "Does not change org.openremote.*, which has its own level",
     "ends": "Ends",
     "timeLeft": "Time left",
-    "consoleNote": "While active, console output is lowered to {{level}}, so loggers already set to FINE in logging.properties print too. The log viewer below shows syslog events and is not affected.",
+    "consoleNote": "While active, the console shows at least {{level}}, so loggers already set to FINE in logging.properties print too. The log viewer below shows syslog events and is not affected.",
     "dialogIntro": "Choose loggers and levels. They replace any override that is active now.",
     "addLogger": "Add logger",
     "removeLogger": "Remove logger {{index}}",
