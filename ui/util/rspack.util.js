@@ -328,4 +328,5 @@ module.exports = {
   generateExports,
   getStandardModuleRules,
   getAppConfig,
+  ...require("./widget.util"),
 };

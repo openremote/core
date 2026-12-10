@@ -5,16 +5,15 @@
   "module": "build/lib/index.js",
   "exports": {
     ".": "./build/lib/index.js",
-    "./shared/*": "./build/shared/*"
+    "./*": "./build/lib/*.js"
   },
   "types": "build/lib/index.d.ts",
   "files": [
-    "build/lib/**",
-    "build/shared/**"
+    "build/lib/**"
   ],
   "scripts": {
-    "build": "npx tsc -b && node scripts/generate-shims.mjs",
-    "prepack": "npx tsc -b && node scripts/generate-shims.mjs"
+    "build": "npx tsc -b",
+    "prepack": "npx tsc -b"
   },
   "author": "OpenRemote",
   "repository": "https://github.com/openremote/core",
@@ -22,15 +21,14 @@
   "dependencies": {
     "@openremote/core": "workspace:*",
     "@openremote/model": "workspace:*",
+    "@openremote/or-attribute-card": "workspace:*",
+    "@openremote/or-components": "workspace:*",
     "@openremote/or-element": "workspace:*",
     "@openremote/or-translate": "workspace:*",
     "@openremote/rest": "workspace:*",
     "@openremote/widget-api": "workspace:*",
     "i18next": "^26.7.1",
     "lit": "^3.3.1"
-  },
-  "devDependencies": {
-    "esbuild": "^0.28.1"
   },
   "publishConfig": {
     "access": "public"

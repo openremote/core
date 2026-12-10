@@ -8,5 +8,12 @@
     "paths": { "gaugeJS": ["../../../node_modules/@types/gaugejs"] }
   },
   "include": ["./src"],
-  "references": [{ "path": "../or-element" }, { "path": "../core" }, { "path": "../rest" }, { "path": "../model" }]
+  "references": [
+    { "path": "../or-element" },
+    { "path": "../core" },
+    { "path": "../rest" },
+    { "path": "../model" },
+    { "path": "../widget-api" },
+    { "path": "../widget-host" }
+  ]
 }

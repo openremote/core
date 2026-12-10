@@ -19,6 +19,7 @@
 import { OrElement } from "@openremote/or-element";
 import { property } from "lit/decorators.js";
 import type { WidgetConfig } from "./widget-config";
+import type { WidgetLocation } from "./or-widget";
 
 export class WidgetSettingsChangedEvent<C extends WidgetConfig = WidgetConfig> extends CustomEvent<C> {
   public static readonly NAME = "settings-changed";
@@ -50,4 +51,6 @@ export abstract class WidgetSettings<C extends WidgetConfig = WidgetConfig> exte
   public setDisplayName?: (name?: string) => void;
 
   public getEditMode?: () => boolean;
+
+  public getWidgetLocation?: () => WidgetLocation;
 }

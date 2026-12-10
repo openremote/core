@@ -61,6 +61,8 @@ import { BarChartWidget } from "./widgets/barchart-widget";
 import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaadin-text-field";
 import { getConfirmDialogContent, showConfirmDialog } from "@openremote/or-vaadin-components/or-vaadin-confirm-dialog";
 import { isAxiosError } from "@openremote/rest";
+import { widgetRegistry } from "@openremote/widget-host";
+import { toBuilderManifest } from "./util/host-widget-manifest";
 export { intervalToMillis } from "./controls/dashboard-refresh-controls";
 export { OrDashboardPreview } from "./or-dashboard-preview";
 
@@ -258,6 +260,15 @@ export function registerWidgetTypes() {
   widgetTypes.set("linechart", ChartWidget.getManifest());
   widgetTypes.set("map", MapWidget.getManifest());
   widgetTypes.set("table", TableWidget.getManifest());
+  // Widget types the app loads through the widget host; one with a built-in id replaces the built-in type
+  widgetRegistry.getManifests().forEach((manifest) => widgetTypes.set(manifest.id, toBuilderManifest(manifest)));
+}
+
+/** Registers the widget types again once the widget host has read the app's widget list. */
+export async function registerHostWidgetTypes() {
+  await widgetRegistry.ready;
+  await i18next.loadNamespaces(widgetRegistry.getManifests().map((manifest) => manifest.id));
+  registerWidgetTypes();
 }
 
 @customElement("or-dashboard-builder")
@@ -336,9 +347,11 @@ export class OrDashboardBuilder extends translate(i18next)(OrElement) {
 
     registerWidgetTypes();
 
-    this.updateComplete.then(() => {
-      this.loadAllDashboards(this.realm);
-    });
+    this.updateComplete
+      .then(() => registerHostWidgetTypes())
+      .then(() => {
+        this.loadAllDashboards(this.realm);
+      });
   }
 
   connectedCallback() {

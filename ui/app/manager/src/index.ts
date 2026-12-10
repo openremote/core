@@ -78,6 +78,7 @@ import { pageConfigurationProvider } from "./pages/page-configuration";
 import { pageAlarmsProvider } from "./pages/page-alarms";
 import type { ManagerAppConfig } from "@openremote/model";
 import { pageGatewayTunnelProvider } from "./pages/page-gateway-tunnel";
+import { configureWidgetTranslations, installSharedModules, widgetRegistry } from "@openremote/widget-host";
 import { type PageNotificationsConfig, pageNotificationsProvider } from "./pages/page-notifications";
 import "./pages/page-notifications";
 
@@ -163,6 +164,10 @@ const managerURL =
     window.location.pathname.replace(/\/[^/]+\/?$/, "");
 const configURL = managerURL + "/api/master/configuration/manager";
 
+// Before the page loads any ES module, as it adds the import map widgets resolve shared modules with
+installSharedModules();
+widgetRegistry.loadIndex("widgets/index.json");
+
 // Shown until the app takes over
 const loading = new OrAppLoading();
 document.body.appendChild(loading);
@@ -191,6 +196,7 @@ Util.retryWithBackoff<ManagerAppConfig>(async () => {
       }
     }
 
+    appConfig.manager.configureTranslationsOptions = configureWidgetTranslations;
     orApp.managerConfig = appConfig.manager;
 
     orApp.appConfigProvider = (manager) => {

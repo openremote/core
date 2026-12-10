@@ -19,7 +19,7 @@
 import type { AttributeRef } from "@openremote/model";
 
 /** Config of a widget instance, stored as JSON in its dashboard. */
-export interface WidgetConfig {}
+export type WidgetConfig = object;
 
 /**
  * Config of a widget that shows asset data. The backend reads {@link attributeRefs} to decide which

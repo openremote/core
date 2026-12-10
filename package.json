@@ -13,7 +13,8 @@
     "ui/test",
     "ui/app/*",
     "ui/component/*",
-    "ui/demo/*"
+    "ui/demo/*",
+    "ui/widgets/*"
   ],
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "8.40.0",

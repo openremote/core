@@ -19,6 +19,7 @@
 export {
   installSharedModules,
   sharedModules,
+  shimPath,
   SHARED_MODULES_GLOBAL,
   type SharedModuleLoader,
   type SharedModulesHost,
@@ -28,7 +29,9 @@ export {
   WidgetRegistry,
   WidgetLoadError,
   WidgetLoadErrorCode,
+  type WidgetIndex,
   satisfiesCaretRange,
   widgetRegistry,
 } from "./widget-registry";
 export { OrWidgetView } from "./or-widget-view";
+export { OrWidgetSettingsView } from "./or-widget-settings-view";

@@ -41,6 +41,11 @@ export interface WidgetManifest {
   element: string;
   /** Tag of the element that edits the widget config. */
   settingsElement?: string;
+  /**
+   * Module that defines {@link settingsElement}, relative to the manifest. Only an editor loads it, so it may use
+   * elements the editor provides. Defaults to {@link module}.
+   */
+  settingsModule?: string;
   /** Translation key of the name shown in the widget browser. */
   displayName: string;
   /** Material Design icon shown in the widget browser. */

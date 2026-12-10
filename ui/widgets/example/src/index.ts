@@ -42,7 +42,7 @@ export class ExampleWidget extends OrWidget<ExampleWidgetConfig> {
     ];
   }
 
-  refreshContent(_force: boolean) {
+  refreshContent() {
     this.requestUpdate();
   }
 

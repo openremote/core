@@ -67,6 +67,8 @@ export const sharedModules: Record<string, SharedModuleLoader> = {
   "@openremote/model": () => import("@openremote/model"),
   "@openremote/rest": () => import("@openremote/rest"),
   "@openremote/or-translate": () => import("@openremote/or-translate"),
+  "@openremote/or-attribute-card": () => import("@openremote/or-attribute-card"),
+  "@openremote/or-components/or-loading-indicator": () => import("@openremote/or-components/or-loading-indicator"),
 };
 
 /** Global through which the shim modules in the import map reach {@link sharedModules}. */
@@ -76,11 +78,19 @@ export interface SharedModulesHost {
   import(specifier: string): Promise<object>;
 }
 
+/** Path of a shared module's shim, relative to the folder the app serves the shims from. */
+export function shimPath(specifier: string): string {
+  return specifier.endsWith(".js") ? specifier : specifier + ".js";
+}
+
 /**
- * Makes the shared modules available to widgets. Call it before loading any widget; the app's
- * `index.html` maps each specifier to a shim that reads from here.
+ * Makes the shared modules available to widgets, and adds the import map that points each specifier at its shim.
+ * Call it before the page loads any ES module; the build plugin emits the shims to `shimsUrl`.
  */
-export function installSharedModules(modules: Record<string, SharedModuleLoader> = sharedModules) {
+export function installSharedModules(
+  modules: Record<string, SharedModuleLoader> = sharedModules,
+  shimsUrl: string | URL = "widget-host/shared/"
+) {
   const host: SharedModulesHost = {
     import(specifier) {
       const load = modules[specifier];
@@ -88,4 +98,12 @@ export function installSharedModules(modules: Record<string, SharedModuleLoader>
     },
   };
   (globalThis as Record<string, unknown>)[SHARED_MODULES_GLOBAL] = host;
+
+  const base = new URL(shimsUrl, document.baseURI);
+  const importMap = document.createElement("script");
+  importMap.type = "importmap";
+  importMap.textContent = JSON.stringify({
+    imports: Object.fromEntries(Object.keys(modules).map((s) => [s, new URL(shimPath(s), base).href])),
+  });
+  document.head.append(importMap);
 }

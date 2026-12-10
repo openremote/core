@@ -42,7 +42,12 @@ export class WidgetLoadError extends Error {
 interface RegisteredWidget {
   manifest: WidgetManifest;
   baseUrl: URL;
-  loaded?: Promise<void>;
+  modules: Map<string, Promise<void>>;
+}
+
+/** The widget list an app serves: manifest paths relative to the list. */
+export interface WidgetIndex {
+  widgets: string[];
 }
 
 /**
@@ -75,6 +80,35 @@ export function satisfiesCaretRange(version: string, range: string): boolean {
 export class WidgetRegistry {
   protected widgets = new Map<string, RegisteredWidget>();
 
+  /** Settles when the manifests of the last {@link loadIndex} call are registered. */
+  public ready: Promise<void> = Promise.resolve();
+
+  /**
+   * Reads a widget list and registers each manifest in it. A manifest that cannot be registered is logged and
+   * left out.
+   */
+  public loadIndex(url: string | URL): Promise<void> {
+    const indexUrl = new URL(url, document.baseURI);
+    this.ready = (async () => {
+      try {
+        const response = await fetch(indexUrl);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const index: WidgetIndex = await response.json();
+        const results = await Promise.allSettled(
+          index.widgets.map((path) => this.addManifest(new URL(path, indexUrl)))
+        );
+        results
+          .filter((r) => r.status === "rejected")
+          .forEach((r) => console.error((r as PromiseRejectedResult).reason));
+      } catch (e) {
+        console.error(`Widget list ${indexUrl} could not be read`, e);
+      }
+    })();
+    return this.ready;
+  }
+
   /**
    * Reads and registers the manifest at the given URL. The widget's module and translations must be
    * served from the manifest's directory.
@@ -95,7 +129,7 @@ export class WidgetRegistry {
     }
     const baseUrl = new URL(".", manifestUrl);
     this.validate(manifest, baseUrl);
-    this.widgets.set(manifest.id, { manifest, baseUrl });
+    this.widgets.set(manifest.id, { manifest, baseUrl, modules: new Map() });
     return manifest;
   }
 
@@ -107,35 +141,52 @@ export class WidgetRegistry {
     return [...this.widgets.values()].map((w) => w.manifest);
   }
 
-  /** Loads the widget's module and translations once, and resolves to its manifest when its elements are defined. */
+  /** Loads the widget's module and translations once, and resolves to its manifest when its element is defined. */
   public async load(id: string): Promise<WidgetManifest> {
+    const widget = this.get(id);
+    await this.importModule(widget, widget.manifest.module, widget.manifest.element);
+    return widget.manifest;
+  }
+
+  /** Loads the module that defines the widget's settings element, for an editor. */
+  public async loadSettings(id: string): Promise<WidgetManifest> {
+    const widget = this.get(id);
+    const { settingsModule, module, settingsElement } = widget.manifest;
+    if (settingsElement) {
+      await this.importModule(widget, settingsModule ?? module, settingsElement);
+    }
+    return widget.manifest;
+  }
+
+  protected get(id: string): RegisteredWidget {
     const widget = this.widgets.get(id);
     if (!widget) {
       throw new WidgetLoadError(WidgetLoadErrorCode.NOT_INSTALLED, `Widget type "${id}" is not installed`);
     }
-    widget.loaded ??= this.importWidget(widget);
-    await widget.loaded;
-    return widget.manifest;
+    return widget;
   }
 
-  protected async importWidget({ manifest, baseUrl }: RegisteredWidget) {
+  protected async importModule(widget: RegisteredWidget, path: string, tag: string) {
+    const { manifest, baseUrl, modules } = widget;
+    if (!modules.has(path)) {
+      const url = this.resolve(baseUrl, path).href;
+      modules.set(
+        path,
+        Promise.all([import(/* webpackIgnore: true */ url), i18next.loadNamespaces(manifest.id)]).then()
+      );
+    }
     try {
-      await Promise.all([
-        import(/* webpackIgnore: true */ this.resolve(baseUrl, manifest.module).href),
-        i18next.loadNamespaces(manifest.id),
-      ]);
+      await modules.get(path);
     } catch (e) {
       throw new WidgetLoadError(WidgetLoadErrorCode.LOAD_FAILED, `Widget "${manifest.id}" failed to load`, {
         cause: e,
       });
     }
-    for (const tag of [manifest.element, manifest.settingsElement]) {
-      if (tag && !customElements.get(tag)) {
-        throw new WidgetLoadError(
-          WidgetLoadErrorCode.LOAD_FAILED,
-          `Widget "${manifest.id}" did not define element <${tag}>`
-        );
-      }
+    if (!customElements.get(tag)) {
+      throw new WidgetLoadError(
+        WidgetLoadErrorCode.LOAD_FAILED,
+        `Widget "${manifest.id}" did not define element <${tag}>`
+      );
     }
   }
 
@@ -170,7 +221,11 @@ export class WidgetRegistry {
         `Widget manifest in ${baseUrl} misses ${missing.join(", ")}`
       );
     }
-    [manifest.module, ...Object.values(manifest.translations ?? {})].forEach((path) => this.resolve(baseUrl, path));
+    [
+      manifest.module,
+      manifest.settingsModule ?? manifest.module,
+      ...Object.values(manifest.translations ?? {}),
+    ].forEach((path) => this.resolve(baseUrl, path));
     if (!satisfiesCaretRange(WIDGET_API_VERSION, manifest.api)) {
       throw new WidgetLoadError(
         WidgetLoadErrorCode.INCOMPATIBLE,

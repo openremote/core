@@ -9,6 +9,8 @@
   "references": [
     { "path": "../core" },
     { "path": "../model" },
+    { "path": "../or-attribute-card" },
+    { "path": "../or-components" },
     { "path": "../or-element" },
     { "path": "../or-translate" },
     { "path": "../rest" },

@@ -1,0 +1,24 @@
+{
+  "id": "kpi",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-kpi",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-kpi-settings",
+  "displayName": "kpi:displayName",
+  "displayIcon": "label",
+  "minColumnWidth": 1,
+  "minColumnHeight": 1,
+  "defaultConfig": {
+    "attributeRefs": [],
+    "period": "day",
+    "decimals": 0,
+    "deltaFormat": "absolute",
+    "showTimestampControls": false
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

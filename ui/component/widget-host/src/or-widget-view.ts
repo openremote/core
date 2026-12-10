@@ -20,14 +20,15 @@ import { css, html, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { OrElement } from "@openremote/or-element";
 import { Util } from "@openremote/core";
-import type { OrWidget, WidgetConfig, WidgetManifest } from "@openremote/widget-api";
+import type { OrWidget, WidgetConfig, WidgetLocation, WidgetManifest } from "@openremote/widget-api";
 import { WidgetLoadError, WidgetLoadErrorCode, widgetRegistry, type WidgetRegistry } from "./widget-registry";
 
 type ViewState = "loading" | "ready" | WidgetLoadErrorCode;
 
 /**
  * Renders one widget by its type id, without the dashboard builder. The stored config is never
- * changed; fields it misses are taken from the manifest's default config.
+ * changed; fields it misses are taken from the manifest's default config. The callbacks and
+ * {@link refreshContent} are passed on to the widget, so an editor can treat this element as the widget.
  */
 @customElement("or-widget-view")
 export class OrWidgetView extends OrElement {
@@ -56,6 +57,12 @@ export class OrWidgetView extends OrElement {
 
   @property({ attribute: false })
   public registry: WidgetRegistry = widgetRegistry;
+
+  public getDisplayName?: () => string | undefined;
+
+  public getEditMode?: () => boolean;
+
+  public getWidgetLocation?: () => WidgetLocation;
 
   @state()
   protected _state: ViewState = "loading";
@@ -90,6 +97,9 @@ export class OrWidgetView extends OrElement {
       }
       const widget = document.createElement(manifest.element) as OrWidget;
       widget.widgetConfig = this._mergeConfig(manifest);
+      widget.getDisplayName = () => this.getDisplayName?.();
+      widget.getEditMode = () => this.getEditMode?.() ?? false;
+      widget.getWidgetLocation = () => this.getWidgetLocation?.() ?? {};
       this._manifest = manifest;
       this._widget = widget;
       this._state = "ready";
@@ -99,6 +109,10 @@ export class OrWidgetView extends OrElement {
         this._state = e instanceof WidgetLoadError ? e.code : WidgetLoadErrorCode.LOAD_FAILED;
       }
     }
+  }
+
+  public refreshContent(force: boolean) {
+    this._widget?.refreshContent(force);
   }
 
   protected _mergeConfig(manifest: WidgetManifest): WidgetConfig {
