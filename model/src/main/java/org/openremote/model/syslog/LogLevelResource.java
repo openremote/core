@@ -30,9 +30,7 @@ import org.openremote.model.Constants;
 import org.openremote.model.http.OpenApiResponses;
 import org.openremote.model.http.RequestParams;
 
-@Tag(
-    name = "Logging",
-    description = "Temporarily override Manager log levels without a restart")
+@Tag(name = "Logging", description = "Temporarily override Manager log levels without a restart")
 @Path("logging")
 @OpenApiResponses.Authenticated
 public interface LogLevelResource {

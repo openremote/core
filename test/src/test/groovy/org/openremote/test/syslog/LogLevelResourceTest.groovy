@@ -68,7 +68,7 @@ class LogLevelResourceTest extends Specification implements ManagerContainerTrai
     when: "an override for the root and the rules logger is set"
     def endTime = getInstantTimeOf(container).plusSeconds(3600)
     resource.setOverride(null, new LogLevelOverride([("")          : LogLevel.FINE,
-                                                     (RULES_LOGGER): LogLevel.FINEST], endTime))
+      (RULES_LOGGER): LogLevel.FINEST], endTime))
 
     then: "the loggers and the console handler use the override levels"
     rootLogger.level == Level.FINE
@@ -78,7 +78,7 @@ class LogLevelResourceTest extends Specification implements ManagerContainerTrai
     and: "the override can be read back"
     def active = resource.getOverride(null)
     active.levels == [("")          : LogLevel.FINE,
-                      (RULES_LOGGER): LogLevel.FINEST]
+      (RULES_LOGGER): LogLevel.FINEST]
     active.endTime == endTime
 
     when: "the override is replaced by one for a logger without a configured level"
@@ -115,7 +115,7 @@ class LogLevelResourceTest extends Specification implements ManagerContainerTrai
 
     when: "an override is set that ends in two seconds"
     logLevelService.setOverride(new LogLevelOverride([(RULES_LOGGER): LogLevel.FINEST],
-            getInstantTimeOf(container).plusSeconds(2)), "test")
+    getInstantTimeOf(container).plusSeconds(2)), "test")
 
     then: "the override is applied"
     rulesLogger.level == Level.FINEST
@@ -179,7 +179,7 @@ class LogLevelResourceTest extends Specification implements ManagerContainerTrai
 
     when: "the user sets an override"
     resource.setOverride(null, new LogLevelOverride([(RULES_LOGGER): LogLevel.FINEST],
-            getInstantTimeOf(container).plusSeconds(60)))
+    getInstantTimeOf(container).plusSeconds(60)))
 
     then:
     thrown(ForbiddenException)

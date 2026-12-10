@@ -67,9 +67,7 @@ public class LogLevelService implements ContainerService {
     scheduledExecutorService = container.getScheduledExecutor();
 
     if (container.hasService(ManagerWebService.class)) {
-      container
-          .getService(ManagerWebService.class)
-          .addApiSingleton(new LogLevelResourceImpl(this));
+      container.getService(ManagerWebService.class).addApiSingleton(new LogLevelResourceImpl(this));
     }
   }
 
