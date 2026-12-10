@@ -84,6 +84,12 @@ Resources:
                 Condition:
                   "Null":
                     cloudformation:RoleArn: "true"
+              # Fn::ForEach needs permission on the AWS-managed transform as well
+              # as the dedicated stack. Do not allow arbitrary transforms.
+              - Sid: PreviewLanguageExtensions
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/LanguageExtensions"
               - Sid: OperateDedicatedStack
                 Effect: Allow
                 Action:
