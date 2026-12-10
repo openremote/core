@@ -488,12 +488,6 @@ export class OrLogLevelOverride extends translate(i18next)(OrElement) {
     this._refresh();
   }
 
-  /** Opens the "Set log levels" dialog once the active override has loaded. */
-  public async openDialog() {
-    await this._loading;
-    this._showDialog();
-  }
-
   /** Loads the active override; while a request is in flight, returns that one. */
   protected _refresh(): Promise<void> {
     this._loading ??= this._load().finally(() => (this._loading = undefined));

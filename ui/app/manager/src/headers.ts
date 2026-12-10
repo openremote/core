@@ -127,7 +127,7 @@ export function headerItemLogLevels<S extends AppStateKeyed, A extends AnyAction
   return {
     icon: "tune-vertical",
     value: "logLevels",
-    href: "logs/override",
+    href: "log-levels",
     text: "logLevelOverride.menuItem",
     hideMobile: true,
     roles: () => manager.isSuperUser(),
