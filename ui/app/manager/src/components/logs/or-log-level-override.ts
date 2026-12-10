@@ -224,8 +224,7 @@ export class OrLogLevelOverrideForm extends translate(i18next)(OrElement) {
       seen.add(logger);
     }
     this._rowErrors = rowErrors;
-    this._endTimeError =
-      !this._endTime || this._endTime.getTime() <= Date.now() ? i18next.t("logLevelOverride.endTimeInPast") : undefined;
+    this._endTimeError = this._getEndTimeError();
 
     if (rowErrors.size > 0 || this._endTimeError) {
       return undefined;
@@ -237,6 +236,13 @@ export class OrLogLevelOverrideForm extends translate(i18next)(OrElement) {
       levels[logger === ROOT ? "" : logger] = row.level;
     });
     return { levels, endTime: this._endTime!.getTime() };
+  }
+
+  protected _getEndTimeError(): string | undefined {
+    if (!this._endTime) {
+      return i18next.t("logLevelOverride.endTimeRequired");
+    }
+    return this._endTime.getTime() <= Date.now() ? i18next.t("logLevelOverride.endTimeInPast") : undefined;
   }
 
   protected _createRow(logger: string, level: LogLevel): LoggerRow {
@@ -314,12 +320,17 @@ export class OrLogLevelOverrideForm extends translate(i18next)(OrElement) {
       <or-vaadin-date-time-picker
         required
         value=${ifDefined(OrVaadinDateTimePicker.getLocalizedISOString(this._endTime))}
-        helper-text=${i18next.t("logLevelOverride.endTimeHelper")}
+        helper-text=${ifDefined(
+          this._endTime && !this._endTimeError
+            ? i18next.t("logLevelOverride.endTimeHelper", { relative: moment(this._endTime).fromNow() })
+            : undefined
+        )}
         ?invalid=${!!this._endTimeError}
         error-message=${ifDefined(this._endTimeError)}
         @change=${(ev: Event) => {
           const value = (ev.currentTarget as OrVaadinDateTimePicker).value;
           this._endTime = value ? moment(value).toDate() : undefined;
+          this._endTimeError = this._getEndTimeError();
         }}
       >
         <or-translate slot="label" value="logLevelOverride.ends"></or-translate>
@@ -640,26 +651,26 @@ export class OrLogLevelOverride extends translate(i18next)(OrElement) {
               </thead>
               <tbody>
                 ${entries.map(
-                ([logger, level]) => html`
-                  <tr>
-                    <th scope="row">
-                      ${
-                        logger === ""
-                          ? html`
-                              <div><or-translate value="logLevelOverride.rootLogger"></or-translate></div>
-                              <div class="note"><or-translate value="logLevelOverride.rootNote"></or-translate></div>
-                            `
-                          : logger
-                      }
-                    </th>
-                    <td>
-                      <or-vaadin-badge theme=${ifDefined(isVerbose(level) ? "warning" : undefined)}>
-                        ${i18next.t(`logLevel.${level}`)}
-                      </or-vaadin-badge>
-                    </td>
-                  </tr>
-                `
-              )}
+                  ([logger, level]) => html`
+                    <tr>
+                      <th scope="row">
+                        ${
+                          logger === ""
+                            ? html`
+                                <div><or-translate value="logLevelOverride.rootLogger"></or-translate></div>
+                                <div class="note"><or-translate value="logLevelOverride.rootNote"></or-translate></div>
+                              `
+                            : logger
+                        }
+                      </th>
+                      <td>
+                        <or-vaadin-badge theme=${ifDefined(isVerbose(level) ? "warning" : undefined)}>
+                          ${i18next.t(`logLevel.${level}`)}
+                        </or-vaadin-badge>
+                      </td>
+                    </tr>
+                  `
+                )}
               </tbody>
             </table>
           </div>
