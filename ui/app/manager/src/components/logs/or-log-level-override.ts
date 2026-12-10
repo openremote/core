@@ -44,7 +44,6 @@ const LEVELS: LogLevel[] = [
   LogLevel.SEVERE,
   LogLevel.WARNING,
   LogLevel.INFO,
-  LogLevel.CONFIG,
   LogLevel.FINE,
   LogLevel.FINER,
   LogLevel.FINEST,

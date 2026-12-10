@@ -791,7 +791,6 @@
     "SEVERE": "SEVERE",
     "WARNING": "WARNING",
     "INFO": "INFO",
-    "CONFIG": "CONFIG",
     "FINE": "FINE",
     "FINER": "FINER",
     "FINEST": "FINEST"
