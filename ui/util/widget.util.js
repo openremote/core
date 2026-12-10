@@ -50,14 +50,29 @@ function filesIn(dir) {
   return fs.readdirSync(dir, { recursive: true }).filter((file) => fs.statSync(path.join(dir, file)).isFile());
 }
 
+/** Directory of the package `name` as Node finds it from `context`, with symlinks resolved. */
+function packageDir(name, context) {
+  for (let dir = context; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", name);
+    if (fs.existsSync(path.join(candidate, "package.json"))) {
+      return fs.realpathSync(candidate);
+    }
+    if (path.dirname(dir) === dir) {
+      return undefined;
+    }
+  }
+}
+
 /**
  * Serves widgets from an app built with rspack. The app sets `lazyCompilation: false`, because the shims need the
  * export names of the shared modules, which lazy compilation leaves unbuilt until the browser asks for them. The plugin:
  *
  * - emits a shim module per shared module to `widget-host/shared/`, with the export names rspack found in the app's
  *   own copy of that module;
- * - copies the build output of each widget package to `widgets/<id>/` and lists them in `widgets/index.json`, and
- *   rebuilds when that output changes, so a dev server reloads after a widget's watch build.
+ * - builds each widget package that has its `rspack.config.js`, such as a workspace package, against the app's shared
+ *   modules, and rebuilds it when its sources change, so the app's build and dev server cover it;
+ * - takes the published `build/dist` of any other widget package, and rebuilds when that output changes;
+ * - emits each widget to `widgets/<id>/` and lists them in `widgets/index.json`.
  */
 class WidgetHostPlugin {
   /**
@@ -66,6 +81,8 @@ class WidgetHostPlugin {
   constructor(options = {}) {
     this.widgets = options.widgets ?? [];
     this.context = options.context ?? process.cwd();
+    /** Last output per widget built from source, with the externals it was built against. */
+    this.builds = new Map();
   }
 
   apply(compiler) {
@@ -73,58 +90,129 @@ class WidgetHostPlugin {
     const { Compilation, WebpackError } = compiler.webpack;
 
     compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
-      compilation.hooks.processAssets.tap(
+      compilation.hooks.processAssets.tapPromise(
         { name: PLUGIN_NAME, stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
-        () => {
-          const { moduleGraph } = compilation;
-          const list = [...compilation.modules].find((m) => m.resource && SHARED_MODULES_FILE.test(m.resource));
-          if (!list) {
-            compilation.errors.push(
-              new WebpackError(`${PLUGIN_NAME}: the app does not bundle @openremote/widget-host`)
-            );
+        async () => {
+          const shared = this.sharedModules(compilation);
+          if (!shared) {
             return;
           }
-          for (const dependency of list.blocks.flatMap((block) => block.dependencies)) {
-            const target = moduleGraph.getModule(dependency);
-            const names = target ? moduleGraph.getProvidedExports(target) : null;
-            if (!Array.isArray(names)) {
-              compilation.errors.push(
-                new WebpackError(
-                  `${PLUGIN_NAME}: the exports of shared module "${dependency.request}" are unknown; ` +
-                    "set lazyCompilation to false, rspack serve turns it on for dynamic imports"
-                )
-              );
-              continue;
-            }
+          for (const [specifier, names] of shared) {
             compilation.emitAsset(
-              `widget-host/shared/${shimPath(dependency.request)}`,
-              new RawSource(shimSource(dependency.request, names))
+              `widget-host/shared/${shimPath(specifier)}`,
+              new RawSource(shimSource(specifier, names))
             );
           }
 
           const index = [];
           for (const name of this.widgets) {
-            let dist;
-            try {
-              dist = path.dirname(require.resolve(`${name}/widget.json`, { paths: [this.context] }));
-            } catch {
-              compilation.warnings.push(new WebpackError(`${PLUGIN_NAME}: ${name} is not built, leaving it out`));
+            const dir = packageDir(name, this.context);
+            if (!dir) {
+              compilation.errors.push(new WebpackError(`${PLUGIN_NAME}: ${name} is not installed`));
               continue;
             }
-            const manifest = JSON.parse(fs.readFileSync(path.join(dist, "widget.json"), "utf8"));
-            compilation.contextDependencies.add(dist);
-            for (const file of filesIn(dist)) {
-              compilation.emitAsset(
-                `widgets/${manifest.id}/${file.split(path.sep).join("/")}`,
-                new RawSource(fs.readFileSync(path.join(dist, file)))
-              );
+            const widget = fs.existsSync(path.join(dir, "rspack.config.js"))
+              ? await this.build(name, dir, [...shared.keys()], compilation)
+              : this.published(name, dir, compilation);
+            if (!widget) {
+              continue;
             }
-            index.push(`${manifest.id}/widget.json`);
+            for (const [file, source] of widget.files) {
+              compilation.emitAsset(`widgets/${widget.id}/${file}`, new RawSource(source));
+            }
+            index.push(`${widget.id}/widget.json`);
           }
           compilation.emitAsset("widgets/index.json", new RawSource(JSON.stringify({ widgets: index }, null, 2)));
         }
       );
     });
+  }
+
+  /** Export names per shared module specifier, from the app's own copy of each module. */
+  sharedModules(compilation) {
+    const { WebpackError } = compilation.compiler.webpack;
+    const { moduleGraph } = compilation;
+    const list = [...compilation.modules].find((m) => m.resource && SHARED_MODULES_FILE.test(m.resource));
+    if (!list) {
+      compilation.errors.push(new WebpackError(`${PLUGIN_NAME}: the app does not bundle @openremote/widget-host`));
+      return undefined;
+    }
+    const shared = new Map();
+    for (const dependency of list.blocks.flatMap((block) => block.dependencies)) {
+      const target = moduleGraph.getModule(dependency);
+      const names = target ? moduleGraph.getProvidedExports(target) : null;
+      if (!Array.isArray(names)) {
+        compilation.errors.push(
+          new WebpackError(
+            `${PLUGIN_NAME}: the exports of shared module "${dependency.request}" are unknown; ` +
+              "set lazyCompilation to false, rspack serve turns it on for dynamic imports"
+          )
+        );
+        continue;
+      }
+      shared.set(dependency.request, names);
+    }
+    return shared;
+  }
+
+  /**
+   * Builds a widget from its sources with its own rspack config, in the app's mode. The output is reused until the
+   * app's watcher reports a change in the widget's folder, as a compiler that is not watching misses file changes.
+   */
+  async build(name, dir, externals, compilation) {
+    const { WebpackError } = compilation.compiler.webpack;
+    compilation.contextDependencies.add(path.join(dir, "src"));
+    compilation.fileDependencies.add(path.join(dir, "widget.json"));
+    if (fs.existsSync(path.join(dir, "locales"))) {
+      compilation.contextDependencies.add(path.join(dir, "locales"));
+    }
+
+    const key = externals.join("\n");
+    const { modifiedFiles, removedFiles } = compilation.compiler;
+    const changed = [...(modifiedFiles ?? []), ...(removedFiles ?? [])].some((file) => file.startsWith(dir + path.sep));
+    const last = this.builds.get(name);
+    if (last?.key === key && !changed) {
+      return last.widget;
+    }
+
+    const config = require(path.join(dir, "rspack.config.js"));
+    const widgetCompiler = rspack(config({ sharedModules: externals }, { mode: compilation.compiler.options.mode }));
+    const stats = await new Promise((resolve, reject) =>
+      widgetCompiler.run((error, result) => (error ? reject(error) : resolve(result)))
+    );
+    await new Promise((resolve) => widgetCompiler.close(resolve));
+    if (stats.hasErrors()) {
+      this.builds.delete(name);
+      compilation.errors.push(
+        new WebpackError(`${PLUGIN_NAME}: ${name} failed to build\n${stats.toString({ all: false, errors: true })}`)
+      );
+      return undefined;
+    }
+    const assets = stats.compilation.getAssets();
+    const manifest = assets.find((asset) => asset.name === "widget.json");
+    const widget = {
+      id: JSON.parse(manifest.source.source().toString()).id,
+      files: assets.map((asset) => [asset.name, asset.source.source()]),
+    };
+    this.builds.set(name, { key, widget });
+    return widget;
+  }
+
+  /** Reads the build output a published widget package ships. */
+  published(name, dir, compilation) {
+    const { WebpackError } = compilation.compiler.webpack;
+    let dist;
+    try {
+      dist = path.dirname(require.resolve(`${name}/widget.json`, { paths: [this.context] }));
+    } catch {
+      compilation.errors.push(new WebpackError(`${PLUGIN_NAME}: ${name} has neither a build nor an rspack config`));
+      return undefined;
+    }
+    compilation.contextDependencies.add(dist);
+    return {
+      id: JSON.parse(fs.readFileSync(path.join(dist, "widget.json"), "utf8")).id,
+      files: filesIn(dist).map((file) => [file.split(path.sep).join("/"), fs.readFileSync(path.join(dist, file))]),
+    };
   }
 }
 
@@ -137,7 +225,8 @@ function getSharedModuleSpecifiers(dirname) {
 /**
  * Rspack config for a widget package. Each module in `widget.json` is built from the source file of the same name
  * in `src/`, as an ES module that leaves exactly the shared modules as bare imports; `widget.json` and `locales/`
- * are copied next to it in `build/dist`.
+ * are copied next to it in `build/dist`. The shared modules come from `env.sharedModules` when an app builds the
+ * widget, and otherwise from the installed @openremote/widget-host.
  */
 function getWidgetConfig(dirname) {
   return (env, argv) => {
@@ -165,7 +254,7 @@ function getWidgetConfig(dirname) {
         clean: true,
       },
       externalsType: "module",
-      externals: getSharedModuleSpecifiers(dirname),
+      externals: env?.sharedModules ?? getSharedModuleSpecifiers(dirname),
       resolve: { extensions: [".ts", "..."] },
       module: {
         rules: [

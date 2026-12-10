@@ -30,7 +30,7 @@ import type { CSSResult } from "lit";
  *
  * It is an extension on base class OrWidget,
  * where some asset-specific methods such as fetching, are already defined for ease of use.
- * For example it is used in the chart-, gauge- and kpi widget
+ * For example it is used in the chart and gauge widgets
  * */
 export abstract class OrAssetWidget extends OrWidget {
   @state() // cached assets
@@ -69,7 +69,7 @@ export abstract class OrAssetWidget extends OrWidget {
  *
  * It is an extension on base class WidgetSettings
  * where some asset-specific methods such as fetching, are already defined for ease of use.
- * For example it is used in the chart-, gauge- and kpi widget settings
+ * For example it is used in the chart and gauge widget settings
  * */
 export abstract class AssetWidgetSettings extends WidgetSettings {
   @state() // cached assets

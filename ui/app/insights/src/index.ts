@@ -21,8 +21,13 @@ import { type AppConfig, appReducer, OrApp, type PageProvider, type RealmAppConf
 import { pageViewProvider } from "./pages/page-view";
 import type { ManagerAppConfig } from "@openremote/model";
 import themeCss from "@openremote/theme";
+import { configureWidgetTranslations, installSharedModules, widgetRegistry } from "@openremote/widget-host";
 
 declare const MANAGER_URL: string | undefined;
+
+// Before the page loads any ES module, as it adds the import map widgets resolve shared modules with
+installSharedModules();
+widgetRegistry.loadIndex("widgets/index.json");
 
 const rootReducer = combineReducers({
   app: appReducer,
@@ -82,6 +87,7 @@ fetch(configURL)
     // Login and logout buttons can be found in the sidebar menu of the app.
     appConfig.manager.autoLogin = false;
 
+    appConfig.manager.configureTranslationsOptions = configureWidgetTranslations;
     orApp.managerConfig = appConfig.manager;
 
     orApp.appConfigProvider = (manager) => {

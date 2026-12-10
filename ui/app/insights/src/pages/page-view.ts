@@ -32,7 +32,12 @@ import { when } from "lit/directives/when.js";
 import { styleMap } from "lit/directives/style-map.js";
 import { guard } from "lit/directives/guard.js";
 import { type Dashboard, DashboardRefreshInterval, type Realm } from "@openremote/model";
-import { registerWidgetTypes, intervalToMillis, type OrDashboardPreview } from "@openremote/or-dashboard-builder";
+import {
+  registerHostWidgetTypes,
+  registerWidgetTypes,
+  intervalToMillis,
+  type OrDashboardPreview,
+} from "@openremote/or-dashboard-builder";
 import manager from "@openremote/core";
 import type { DashboardMenu } from "../components/dashboard-menu";
 import { InputType } from "@openremote/or-mwc-components/or-mwc-input";
@@ -122,6 +127,7 @@ export class PageView extends Page<AppStateKeyed> {
 
     // Register dashboard related utils
     registerWidgetTypes();
+    this.registerPromise("widgets", registerHostWidgetTypes(), true, true);
   }
 
   /* ------------------------ */
@@ -157,8 +163,10 @@ export class PageView extends Page<AppStateKeyed> {
     }
 
     // Fetch dashboard(s) if none exist, and no related fetch calls are active.
+    // Dashboards wait for the widget types of the widget host, as a widget of an unknown type cannot render.
     if (
       this._loadedDashboards == undefined &&
+      !this.getPromise("widgets") &&
       !this.getPromise("dashboard/all") &&
       !this.getPromise("dashboard/" + this._selectedId)
     ) {
