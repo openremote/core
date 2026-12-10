@@ -19,6 +19,7 @@ org.openremote.manager.notification.NotificationService
 org.openremote.manager.webhook.WebhookService
 org.openremote.manager.apps.ConsoleAppService
 org.openremote.manager.web.ManagerWebService
+org.openremote.manager.syslog.LogLevelService
 org.openremote.manager.notification.PushNotificationHandler
 org.openremote.manager.notification.EmailNotificationHandler
 org.openremote.manager.notification.LocalizedNotificationHandler

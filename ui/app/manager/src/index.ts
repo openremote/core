@@ -41,6 +41,7 @@ import {
   headerItemInsights,
   headerItemServices,
   headerItemLanguage,
+  headerItemLogLevels,
   headerItemLogout,
   headerItemLogs,
   headerItemMap,
@@ -65,6 +66,7 @@ import "./pages/page-rules";
 import { type PageRulesConfig, pageRulesProvider } from "./pages/page-rules";
 import "./pages/page-logs";
 import { type PageLogsConfig, pageLogsProvider } from "./pages/page-logs";
+import { pageLogLevelsProvider } from "./pages/page-log-levels";
 import "./pages/page-account";
 import { pageAccountProvider } from "./pages/page-account";
 import "./pages/page-users";
@@ -105,6 +107,7 @@ export const DefaultPagesConfig: PageProvider<any>[] = [
   pageGatewayProvider(store),
   pageGatewayTunnelProvider(store),
   pageLogsProvider(store),
+  pageLogLevelsProvider(store),
   pageInsightsProvider(store),
   pageServicesProvider(store),
   pageRulesProvider(store),
@@ -132,6 +135,7 @@ export const DefaultHeaderSecondaryMenu: { [name: string]: HeaderItem } = {
   gatewayTunnel: headerItemGatewayTunnel(orApp),
   language: headerItemLanguage(orApp),
   logs: headerItemLogs(orApp),
+  logLevels: headerItemLogLevels(orApp),
   notifications: headerItemNotifications(orApp),
   account: headerItemAccount(orApp),
   users: headerItemUsers(orApp),
