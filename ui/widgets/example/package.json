@@ -1,0 +1,37 @@
+{
+  "name": "@openremote/widget-example",
+  "version": "1.28.0-snapshot",
+  "description": "Example OpenRemote Insights widget",
+  "type": "module",
+  "exports": {
+    "./widget.json": "./build/dist/widget.json",
+    "./*": "./build/dist/*"
+  },
+  "files": [
+    "build/dist/**"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs"
+  },
+  "author": "OpenRemote",
+  "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
+  "peerDependencies": {
+    "@openremote/core": "1.28.0-snapshot",
+    "@openremote/or-translate": "1.28.0-snapshot",
+    "@openremote/widget-api": "1.28.0-snapshot",
+    "lit": "^3.3.1"
+  },
+  "devDependencies": {
+    "@openremote/core": "workspace:*",
+    "@openremote/or-translate": "workspace:*",
+    "@openremote/widget-api": "workspace:*",
+    "@openremote/widget-host": "workspace:*",
+    "esbuild": "^0.28.1",
+    "lit": "^3.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

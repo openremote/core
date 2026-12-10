@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./build/tsconfig.tsbuildinfo",
+    "outDir": "./build/lib",
+    "rootDir": "src",
+    "noEmit": true
+  },
+  "include": ["./src"],
+  "references": [
+    { "path": "../../component/core" },
+    { "path": "../../component/or-translate" },
+    { "path": "../../component/widget-api" }
+  ]
+}

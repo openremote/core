@@ -1,0 +1,38 @@
+{
+  "name": "@openremote/widget-host",
+  "version": "1.28.0-snapshot",
+  "description": "Loads OpenRemote Insights widgets into an app and shares the app's modules with them",
+  "module": "build/lib/index.js",
+  "exports": {
+    ".": "./build/lib/index.js",
+    "./shared/*": "./build/shared/*"
+  },
+  "types": "build/lib/index.d.ts",
+  "files": [
+    "build/lib/**",
+    "build/shared/**"
+  ],
+  "scripts": {
+    "build": "npx tsc -b && node scripts/generate-shims.mjs",
+    "prepack": "npx tsc -b && node scripts/generate-shims.mjs"
+  },
+  "author": "OpenRemote",
+  "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "@openremote/core": "workspace:*",
+    "@openremote/model": "workspace:*",
+    "@openremote/or-element": "workspace:*",
+    "@openremote/or-translate": "workspace:*",
+    "@openremote/rest": "workspace:*",
+    "@openremote/widget-api": "workspace:*",
+    "i18next": "^26.7.1",
+    "lit": "^3.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

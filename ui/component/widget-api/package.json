@@ -1,0 +1,28 @@
+{
+  "name": "@openremote/widget-api",
+  "version": "1.28.0-snapshot",
+  "description": "OpenRemote widget API, the contract between Insights widgets and the apps that host them",
+  "module": "build/lib/index.js",
+  "exports": {
+    ".": "./build/lib/index.js"
+  },
+  "types": "build/lib/index.d.ts",
+  "files": [
+    "build/lib/**"
+  ],
+  "scripts": {
+    "build": "npx tsc -b",
+    "prepack": "npx tsc -b"
+  },
+  "author": "OpenRemote",
+  "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "@openremote/model": "workspace:*",
+    "@openremote/or-element": "workspace:*",
+    "lit": "^3.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

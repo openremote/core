@@ -1,0 +1,6 @@
+{
+  "displayName": "Voorbeeld",
+  "greeting": "Hallo {{name}}",
+  "realm": "Realm: {{realm}}",
+  "name": "Naam"
+}

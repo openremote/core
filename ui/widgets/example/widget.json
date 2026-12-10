@@ -1,0 +1,19 @@
+{
+  "id": "example",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-example",
+  "settingsElement": "or-widget-example-settings",
+  "displayName": "example:displayName",
+  "displayIcon": "hand-wave",
+  "minColumnWidth": 1,
+  "minColumnHeight": 1,
+  "defaultConfig": {
+    "name": "world"
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}
