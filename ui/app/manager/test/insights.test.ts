@@ -377,6 +377,39 @@ test("should keep grid widgets in DOM order when placed out of visual order", as
   await expect.poll(() => getFirstWidgetId()).toBe(firstWidgetId);
 });
 
+/**
+ * @given A dashboard with an Image widget and its settings open
+ * @when The widget name is cleared and the dashboard is saved
+ * @then The widget is saved with an empty name and hides its header
+ */
+test("should save a widget with an empty name", async ({ manager, shared, page, insightsPage }) => {
+  await shared.interceptResponse<Dashboard>("**/dashboard", (dashboard) => {
+    if (dashboard) manager.dashboards.push(dashboard);
+  });
+
+  await manager.setup("smartcity");
+  await manager.goToRealmStartPage("smartcity");
+  await manager.navigateToTab("Insights");
+
+  // Create a dashboard, drop an Image widget and open its settings
+  await page.click(".mdi-plus >> nth=0");
+  await expect(insightsPage.getDashboardListItems()).toHaveCount(1);
+  await insightsPage.dragAndDropWidget("Image");
+  const widget = insightsPage.getWidgets().first();
+  await insightsPage.selectWidget(widget);
+
+  // Clear the name: an empty name is valid and hides the widget header
+  const nameInput = insightsPage.getWidgetNameInput();
+  await nameInput.fill("");
+  await nameInput.press("Tab");
+  await expect(widget.locator(".panel-title")).toHaveCount(0);
+
+  // Save, then verify the server persisted the empty name
+  const saved = page.waitForResponse("**/dashboard").then((r) => r.json());
+  await page.getByRole("button", { name: "Save" }).click();
+  expect((await saved).template?.widgets?.[0]?.displayName).toBe("");
+});
+
 test.afterEach(async ({ manager }) => {
   await manager.cleanUp();
 });

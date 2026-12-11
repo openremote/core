@@ -54,6 +54,10 @@ export class InsightsPage implements BasePage {
     return this.page.locator(".settings-container:has(or-dashboard-widgetsettings)", options);
   }
 
+  getWidgetNameInput(options?: any) {
+    return this.getWidgetSettings(options).locator("or-vaadin-text-field").first().getByRole("textbox");
+  }
+
   getWidgetAttributes(options?: any) {
     return this.getWidgetSettings().locator("settings-panel .attribute-list-item", options);
   }
