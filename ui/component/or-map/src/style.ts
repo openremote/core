@@ -17,14 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { css, unsafeCSS } from "lit";
-import {
-  DefaultColor1,
-  DefaultColor2,
-  DefaultColor3,
-  DefaultColor4,
-  DefaultColor5,
-  DefaultHeaderHeight,
-} from "@openremote/core";
+import { DefaultColor1, DefaultColor3, DefaultColor4 } from "@openremote/core";
 
 export const markerColorVar = "--internal-or-map-marker-color";
 export const markerActiveColorVar = "--internal-or-map-marker-active-color";
@@ -217,110 +210,92 @@ export const style = css`
 
 export const mapAssetCardStyle = css`
   :host {
-    --internal-or-map-asset-card-header-color: var(
-      --or-map-asset-card-header-color,
-      var(--or-app-color3, ${unsafeCSS(DefaultColor3)})
-    );
-    --internal-or-map-asset-card-header-text-color: var(
-      --or-map-asset-card-header-text-color,
-      var(--or-app-color1, ${unsafeCSS(DefaultColor1)})
-    );
-    --internal-or-map-asset-card-header-height: var(
-      --or-map-asset-card-header-height,
-      calc(${unsafeCSS(DefaultHeaderHeight)} - 10px)
-    );
-    --internal-or-map-asset-card-background-color: var(
-      --or-map-asset-card-background-color,
-      var(--or-app-color1, ${unsafeCSS(DefaultColor1)})
-    );
-    --internal-or-map-asset-card-background-text-color: var(
-      --or-map-asset-card-background-text-color,
-      var(--or-app-color3, ${unsafeCSS(DefaultColor3)})
-    );
-    --internal-or-map-asset-card-separator-color: var(
-      --or-map-asset-card-separator-color,
-      var(--or-app-color2, ${unsafeCSS(DefaultColor2)})
-    );
-
     display: block;
   }
 
   #card-container {
     display: flex;
     flex-direction: column;
+    gap: var(--lumo-space-s);
+    box-sizing: border-box;
     height: 100%;
-    background-color: var(--internal-or-map-asset-card-background-color);
-    -webkit-box-shadow: 1px 1px 2px 0px rgba(0, 0, 0, 0.28);
-    -moz-box-shadow: 1px 1px 2px 0px rgba(0, 0, 0, 0.28);
-    box-shadow: 1px 1px 2px 0px rgba(0, 0, 0, 0.28);
+    padding: var(--lumo-space-s);
+    border-radius: var(--lumo-border-radius-l);
+    /* The contrast tint over the base color, so the card follows the color scheme */
+    background: linear-gradient(var(--lumo-contrast-5pct), var(--lumo-contrast-5pct)), var(--lumo-base-color);
+    color: var(--lumo-body-text-color);
+    font-family: var(--lumo-font-family);
+    font-size: var(--lumo-font-size-m);
+    line-height: var(--lumo-line-height-m);
   }
 
   #header {
-    height: var(--internal-or-map-asset-card-header-height);
-    background-color: var(--internal-or-map-asset-card-header-color);
-    line-height: var(--internal-or-map-asset-card-header-height);
-    border-bottom: 1px solid ${unsafeCSS(DefaultColor5)};
-    text-align: center;
-    color: var(--internal-or-map-asset-card-header-text-color);
-    --or-icon-fill: var(--internal-or-map-asset-card-header-text-color);
-    --or-icon-width: 20px;
-    --or-icon-height: 20px;
-    z-index: 99999;
+    display: flex;
+    align-items: center;
+    gap: var(--lumo-space-s);
   }
 
-  #header > or-icon {
-    margin-right: 5px;
+  #header or-icon {
+    flex: none;
+    --or-icon-width: 24px;
+    --or-icon-height: 24px;
   }
 
   #title {
-    font-weight: 500;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   #attribute-list {
-    flex: 1;
-    color: var(--internal-or-map-asset-card-background-text-color);
-    padding: 10px 20px;
-    overflow: auto;
-    font-size: 14px;
-  }
-
-  ul {
-    list-style-type: none;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    gap: var(--lumo-space-xs);
+    min-height: 0;
     margin: 0;
     padding: 0;
+    overflow: auto;
+    list-style-type: none;
   }
 
-  li {
+  #attribute-list li {
     display: flex;
-    line-height: 30px;
+    flex: none;
+    align-items: center;
+    gap: var(--lumo-space-s);
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: var(--lumo-space-xs) var(--lumo-space-s);
+    border-radius: var(--lumo-border-radius-m);
+    background-color: var(--lumo-base-color);
   }
-  li.highlighted {
+
+  #attribute-list li.highlighted {
     font-weight: bold;
+  }
+
+  .attribute-name,
+  .attribute-value {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .attribute-name {
     flex: 1;
   }
 
+  /* Capped, so a long value cannot squeeze the name out */
   .attribute-value {
-    overflow: hidden;
-    padding-left: 20px;
+    max-width: 50%;
     text-align: right;
   }
 
-  #footer {
-    height: var(--internal-or-map-asset-card-header-height);
-    border-top: 1px solid var(--internal-or-map-asset-card-separator-color);
-    text-align: right;
-    padding: 5px 12px;
-  }
-
-  @media only screen and (min-width: 40em) {
-    #card-container {
-      height: 400px; /* fallback for IE */
-      height: max-content;
-      max-height: calc(100vh - 150px);
-      min-height: 134px;
-    }
+  #view-asset {
+    flex: none;
+    width: 100%;
+    margin: 0;
   }
 `;
