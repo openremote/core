@@ -312,8 +312,8 @@ CloudFormation responses and the concise results (seven-day retention). Open the
 change sets in the appropriate accounts' CloudFormation consoles and inspect resource
 actions and replacement details. A successful preview does not test acceptance-role
 permissions, resource creation or connectivity. **Do not execute these preview change
-sets manually; the Apply operation and migration are not yet ready.** No new IAM
-permissions are added for this step.
+sets manually; the Apply operation and migration are not yet ready.** Both provisioning
+roles need the scoped LanguageExtensions permission described below.
 
 Creating a change set writes CloudFormation metadata. For a new stack it also leaves an
 empty `REVIEW_IN_PROGRESS` stack; existing stacks retain their running resources.
@@ -408,6 +408,12 @@ are non-secret but are approval boundaries: changing them can broaden permission
 
 ## Permission boundaries and limits
 
+- `Fn::ForEach` uses AWS's managed `LanguageExtensions` transform. Both provisioning
+  roles also allow `cloudformation:CreateChangeSet` on the exact regional
+  `arn:aws:cloudformation:<region>:aws:transform/LanguageExtensions` resource. This
+  supplements the stack-scoped permission; it does not grant other transforms or stacks.
+  Existing IAM stacks must be updated from the corrected templates before Preview.
+  See [AWS transform authorization](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/control-access-with-iam.html).
 - Network inspection is read-only across the customer account in the selected region;
   EC2 Describe operations require resource `*`. This is not limited to one VPC.
 - CloudFormation operations are scoped to one exact stack name. Create/update use
