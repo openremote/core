@@ -20,6 +20,10 @@ package org.openremote.test.gateway
 
 import io.netty.channel.ChannelHandler
 import jakarta.ws.rs.WebApplicationException
+import net.solarnetwork.io.modbus.ModbusErrorCode
+import net.solarnetwork.io.modbus.RegistersModbusMessage
+import net.solarnetwork.io.modbus.netty.msg.BaseModbusMessage
+import net.solarnetwork.io.modbus.tcp.netty.NettyTcpModbusServer
 import org.apache.http.client.utils.URIBuilder
 import org.jboss.resteasy.client.jaxrs.ResteasyClient
 import org.jboss.resteasy.client.jaxrs.ResteasyClientBuilder
@@ -27,6 +31,8 @@ import org.jboss.resteasy.client.jaxrs.ResteasyWebTarget
 import org.openremote.agent.protocol.http.HTTPAgent
 import org.openremote.agent.protocol.http.HTTPAgentLink
 import org.openremote.agent.protocol.io.AbstractNettyIOClient
+import org.openremote.agent.protocol.modbus.ModbusAgentLink
+import org.openremote.agent.protocol.modbus.ModbusTcpAgent
 import org.openremote.agent.protocol.websocket.WebsocketIOClient
 import org.openremote.container.Container
 import org.openremote.container.timer.TimerService
@@ -41,6 +47,7 @@ import org.openremote.manager.setup.SetupService
 import org.openremote.manager.system.VersionInfo
 import org.openremote.model.Constants
 import org.openremote.model.asset.*
+import org.openremote.model.asset.agent.Agent
 import org.openremote.model.asset.agent.ConnectionStatus
 import org.openremote.model.asset.impl.*
 import org.openremote.model.attribute.Attribute
@@ -72,10 +79,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Consumer
 import java.util.stream.Collectors
 import java.util.stream.IntStream
 
+import static net.solarnetwork.io.modbus.netty.msg.RegistersModbusMessage.readHoldingsResponse
+import static net.solarnetwork.io.modbus.netty.msg.RegistersModbusMessage.writeHoldingResponse
 import static org.openremote.manager.gateway.GatewayService.getGatewayClientId
 import static org.openremote.manager.security.ManagerIdentityProvider.OR_ADMIN_PASSWORD
 import static org.openremote.manager.security.ManagerIdentityProvider.OR_ADMIN_PASSWORD_DEFAULT
@@ -1442,6 +1452,163 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     if (originalMicrophone1 != null) {
       assetStorageService.merge(originalMicrophone1)
     }
+  }
+
+  def "Forward cloud-initiated Modbus write updates within the gateway duration limit"() {
+    given: "a Modbus server with a write-only register and a readable register"
+    def ready = new PollingConditions(timeout: 20, delay: 0.1)
+    def withinWriteTimeout = new PollingConditions(timeout: 5, delay: 0.1)
+    def readback = new AtomicInteger(12)
+    def rejectedWrite = new AtomicBoolean()
+    int modbusPort = findEphemeralPort()
+    def modbusServer = new NettyTcpModbusServer(modbusPort)
+    modbusServer.setMessageHandler { message, sender ->
+      def request = message.unwrap(RegistersModbusMessage.class)
+      if (message.function.isReadFunction()) {
+        sender.accept(readHoldingsResponse(request.unitId, request.address, [readback.get() as short] as short[]))
+      } else {
+        int value = request.dataDecodeUnsigned()[0]
+        if (value == 99) {
+          sender.accept(new BaseModbusMessage(message.unitId, message.function, ModbusErrorCode.IllegalDataValue))
+          rejectedWrite.set(true)
+        } else {
+          if (request.address == 1) {
+            readback.set(value)
+          }
+          sender.accept(writeHoldingResponse(request.unitId, request.address, value))
+        }
+      }
+    }
+    modbusServer.start()
+
+    and: "a connected Modbus agent on the edge gateway"
+    def assetStorage = container.getService(AssetStorageService.class)
+    def assetProcessing = container.getService(AssetProcessingService.class)
+    def gatewayClients = container.getService(GatewayClientService.class)
+    def setup = container.getService(SetupService.class).getTaskOfType(ManagerTestSetup.class)
+    def agent = assetStorage.merge(new ModbusTcpAgent("Gateway Modbus")
+            .setRealm(setup.realmCityName)
+            .tap {
+              setHost("127.0.0.1")
+              setPort(modbusPort)
+            })
+    ready.eventually {
+      assert assetStorage.find(agent.id).getAttribute(Agent.STATUS).flatMap {
+        it.value
+      }.orElse(null) == ConnectionStatus.CONNECTED
+    }
+
+    and: "a device linked to both registers"
+    def writeOnlyLink = new ModbusAgentLink(agent.id).tap {
+      setUnitId(1)
+      setWriteMemoryArea(ModbusAgentLink.WriteMemoryArea.HOLDING)
+      setWriteAddress(1)
+    }
+    def readWriteLink = new ModbusAgentLink(agent.id).tap {
+      setUpdateOnWrite(true)
+      setUnitId(1)
+      setWriteMemoryArea(ModbusAgentLink.WriteMemoryArea.HOLDING)
+      setWriteAddress(2)
+      setReadMemoryArea(ModbusAgentLink.ReadMemoryArea.HOLDING)
+      setReadValueType(ModbusAgentLink.ModbusDataType.INT)
+      setReadAddress(2)
+    }
+    def device = assetStorage.merge(new ThingAsset("Gateway Modbus Device")
+            .setRealm(setup.realmCityName)
+            .addOrReplaceAttributes(
+                    new Attribute<>("writeOnly", INTEGER).addOrReplaceMeta(new MetaItem<>(AGENT_LINK, writeOnlyLink)),
+                    new Attribute<>("readWrite", INTEGER).addOrReplaceMeta(new MetaItem<>(AGENT_LINK, readWriteLink))))
+    def readValue = { String id, String name ->
+      assetStorage.find(id)?.getAttribute(name)?.flatMap { it.value }?.orElse(null)
+    }
+
+    expect: "the agent has read the initial value"
+    ready.eventually {
+      assert readValue(device.id, "readWrite") == 12
+    }
+
+    when: "the edge connects to the central gateway using a one-minute duration filter"
+    def gateway = assetStorage.merge(new GatewayAsset("Modbus gateway").setRealm(setup.realmBuildingName))
+    ready.eventually {
+      gateway = assetStorage.find(gateway.id, true) as GatewayAsset
+      assert gateway.clientId.isPresent()
+      assert gateway.clientSecret.isPresent()
+    }
+    gatewayClients.setConnection(new GatewayConnection(
+                    setup.realmCityName, "127.0.0.1", serverPort, setup.realmBuildingName,
+                    gateway.clientId.get(), gateway.clientSecret.get(), false,
+                    [new GatewayAttributeFilter().setDuration("PT1M")], null, false))
+    String mirroredId = mapAssetId(gateway.id, device.id, false)
+
+    then: "the device is mirrored and the connection is ready"
+    ready.eventually {
+      assert (assetStorage.find(gateway.id) as GatewayAsset).gatewayStatus.orElse(null) == ConnectionStatus.CONNECTED
+      assert readValue(mirroredId, "readWrite") == 12
+    }
+
+    when: "edge-originated updates start the rate limit for both attributes"
+    assetProcessing.sendAttributeEvent(new AttributeEvent(device.id, "writeOnly", 21), "Test")
+    assetProcessing.sendAttributeEvent(new AttributeEvent(device.id, "readWrite", 22), "Test")
+
+    then:
+    ready.eventually {
+      assert readValue(mirroredId, "writeOnly") == 21
+      assert readValue(mirroredId, "readWrite") == 22
+    }
+
+    when: "both attributes are written from the central manager"
+    assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "writeOnly", 31))
+    assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "readWrite", 32))
+
+    then: "both Modbus results reach the central manager within the Manager UI timeout"
+    withinWriteTimeout.eventually {
+      assert readValue(mirroredId, "writeOnly") == 31
+      assert readValue(mirroredId, "readWrite") == 32
+    }
+
+    when: "the device rejects a central write with update-on-write enabled"
+    assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "readWrite", 99))
+
+    then: "the optimistic update is stored locally but remains rate-limited"
+    new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
+      assert rejectedWrite.get()
+      assert readValue(device.id, "readWrite") == 99
+      assert readValue(mirroredId, "readWrite") == 32
+    }
+
+    when: "the agent reports a different value"
+    assetProcessing.sendAttributeEvent(new AttributeEvent(device.id, "readWrite", 42), AgentService.simpleName)
+
+    then: "the different value is stored on the edge but remains rate-limited"
+    new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
+      assert readValue(device.id, "readWrite") == 42
+      assert readValue(mirroredId, "readWrite") == 32
+    }
+
+    when: "the duration window opens and the device rejects another central write"
+    advancePseudoClock(61, TimeUnit.SECONDS, container)
+    rejectedWrite.set(false)
+    assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "readWrite", 99))
+
+    then: "the gateway still does not echo the optimistic value"
+    new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
+      assert rejectedWrite.get()
+      assert readValue(device.id, "readWrite") == 99
+      assert readValue(mirroredId, "readWrite") == 32
+    }
+
+    cleanup:
+    if (gateway != null) {
+      gatewayClients.deleteConnections([setup.realmCityName])
+      assetStorage.delete([gateway.id])
+    }
+    if (device != null) {
+      assetStorage.delete([device.id])
+    }
+    if (agent != null) {
+      assetStorage.delete([agent.id])
+    }
+    modbusServer?.stop()
   }
 
   def "Verify GatewayAssetSyncRules"() {
