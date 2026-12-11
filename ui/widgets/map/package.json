@@ -12,7 +12,8 @@
   "scripts": {
     "build": "rspack build",
     "watch": "rspack build --watch --mode development",
-    "prepack": "rspack build"
+    "prepack": "rspack build",
+    "test": "npx tsc -b && npx playwright test"
   },
   "author": "OpenRemote",
   "repository": "https://github.com/openremote/core",

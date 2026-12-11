@@ -4,7 +4,6 @@
     "tsBuildInfoFile": "./build/tsconfig.tsbuildinfo",
     "outDir": "./build/lib",
     "rootDir": "src",
-    "noEmit": true,
     "moduleResolution": "bundler"
   },
   "include": ["./src"],
