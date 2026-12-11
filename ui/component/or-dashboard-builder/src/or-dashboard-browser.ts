@@ -22,6 +22,7 @@ import { OrElement } from "@openremote/or-element";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { style } from "./style";
 import { widgetTypes } from "./index";
+import { widgetRegistry } from "@openremote/widget-host";
 import type { WidgetManifest } from "./util/or-widget";
 import { when } from "lit/directives/when.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -81,7 +82,10 @@ export class OrDashboardBrowser extends OrElement {
   protected backgroundGrid?: GridStack | null;
 
   @state()
-  protected items: Map<string, WidgetManifest> = new Map(widgetTypes);
+  // The types the widget host offers, e.g. in this realm, and those a project added itself
+  protected items: Map<string, WidgetManifest> = new Map(
+    [...widgetTypes].filter(([id]) => !widgetRegistry.getManifest(id) || widgetRegistry.isOffered(id))
+  );
 
   @state()
   protected rebuildNonce = 0;
@@ -211,7 +215,7 @@ export class OrDashboardBrowser extends OrElement {
   }
 
   protected _getSidebarHeight(columns = this.columns, size = this.size) {
-    let sidebarHeight = Math.ceil((widgetTypes.size / (columns / size)) * size);
+    let sidebarHeight = Math.ceil((this.items.size / (columns / size)) * size);
     if (sidebarHeight % size !== 0) {
       // If sidebarHeight is based on nr of widgets in array & is not even add 1
       sidebarHeight++;

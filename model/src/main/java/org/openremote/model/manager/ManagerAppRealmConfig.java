@@ -26,6 +26,13 @@ public class ManagerAppRealmConfig {
   protected String favicon;
   protected String language;
   protected String[] headers;
+
+  /**
+   * Ids of the Insights widget types the dashboard editor offers in the realm; all of them when not
+   * set. Dashboards keep showing the types left out.
+   */
+  protected String[] widgets;
+
   protected ManagerAppRealmNotificationConfig notifications;
 
   public String getAppTitle() {
@@ -88,6 +95,15 @@ public class ManagerAppRealmConfig {
 
   public ManagerAppRealmConfig setHeaders(String[] headers) {
     this.headers = headers;
+    return this;
+  }
+
+  public String[] getWidgets() {
+    return widgets;
+  }
+
+  public ManagerAppRealmConfig setWidgets(String[] widgets) {
+    this.widgets = widgets;
     return this;
   }
 

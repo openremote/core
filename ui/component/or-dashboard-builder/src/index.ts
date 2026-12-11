@@ -48,13 +48,7 @@ import { i18next, translate } from "@openremote/or-translate";
 import { DashboardKeyEmitter } from "./or-dashboard-keyhandler";
 import type { OrDashboardPreview } from "./or-dashboard-preview";
 import type { WidgetManifest } from "./util/or-widget";
-import { GaugeWidget } from "./widgets/gauge-widget";
 import { type IntervalSelectEvent, intervalToMillis } from "./controls/dashboard-refresh-controls";
-import { ImageWidget } from "./widgets/image-widget";
-import { AttributeInputWidget } from "./widgets/attribute-input-widget";
-import { TableWidget } from "./widgets/table-widget";
-import { GatewayWidget } from "./widgets/gateway-widget";
-import { BarChartWidget } from "./widgets/barchart-widget";
 import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaadin-text-field";
 import { getConfirmDialogContent, showConfirmDialog } from "@openremote/or-vaadin-components/or-vaadin-confirm-dialog";
 import { isAxiosError } from "@openremote/rest";
@@ -247,18 +241,12 @@ export function getActivePreset(
 // We will use this for or-dashboard-browser and to initialize widgets, based on the html tags.
 export const widgetTypes: Map<string, WidgetManifest> = new Map<string, WidgetManifest>();
 
+/** Adds the widget types of the widget host, which replace a type a project added with the same id. */
 export function registerWidgetTypes() {
-  widgetTypes.set("attributeinput", AttributeInputWidget.getManifest());
-  widgetTypes.set("barchart", BarChartWidget.getManifest());
-  widgetTypes.set("gateway", GatewayWidget.getManifest());
-  widgetTypes.set("gauge", GaugeWidget.getManifest());
-  widgetTypes.set("image", ImageWidget.getManifest());
-  widgetTypes.set("table", TableWidget.getManifest());
-  // Widget types the app loads through the widget host; one with a built-in id replaces the built-in type
   widgetRegistry.getManifests().forEach((manifest) => widgetTypes.set(manifest.id, toBuilderManifest(manifest)));
 }
 
-/** Registers the widget types again once the widget host has read the app's widget list. */
+/** Registers the widget types again once the widget host has read the app's widget lists. */
 export async function registerHostWidgetTypes() {
   await widgetRegistry.ready;
   await i18next.loadNamespaces(widgetRegistry.getManifests().map((manifest) => manifest.id));

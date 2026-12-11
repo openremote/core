@@ -25,6 +25,7 @@ export type SharedModuleLoader = () => Promise<object>;
  * An entry is loaded only when a widget imports it.
  */
 export const sharedModules: Record<string, SharedModuleLoader> = {
+  "@lit/reactive-element": () => import("@lit/reactive-element"),
   lit: () => import("lit"),
   "lit/async-directive.js": () => import("lit/async-directive.js"),
   "lit/decorators.js": () => import("lit/decorators.js"),
@@ -62,17 +63,26 @@ export const sharedModules: Record<string, SharedModuleLoader> = {
   "lit/directives/when.js": () => import("lit/directives/when.js"),
   "lit/html.js": () => import("lit/html.js"),
   "lit/static-html.js": () => import("lit/static-html.js"),
+  moment: () => import("moment"),
   "@openremote/widget-api": () => import("@openremote/widget-api"),
   "@openremote/core": () => import("@openremote/core"),
   "@openremote/model": () => import("@openremote/model"),
   "@openremote/rest": () => import("@openremote/rest"),
   "@openremote/or-translate": () => import("@openremote/or-translate"),
   "@openremote/or-attribute-card": () => import("@openremote/or-attribute-card"),
+  "@openremote/or-attribute-barchart": () => import("@openremote/or-attribute-barchart"),
+  "@openremote/or-attribute-input": () => import("@openremote/or-attribute-input"),
   "@openremote/or-components/or-loading-indicator": () => import("@openremote/or-components/or-loading-indicator"),
   "@openremote/or-chart": () => import("@openremote/or-chart"),
+  "@openremote/or-gauge": () => import("@openremote/or-gauge"),
   "@openremote/or-icon": () => import("@openremote/or-icon"),
   "@openremote/or-map": () => import("@openremote/or-map"),
   "@openremote/or-mwc-components/or-mwc-snackbar": () => import("@openremote/or-mwc-components/or-mwc-snackbar"),
+  "@openremote/or-mwc-components/or-mwc-table": () => import("@openremote/or-mwc-components/or-mwc-table"),
+  "@openremote/or-vaadin-components/or-vaadin-button": () =>
+    import("@openremote/or-vaadin-components/or-vaadin-button"),
+  "@openremote/or-vaadin-components/or-vaadin-dialog": () =>
+    import("@openremote/or-vaadin-components/or-vaadin-dialog"),
 };
 
 /** Global through which the shim modules in the import map reach {@link sharedModules}. */
@@ -89,11 +99,13 @@ export function shimPath(specifier: string): string {
 
 /**
  * Makes the shared modules available to widgets, and adds the import map that points each specifier at its shim.
- * Call it before the page loads any ES module; the build plugin emits the shims to `shimsUrl`.
+ * Call it before the page loads any ES module; the build plugin emits the shims to `shimsUrl`, an import map address
+ * that is absolute or starts with `/`, `./` or `../`. A relative address keeps the map the same on every origin, so a
+ * Content Security Policy can allow it by the hash the build plugin emits.
  */
 export function installSharedModules(
   modules: Record<string, SharedModuleLoader> = sharedModules,
-  shimsUrl: string | URL = "widget-host/shared/"
+  shimsUrl = "./widget-host/shared/"
 ) {
   const host: SharedModulesHost = {
     import(specifier) {
@@ -103,11 +115,10 @@ export function installSharedModules(
   };
   (globalThis as Record<string, unknown>)[SHARED_MODULES_GLOBAL] = host;
 
-  const base = new URL(shimsUrl, document.baseURI);
   const importMap = document.createElement("script");
   importMap.type = "importmap";
   importMap.textContent = JSON.stringify({
-    imports: Object.fromEntries(Object.keys(modules).map((s) => [s, new URL(shimPath(s), base).href])),
+    imports: Object.fromEntries(Object.keys(modules).map((s) => [s, shimsUrl + shimPath(s)])),
   });
   document.head.append(importMap);
 }

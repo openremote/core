@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openremote.io/schemas/widget.schema.json",
+  "title": "OpenRemote widget manifest",
+  "description": "The widget.json next to a widget's module. Hosts read it to list, place and configure a widget before loading its code. Paths are relative to the manifest and stay inside its folder.",
+  "type": "object",
+  "required": ["id", "version", "api", "module", "element", "displayName", "displayIcon", "defaultConfig"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": {
+      "description": "Unique type id, stored in dashboards as widgetTypeId. Also the translation namespace and, in a deployment, a safe folder name. Project and extension widgets use a prefix, e.g. my-project.my-widget.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$"
+    },
+    "version": { "description": "Version of the widget package.", "type": "string", "minLength": 1 },
+    "api": {
+      "description": "Caret range of widget API versions the widget works with, e.g. ^0.1.0.",
+      "type": "string",
+      "pattern": "^\\^\\d+\\.\\d+\\.\\d+$"
+    },
+    "module": {
+      "description": "Module that defines the widget's elements.",
+      "$ref": "#/$defs/path"
+    },
+    "element": {
+      "description": "Tag of the element that renders the widget.",
+      "$ref": "#/$defs/tag"
+    },
+    "settingsModule": {
+      "description": "Module that defines settingsElement; only an editor loads it. Defaults to module.",
+      "$ref": "#/$defs/path"
+    },
+    "settingsElement": {
+      "description": "Tag of the element that edits the widget config.",
+      "$ref": "#/$defs/tag"
+    },
+    "displayName": {
+      "description": "Translation key of the name shown in the widget browser.",
+      "type": "string",
+      "minLength": 1
+    },
+    "displayIcon": { "description": "Material Design icon shown in the widget browser.", "type": "string" },
+    "minColumnWidth": { "type": "integer", "minimum": 1 },
+    "minColumnHeight": { "type": "integer", "minimum": 1 },
+    "minPixelWidth": { "type": "integer", "minimum": 0 },
+    "minPixelHeight": { "type": "integer", "minimum": 0 },
+    "defaultConfig": {
+      "description": "Config of a newly placed widget, also used to fill fields missing from a stored config.",
+      "type": "object"
+    },
+    "translations": {
+      "description": "Translation file per language, loaded into the namespace named after id.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/path" }
+    }
+  },
+  "$defs": {
+    "path": { "type": "string", "pattern": "^\\./[^?#]+$" },
+    "tag": { "type": "string", "pattern": "^[a-z][a-z0-9._]*-[a-z0-9._-]*$" }
+  }
+}

@@ -28,6 +28,7 @@ declare global {
   interface Window {
     _i18next: i18n;
     _addTranslationFormats: (i18n: i18n) => void;
+    _readyManager: (realm: string) => void;
     _assets: Asset[];
   }
 }
@@ -130,6 +131,24 @@ export class CtShared extends Shared {
     await this.page.evaluate(async (assets) => {
       window._assets = assets;
     }, assets);
+  }
+
+  /**
+   * Marks the `manager` from `@openremote/core` ready, with a REST client on the page origin, for components that
+   * load data once it is. The test serves the requests, e.g. with `serveAssetQuery`.
+   * @param realm The realm in the REST paths
+   */
+  async readyManager(realm = "master") {
+    await this.page.evaluate((realm) => window._readyManager(realm), realm);
+  }
+
+  /**
+   * Answers every asset query with the given assets.
+   * @param assets The assets to return
+   * @param realm The realm in the REST paths
+   */
+  async serveAssetQuery(assets: Asset[], realm = "master") {
+    await this.page.route(`**/api/${realm}/asset/query`, (route) => route.fulfill({ json: assets }));
   }
 
   /**

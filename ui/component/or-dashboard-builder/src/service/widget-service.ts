@@ -21,14 +21,12 @@ import { widgetTypes } from "../index";
 import type { WidgetConfig } from "../util/widget-config";
 import { Util } from "@openremote/core";
 import type { WidgetManifest } from "../util/or-widget";
+import { toMissingManifest } from "../util/host-widget-manifest";
 
 export class WidgetService {
-  public static getManifest(widgetTypeId: string) {
-    const manifest = widgetTypes.get(widgetTypeId);
-    if (!manifest) {
-      throw new Error(`Widget manifest could not be found during widget creation. [ID=${widgetTypeId}]`);
-    }
-    return manifest;
+  /** A widget type that is not available gets a stand-in, which shows why in its cell and keeps the stored config. */
+  public static getManifest(widgetTypeId: string): WidgetManifest {
+    return widgetTypes.get(widgetTypeId) ?? toMissingManifest(widgetTypeId);
   }
 
   public static async placeNew(widgetTypeId: string, x: number, y: number): Promise<DashboardWidget> {

@@ -1,0 +1,23 @@
+{
+  "id": "image",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-image",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-image-settings",
+  "displayName": "image:displayName",
+  "displayIcon": "file-image-marker",
+  "minColumnWidth": 1,
+  "minColumnHeight": 1,
+  "defaultConfig": {
+    "attributeRefs": [],
+    "showTimestampControls": false,
+    "imagePath": "",
+    "markers": []
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

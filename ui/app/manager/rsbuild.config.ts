@@ -76,6 +76,8 @@ export default defineConfig({
       "@openremote/or-vaadin-components": "../../component/or-vaadin-components/src",
       "@openremote/theme": "../../component/theme",
       "@openremote/util": "../../util",
+      "@openremote/widget-api": "../../component/widget-api/src",
+      "@openremote/widget-host": "../../component/widget-host/src",
     },
   },
   plugins: [],

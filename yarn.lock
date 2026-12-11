@@ -1864,11 +1864,16 @@ __metadata:
     "@openremote/rest": "workspace:*"
     "@openremote/theme": "workspace:*"
     "@openremote/util": "workspace:*"
-    "@openremote/widget-example": "workspace:*"
+    "@openremote/widget-attributeinput": "workspace:*"
+    "@openremote/widget-barchart": "workspace:*"
+    "@openremote/widget-gateway": "workspace:*"
+    "@openremote/widget-gauge": "workspace:*"
     "@openremote/widget-host": "workspace:*"
+    "@openremote/widget-image": "workspace:*"
     "@openremote/widget-kpi": "workspace:*"
     "@openremote/widget-linechart": "workspace:*"
     "@openremote/widget-map": "workspace:*"
+    "@openremote/widget-table": "workspace:*"
     "@reduxjs/toolkit": "npm:^2.12.0"
     "@rspack/core": "npm:~2.1.10"
     lit: "npm:^3.3.1"
@@ -1902,11 +1907,16 @@ __metadata:
     "@openremote/rest": "workspace:*"
     "@openremote/theme": "workspace:*"
     "@openremote/util": "workspace:*"
-    "@openremote/widget-example": "workspace:*"
+    "@openremote/widget-attributeinput": "workspace:*"
+    "@openremote/widget-barchart": "workspace:*"
+    "@openremote/widget-gateway": "workspace:*"
+    "@openremote/widget-gauge": "workspace:*"
     "@openremote/widget-host": "workspace:*"
+    "@openremote/widget-image": "workspace:*"
     "@openremote/widget-kpi": "workspace:*"
     "@openremote/widget-linechart": "workspace:*"
     "@openremote/widget-map": "workspace:*"
+    "@openremote/widget-table": "workspace:*"
     "@reduxjs/toolkit": "npm:^2.12.0"
     "@rsbuild/core": "npm:~1.7.5"
     "@rsdoctor/rspack-plugin": "npm:~1.5.13"
@@ -2137,21 +2147,14 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@openremote/or-dashboard-builder@workspace:ui/component/or-dashboard-builder"
   dependencies:
-    "@lit/task": "npm:^1.0.3"
     "@material/data-table": "npm:^9.0.0"
     "@openremote/core": "workspace:*"
     "@openremote/model": "workspace:*"
     "@openremote/or-asset-tree": "workspace:*"
-    "@openremote/or-attribute-barchart": "workspace:*"
-    "@openremote/or-attribute-card": "workspace:*"
-    "@openremote/or-attribute-input": "workspace:*"
     "@openremote/or-attribute-picker": "workspace:*"
-    "@openremote/or-chart": "workspace:*"
     "@openremote/or-components": "workspace:*"
     "@openremote/or-element": "workspace:*"
-    "@openremote/or-gauge": "workspace:*"
     "@openremote/or-icon": "workspace:*"
-    "@openremote/or-map": "workspace:*"
     "@openremote/or-mwc-components": "workspace:*"
     "@openremote/or-translate": "workspace:*"
     "@openremote/or-vaadin-components": "workspace:*"
@@ -2165,7 +2168,6 @@ __metadata:
     lit: "npm:^3.3.1"
     lodash.debounce: "npm:^4.0.8"
     lodash.throttle: "npm:^4.1.1"
-    moment: "npm:^2.31.0"
   languageName: unknown
   linkType: soft
 
@@ -2522,6 +2524,7 @@ __metadata:
     "@wc-toolkit/jsx-types": "npm:~1.5.3"
     "@wc-toolkit/storybook-helpers": "npm:^10.7.7"
     "@webcomponents/webcomponentsjs": "npm:^2.6.0"
+    ajv: "npm:^8.20.0"
     cross-env: "npm:^10.1.0"
     css-loader: "npm:^7.1.2"
     eslint: "npm:8.57.1"
@@ -2551,13 +2554,78 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@openremote/widget-api@workspace:ui/component/widget-api"
   dependencies:
+    "@openremote/core": "workspace:*"
     "@openremote/model": "workspace:*"
     "@openremote/or-element": "workspace:*"
+    "@openremote/rest": "workspace:*"
     lit: "npm:^3.3.1"
   languageName: unknown
   linkType: soft
 
-"@openremote/widget-example@workspace:*, @openremote/widget-example@workspace:ui/widgets/example":
+"@openremote/widget-attributeinput@workspace:*, @openremote/widget-attributeinput@workspace:ui/widgets/attributeinput":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-attributeinput@workspace:ui/widgets/attributeinput"
+  dependencies:
+    "@openremote/core": "workspace:*"
+    "@openremote/model": "workspace:*"
+    "@openremote/or-attribute-input": "workspace:*"
+    "@openremote/or-components": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    "@types/lodash.throttle": "npm:^4"
+    lit: "npm:^3.3.1"
+    lodash.throttle: "npm:^4.1.1"
+  peerDependencies:
+    "@openremote/core": 1.28.0-snapshot
+    "@openremote/model": 1.28.0-snapshot
+    "@openremote/or-attribute-input": 1.28.0-snapshot
+    "@openremote/or-components": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+  languageName: unknown
+  linkType: soft
+
+"@openremote/widget-barchart@workspace:*, @openremote/widget-barchart@workspace:ui/widgets/barchart":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-barchart@workspace:ui/widgets/barchart"
+  dependencies:
+    "@openremote/model": "workspace:*"
+    "@openremote/or-attribute-barchart": "workspace:*"
+    "@openremote/or-chart": "workspace:*"
+    "@openremote/or-components": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-icon": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    "@types/lodash.debounce": "npm:^4"
+    lit: "npm:^3.3.1"
+    lodash.debounce: "npm:^4.0.8"
+  peerDependencies:
+    "@openremote/model": 1.28.0-snapshot
+    "@openremote/or-attribute-barchart": 1.28.0-snapshot
+    "@openremote/or-chart": 1.28.0-snapshot
+    "@openremote/or-components": 1.28.0-snapshot
+    "@openremote/or-icon": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
+    "@openremote/or-vaadin-components": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+  languageName: unknown
+  linkType: soft
+
+"@openremote/widget-example@workspace:ui/widgets/example":
   version: 0.0.0-use.local
   resolution: "@openremote/widget-example@workspace:ui/widgets/example"
   dependencies:
@@ -2577,39 +2645,102 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@openremote/widget-gateway@workspace:*, @openremote/widget-gateway@workspace:ui/widgets/gateway":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-gateway@workspace:ui/widgets/gateway"
+  dependencies:
+    "@lit/task": "npm:^1.0.3"
+    "@openremote/core": "workspace:*"
+    "@openremote/model": "workspace:*"
+    "@openremote/or-components": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-icon": "workspace:*"
+    "@openremote/or-mwc-components": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    lit: "npm:^3.3.1"
+    moment: "npm:^2.31.0"
+  peerDependencies:
+    "@openremote/core": 1.28.0-snapshot
+    "@openremote/model": 1.28.0-snapshot
+    "@openremote/or-components": 1.28.0-snapshot
+    "@openremote/or-icon": 1.28.0-snapshot
+    "@openremote/or-mwc-components": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
+    "@openremote/or-vaadin-components": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+    moment: ^2.31.0
+  languageName: unknown
+  linkType: soft
+
+"@openremote/widget-gauge@workspace:*, @openremote/widget-gauge@workspace:ui/widgets/gauge":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-gauge@workspace:ui/widgets/gauge"
+  dependencies:
+    "@openremote/model": "workspace:*"
+    "@openremote/or-components": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-gauge": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    lit: "npm:^3.3.1"
+  peerDependencies:
+    "@openremote/model": 1.28.0-snapshot
+    "@openremote/or-components": 1.28.0-snapshot
+    "@openremote/or-gauge": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+  languageName: unknown
+  linkType: soft
+
 "@openremote/widget-host@workspace:*, @openremote/widget-host@workspace:ui/component/widget-host":
   version: 0.0.0-use.local
   resolution: "@openremote/widget-host@workspace:ui/component/widget-host"
   dependencies:
+    "@lit/reactive-element": "npm:^2.1.0"
     "@openremote/core": "workspace:*"
     "@openremote/model": "workspace:*"
+    "@openremote/or-attribute-barchart": "workspace:*"
     "@openremote/or-attribute-card": "workspace:*"
+    "@openremote/or-attribute-input": "workspace:*"
     "@openremote/or-chart": "workspace:*"
     "@openremote/or-components": "workspace:*"
     "@openremote/or-element": "workspace:*"
+    "@openremote/or-gauge": "workspace:*"
     "@openremote/or-icon": "workspace:*"
     "@openremote/or-map": "workspace:*"
     "@openremote/or-mwc-components": "workspace:*"
     "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
     "@openremote/rest": "workspace:*"
     "@openremote/widget-api": "workspace:*"
     i18next: "npm:^26.7.1"
     lit: "npm:^3.3.1"
+    moment: "npm:^2.31.0"
   languageName: unknown
   linkType: soft
 
-"@openremote/widget-kpi@workspace:*, @openremote/widget-kpi@workspace:ui/widgets/kpi":
+"@openremote/widget-image@workspace:*, @openremote/widget-image@workspace:ui/widgets/image":
   version: 0.0.0-use.local
-  resolution: "@openremote/widget-kpi@workspace:ui/widgets/kpi"
+  resolution: "@openremote/widget-image@workspace:ui/widgets/image"
   dependencies:
     "@openremote/core": "workspace:*"
     "@openremote/model": "workspace:*"
-    "@openremote/or-attribute-card": "workspace:*"
-    "@openremote/or-components": "workspace:*"
     "@openremote/or-dashboard-builder": "workspace:*"
     "@openremote/or-translate": "workspace:*"
     "@openremote/or-vaadin-components": "workspace:*"
-    "@openremote/rest": "workspace:*"
     "@openremote/util": "workspace:*"
     "@openremote/widget-api": "workspace:*"
     "@openremote/widget-host": "workspace:*"
@@ -2619,10 +2750,33 @@ __metadata:
   peerDependencies:
     "@openremote/core": 1.28.0-snapshot
     "@openremote/model": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+  languageName: unknown
+  linkType: soft
+
+"@openremote/widget-kpi@workspace:*, @openremote/widget-kpi@workspace:ui/widgets/kpi":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-kpi@workspace:ui/widgets/kpi"
+  dependencies:
+    "@openremote/model": "workspace:*"
+    "@openremote/or-attribute-card": "workspace:*"
+    "@openremote/or-components": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    lit: "npm:^3.3.1"
+  peerDependencies:
+    "@openremote/model": 1.28.0-snapshot
     "@openremote/or-attribute-card": 1.28.0-snapshot
     "@openremote/or-components": 1.28.0-snapshot
     "@openremote/or-translate": 1.28.0-snapshot
-    "@openremote/rest": 1.28.0-snapshot
     "@openremote/widget-api": 1.28.0-snapshot
     lit: ^3.3.1
   languageName: unknown
@@ -2632,7 +2786,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@openremote/widget-linechart@workspace:ui/widgets/linechart"
   dependencies:
-    "@openremote/core": "workspace:*"
     "@openremote/model": "workspace:*"
     "@openremote/or-chart": "workspace:*"
     "@openremote/or-components": "workspace:*"
@@ -2640,7 +2793,6 @@ __metadata:
     "@openremote/or-icon": "workspace:*"
     "@openremote/or-translate": "workspace:*"
     "@openremote/or-vaadin-components": "workspace:*"
-    "@openremote/rest": "workspace:*"
     "@openremote/util": "workspace:*"
     "@openremote/widget-api": "workspace:*"
     "@openremote/widget-host": "workspace:*"
@@ -2651,13 +2803,11 @@ __metadata:
     lodash.debounce: "npm:^4.0.8"
     moment: "npm:^2.31.0"
   peerDependencies:
-    "@openremote/core": 1.28.0-snapshot
     "@openremote/model": 1.28.0-snapshot
     "@openremote/or-chart": 1.28.0-snapshot
     "@openremote/or-components": 1.28.0-snapshot
     "@openremote/or-icon": 1.28.0-snapshot
     "@openremote/or-translate": 1.28.0-snapshot
-    "@openremote/rest": 1.28.0-snapshot
     "@openremote/widget-api": 1.28.0-snapshot
     lit: ^3.3.1
   languageName: unknown
@@ -2684,6 +2834,32 @@ __metadata:
     "@openremote/core": 1.28.0-snapshot
     "@openremote/model": 1.28.0-snapshot
     "@openremote/or-map": 1.28.0-snapshot
+    "@openremote/or-mwc-components": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+  languageName: unknown
+  linkType: soft
+
+"@openremote/widget-table@workspace:*, @openremote/widget-table@workspace:ui/widgets/table":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-table@workspace:ui/widgets/table"
+  dependencies:
+    "@openremote/core": "workspace:*"
+    "@openremote/model": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-mwc-components": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    lit: "npm:^3.3.1"
+  peerDependencies:
+    "@openremote/core": 1.28.0-snapshot
+    "@openremote/model": 1.28.0-snapshot
     "@openremote/or-mwc-components": 1.28.0-snapshot
     "@openremote/or-translate": 1.28.0-snapshot
     "@openremote/widget-api": 1.28.0-snapshot

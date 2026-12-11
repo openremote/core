@@ -1,0 +1,23 @@
+{
+  "id": "gateway",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-gateway",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-gateway-settings",
+  "displayName": "gateway:displayName",
+  "displayIcon": "lan-connect",
+  "minColumnWidth": 1,
+  "minColumnHeight": 1,
+  "defaultConfig": {
+    "attributeRefs": [],
+    "type": "HTTPS",
+    "target": "127.0.0.1",
+    "targetPort": 443
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

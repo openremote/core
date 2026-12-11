@@ -48,7 +48,7 @@ flowchart LR
 What the plugin adds:
 
 - `widgets/<id>/`: each widget the app lists, built from source or copied from its package (see [Showing widgets in an app](#showing-widgets-in-an-app)).
-- `widgets/index.json`: the installed widgets, as paths to their manifests, e.g. `{ "widgets": ["kpi/widget.json", "map/widget.json"] }`. At startup the app passes it to `widgetRegistry.loadIndex()`, which fetches each `widget.json`. The builder then knows which widget types exist, with names, icons and sizes, without loading any widget code.
+- `widgets/index.json`: the widgets built with the app, as paths to their manifests, e.g. `{ "widgets": ["kpi/widget.json", "map/widget.json"] }`. At startup the app passes it to `widgetRegistry.loadIndex()`, which fetches each `widget.json`, and then the list of widgets the deployment adds; see [Serving, discovery and enabling](#serving-discovery-and-enabling). The builder then knows which widget types exist, with names, icons and sizes, without loading any widget code.
 - `widget-host/shared/*.js`: one small generated file, a shim, per shared module. A built widget still contains imports such as `import { html } from "lit"`, and a browser cannot resolve a bare name like `lit` by itself. The import map the app installs points `lit` at `widget-host/shared/lit.js`, and that file only hands out the app's own copy of `lit`, from the app bundle:
 
   ```js
@@ -57,6 +57,8 @@ What the plugin adds:
   ```
 
   So the widget runs on the same `lit`, `manager` and `or-map` instances as the app, not on copies of its own. See [Shared modules](#shared-modules).
+
+- `widget-host/importmap.csp`: the hash that lets a Content Security Policy allow the import map; see [Security](#security).
 
 At runtime. A dashboard stores only the type id and config of each widget. The grid creates an `<or-widget-view>` per widget, which asks the registry for that type's code, creates the widget element and passes the config. The widget then fetches its data through the app's shared `manager`, as the built-in widgets do today.
 
@@ -79,8 +81,8 @@ sequenceDiagram
   participant Server as Manager
   participant Widget as Widget module
   App->>Host: installSharedModules(), adds the import map
-  App->>Host: loadIndex("widgets/index.json")
-  Host->>Server: GET widgets/index.json
+  App->>Host: loadIndex("widgets/index.json"), loadIndex("/api/{realm}/widget")
+  Host->>Server: GET both widget lists
   Host->>Server: GET widget.json of each widget
   Host->>Host: validate, check widget API range
   App->>App: manager.init with configureWidgetTranslations
@@ -131,6 +133,8 @@ my-widget/
 | `peerDependencies`                                                     | Proposed: copied from package.json at build time, so the host checks every shared module, not only `api`   |
 | `configVersion`                                                        | Proposed: version of the config shape; see [Config changes](#config-changes)                               |
 
+The manifest is a file rather than a `getManifest()` function, so the manager and the builder read it without running widget code. `widget.schema.json` in `@openremote/widget-api` describes it, and both widget builds fail on a manifest that does not match (prototype).
+
 The default config holds static values only. A value computed when a widget is created, such as a time window from the current time, needs either an optional `getDefaultConfig()` export or a config that stores a relative window instead of timestamps. The line chart package stores no timestamps, and `or-chart` fills them in from the time preset (prototype).
 
 ## Module contract
@@ -140,6 +144,7 @@ The default config holds static values only. A value computed when a widget is c
 - The widget element implements `refreshContent(force)` and may use `getDisplayName`, `getEditMode` and `getWidgetLocation`, as today.
 - `<or-widget-view>` fills its parent, so a widget whose root has `height: 100%` fills its dashboard cell (prototype).
 - The settings element takes `widgetConfig` and reports every change with a `settings-changed` event (prototype).
+- Settings may use the elements the editor defines without defining them: the settings panel, the asset type, attribute and threshold panels, and the `or-vaadin-*` components. `@openremote/or-dashboard-builder/settings-elements` defines them, for an editor and for tests (prototype).
 - Proposed optional exports of `module`: `getDefaultConfig()` for computed defaults and `migrateConfig(config, fromVersion)` for [config changes](#config-changes).
 - The stored config is never rewritten by the host; defaults are merged into a copy (prototype).
 
@@ -204,14 +209,24 @@ module.exports = (env, argv) => {
 <summary><code>src/index.ts</code> of the app</summary>
 
 ```ts
-import { configureWidgetTranslations, installSharedModules, widgetRegistry } from "@openremote/widget-host";
+import {
+  configureWidgetTranslations,
+  installSharedModules,
+  realmWidgetFilter,
+  widgetRegistry,
+} from "@openremote/widget-host";
 
 // At the top: it adds the import map, which must exist before the page loads any ES module
 installSharedModules();
+// The widgets built with the app, then those the deployment adds; the list is the same in every realm
 widgetRegistry.loadIndex("widgets/index.json");
+widgetRegistry.loadIndex(managerUrl + "/api/master/widget");
 
 // Where the app configures the manager
 managerConfig.configureTranslationsOptions = configureWidgetTranslations;
+
+// With the app config, if the app edits dashboards: the widget types the editor offers per realm
+widgetRegistry.filter = realmWidgetFilter(appConfig.realms);
 ```
 
 </details>
@@ -338,7 +353,9 @@ export class MyWidgetSettings extends WidgetSettings<MyWidgetConfig> {
 
 - `yarn build` writes `build/dist/`, which is what an npm package publishes.
 - In a workspace, the app's build covers the widget, so it needs no separate build step (prototype).
-- A widget for the manager's own Insights page, without rebuilding the manager app, needs the backend discovery in [Serving, discovery and enabling](#serving-discovery-and-enabling); the prototype has none yet.
+- `rspack build --env outputPath=<deployment>/manager/app/widgets/<id>` builds it into a deployment, so the manager serves it to its apps without rebuilding them; see [Serving, discovery and enabling](#serving-discovery-and-enabling) (prototype).
+- Lint rules for widget code come from `@openremote/util/eslint-widget.js`; see [Security](#security) (prototype).
+- Component tests mount the built element with `ct` from `@openremote/test`. `shared.readyManager()` and `shared.serveAssetQuery()` stand in for the manager (prototype).
 
 ## Serving, discovery and enabling
 
@@ -352,12 +369,15 @@ What [DESIGN.md](https://github.com/openremote/extensions/blob/6049df7a67bb29f4f
 
 What follows from that:
 
-- Widgets are added at build time. An app or a custom project lists widget packages, from its workspace or from npm, and its build emits them with the app. Core widget types ship like the other core UI files.
+- Widgets are added at build time or at deployment, never at runtime. An app or a custom project lists widget packages, from its workspace or from npm, and its build emits them with the app; a deployment adds built widgets as folders. Core widget types ship like the other core UI files.
 - A custom project can also package its widgets into its manager JAR under `org/openremote/extension/{name}/widgets/{widget}/`, so they follow the project's extension activation. Whether openremote/extensions publishes JARs with widgets is [open question 2](#open-questions).
-- At startup the manager collects the widgets of the active extensions and validates them: unique ids and tags, an `api` range that Core's widget API version satisfies, paths inside the widget's folder. It then serves them in every mode; classpath files are only served in dev mode today ([`ManagerWebService.java:124-128`](https://github.com/openremote/core/blob/752c4bded06e1e7fca5ae7232716c441028422e7/manager/src/main/java/org/openremote/manager/web/ManagerWebService.java#L124-L128)).
-- Because the set only changes on restart, the widget list can be a static, cacheable file; see [open question 3](#open-questions).
-- Stand-in in the prototype: the `widgets/index.json` the app build writes (see [Architecture](#architecture)). A change in a widget's sources makes the app's dev server rebuild it and reload.
-- Enabling is per instance: a widget in the app build is always there, and a widget in a JAR follows extension activation. Hiding widget types per realm would come on top through the realm config, like the `headers` list ([`ManagerAppRealmConfig.java:28`](https://github.com/openremote/core/blob/752c4bded06e1e7fca5ae7232716c441028422e7/model/src/main/java/org/openremote/model/manager/ManagerAppRealmConfig.java#L28)), and only affects the widget browser.
+- Core widgets are built with the apps, into each app's `widgets/index.json` (see [Architecture](#architecture)). A change in a widget's sources makes the app's dev server rebuild it and reload (prototype).
+- A deployment adds widgets as folders in `widgets/<folder>/` of the custom app docroot (`OR_CUSTOM_APP_DOCROOT`, by default `deployment/manager/app`), each with its `widget.json`. At startup the manager validates them: required fields, files and paths inside the folder, unique ids and tags, with the first folder by name winning. The host checks the `api` range (prototype).
+- `GET /api/{realm}/widget` lists the valid manifests, the same in every realm. It answers without authentication, as public dashboards show widgets too. The set only changes on restart (prototype).
+- The apps read their own list, then the deployment's, so a deployment widget with a core id replaces the core one (prototype).
+- Proposed on top: collecting the widgets of active extensions from `org/openremote/extension/{name}/widgets/{widget}/` in the same way, and serving them in every mode; classpath files are only served in dev mode today ([`ManagerWebService.java:124-128`](https://github.com/openremote/core/blob/752c4bded06e1e7fca5ae7232716c441028422e7/manager/src/main/java/org/openremote/manager/web/ManagerWebService.java#L124-L128)).
+- Enabling is per instance: a widget in the app build or the deployment is always there, and a widget in a JAR follows extension activation.
+- Per realm, `widgets` in a realm of `manager_config.json` lists the type ids the editor offers, falling back to `default` and then to all types. Dashboards keep showing the types left out (prototype).
 
 ## Failure states
 
@@ -394,10 +414,10 @@ No design needed: the loading indicator (as today), missing translations and inv
 - So v1 treats widget code as installed code, trusted like a Java extension that runs inside the manager. That trust holds only if:
   - Widgets are installed only at deployment, per DESIGN.md: no upload endpoint, no code URL taken from configs or realm settings, and paths stay inside the widget's folder (the prototype checks paths and origin).
   - Widget configs are user data: anyone with `write:insights` writes them. Widgets render them through Lit bindings, never with `unsafeHTML` or `innerHTML`, and allow only `http` and `https` in URL fields.
-  - Nothing at runtime stops widget code from breaking that rule, so it is enforced around the code: lint with `no-restricted-imports` on `lit/directives/unsafe-*` and `no-restricted-properties` on `innerHTML`, `outerHTML` and `insertAdjacentHTML`, shared as a config for custom projects; review; and the CSP in the next point, under which injected `<script>` elements and inline handlers do not run. Trusted Types (`require-trusted-types-for 'script'`) could reject HTML strings at runtime later; how Lit's own policy treats `unsafeHTML` needs a test first.
+  - Nothing at runtime stops widget code from breaking that rule, so it is enforced around the code: lint with `no-restricted-imports` on `lit/directives/unsafe-*` and `no-restricted-properties` on `innerHTML`, `outerHTML` and `insertAdjacentHTML`, shared as a config for custom projects (prototype); review; and the CSP in the next point, under which injected `<script>` elements and inline handlers do not run. Trusted Types (`require-trusted-types-for 'script'`) could reject HTML strings at runtime later; how Lit's own policy treats `unsafeHTML` needs a test first.
   - Manifest strings are rendered as text.
   - Core and extension widgets go through code review. Published widget packages carry npm provenance. Custom project widgets are the project's responsibility.
-- Hardening, as a separate issue: a Content-Security-Policy for the app pages with `script-src 'self'` and a hash for the inline import map. The prototype writes the map at runtime with absolute URLs, so a fixed hash needs relative URLs there, or the page gets a nonce. The CSP blocks injected and remote scripts. `connect-src` cannot be strict because maps and the image widget load external URLs, so it does not stop an installed widget from sending data out.
+- Hardening, as a separate issue: a Content-Security-Policy for the app pages with `script-src 'self'` and a hash for the inline import map. The map holds relative addresses, so its text is the same on every origin, and the app build writes its hash to `widget-host/importmap.csp`. Widgets load under that policy without violations (prototype). The CSP blocks injected and remote scripts. `connect-src` cannot be strict because maps and the image widget load external URLs, so it does not stop an installed widget from sending data out.
 - Untrusted widgets would need a sandboxed iframe per widget: no `allow-same-origin`, `default-src 'none'`, and data only through `postMessage` calls in which the host decides which attributes a widget can read or write.
   - Cost: one browsing context and one copy of Lit and the components per widget, components such as `or-chart` loaded inside every frame, theming through CSS variables only, and dialogs, sizing and keyboard focus confined to the frame.
   - Data can still leave through WebRTC, which CSP does not cover.
@@ -415,7 +435,9 @@ No design needed: the loading indicator (as today), missing translations and inv
   - `@openremote/rest`: its client gets the base URL and token from `manager.init`.
   - `@openremote/or-translate`: it holds the app's i18next instance.
   - Any package that defines custom elements, such as `or-map` or `or-chart`: a second copy defines the element again, which throws.
-- `lit`, `@openremote/model` and `@openremote/widget-api` are shared to save size only.
+  - `moment`: core sets its locale on a language change.
+- `lit`, `@lit/reactive-element`, `@openremote/model` and `@openremote/widget-api` are shared to save size only; `@lit/reactive-element` because libraries such as `@lit/task` import it directly.
+- A CommonJS module on the list, such as `moment`, is available as its default export only (prototype).
 - Each entry makes that package's exports and elements part of the widget API. Adding an entry is cheap; removing one is a breaking change.
 
 ### Versioning
@@ -442,8 +464,7 @@ Decisions the team makes before or during the first implementation issue.
 
 1. Which packages are on the shared list. Each one becomes widget API, so for example renaming a property of `or-map` breaks published widgets. Proposed: the required ones above plus the element packages core widgets use (`or-chart`, `or-map`, `or-attribute-card`, ...), all in lockstep with Core.
 2. Delivery: build time only, from workspace or npm packages; also inside a custom project's JAR; and whether openremote/extensions publishes widgets at all.
-3. Discovery: a static `widgets/index.json` written at startup, or a REST endpoint. Either must answer anonymous requests for `PUBLIC` dashboards.
-4. Per-realm visibility of widget types: v1 or later.
+3. Discovery: the prototype's REST endpoint, or a static `widgets/index.json` written at startup. Either must answer anonymous requests for `PUBLIC` dashboards.
+4. Per-realm visibility of widget types: v1 or later; the prototype has it.
 5. Names: `@openremote/widget-api`, `@openremote/widget-host`, `<or-widget-view>`, and the id prefix for project and extension widgets.
 6. The trusted-code model for v1, and whether isolated iframe widgets are ever wanted; see [Security](#security).
-7. Runtime loading at all. If widgets are only added at build time, the app can compile them as lazy chunks: no shims, import map or `widgets/index.json`, and still one chunk per widget. The cost is that no widget can be added without rebuilding the app.

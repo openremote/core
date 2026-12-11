@@ -23,6 +23,20 @@ import type { OrWidget, WidgetManifest } from "./or-widget";
 import type { WidgetSettings } from "./widget-settings";
 import type { WidgetConfig } from "./widget-config";
 
+function createView(id: string, config: WidgetConfig): OrWidget {
+  const view = document.createElement("or-widget-view") as OrWidgetView;
+  view.type = id;
+  view.widgetConfig = config;
+  return view as unknown as OrWidget;
+}
+
+function createSettingsView(id: string, config: WidgetConfig): WidgetSettings {
+  const view = document.createElement("or-widget-settings-view") as OrWidgetSettingsView;
+  view.type = id;
+  view.widgetConfig = config;
+  return view as unknown as WidgetSettings;
+}
+
 /**
  * Presents a widget type loaded by the widget host as a builder widget type. `or-widget-view` and
  * `or-widget-settings-view` stand in for the widget and its settings, and pass the builder's callbacks on.
@@ -37,20 +51,24 @@ export function toBuilderManifest(manifest: HostWidgetManifest): WidgetManifest 
     minColumnHeight: manifest.minColumnHeight,
     minPixelWidth: manifest.minPixelWidth,
     minPixelHeight: manifest.minPixelHeight,
-    getContentHtml(config: WidgetConfig): OrWidget {
-      const view = document.createElement("or-widget-view") as OrWidgetView;
-      view.type = manifest.id;
-      view.widgetConfig = config;
-      return view as unknown as OrWidget;
-    },
-    getSettingsHtml(config: WidgetConfig): WidgetSettings {
-      const view = document.createElement("or-widget-settings-view") as OrWidgetSettingsView;
-      view.type = manifest.id;
-      view.widgetConfig = config;
-      return view as unknown as WidgetSettings;
-    },
+    getContentHtml: (config) => createView(manifest.id, config),
+    getSettingsHtml: (config) => createSettingsView(manifest.id, config),
     getDefaultConfig(): WidgetConfig {
       return structuredClone(manifest.defaultConfig);
     },
+  };
+}
+
+/**
+ * Stands in for a widget type that is not installed or not shown in this realm. Its views show why, and its empty
+ * default config leaves the stored config as it is.
+ */
+export function toMissingManifest(id: string): WidgetManifest {
+  return {
+    displayName: id,
+    displayIcon: "help-circle-outline",
+    getContentHtml: (config) => createView(id, config),
+    getSettingsHtml: (config) => createSettingsView(id, config),
+    getDefaultConfig: () => ({}),
   };
 }

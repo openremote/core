@@ -107,14 +107,13 @@ function getAppConfig(mode, isDevServer, dirname, managerUrl, keycloakUrl, port)
       filename: production ? "[name].[contenthash].js" : "[name].js",
     },
     module: { ...getStandardModuleRules() },
-    // optimization: {
-    //     minimize: true,
-    //     minimizer: [
-    //         // For webpack@5 you can use the `...` syntax to extend existing minimizers (i.e. `terser-webpack-plugin`), uncomment the next line
-    //         // `...`,
-    //         new CssMinimizerPlugin(),
-    //     ],
-    // },
+    optimization: {
+      minimizer: [
+        // ts-loader emits the referenced packages' build/lib files as "../" assets, which later builds read as sources
+        new rspack.SwcJsMinimizerRspackPlugin({ exclude: /^\.\.[\\/]/ }),
+        new rspack.LightningCssMinimizerRspackPlugin(),
+      ],
+    },
     resolve: {
       extensions: [".ts", ".tsx", "..."],
       fallback: {

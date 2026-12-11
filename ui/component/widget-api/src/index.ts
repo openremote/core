@@ -20,3 +20,4 @@ export { WIDGET_API_VERSION, type WidgetManifest } from "./widget-manifest";
 export type { WidgetConfig, AssetWidgetConfig } from "./widget-config";
 export { OrWidget, type WidgetLocation } from "./or-widget";
 export { WidgetSettings, WidgetSettingsChangedEvent } from "./widget-settings";
+export { queryAssets, queryAssetsByAttributeRefs, getAssetAttributes } from "./assets";

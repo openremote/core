@@ -19,20 +19,26 @@
   "repository": "https://github.com/openremote/core",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
+    "@lit/reactive-element": "^2.1.0",
     "@openremote/core": "workspace:*",
     "@openremote/model": "workspace:*",
+    "@openremote/or-attribute-barchart": "workspace:*",
     "@openremote/or-attribute-card": "workspace:*",
+    "@openremote/or-attribute-input": "workspace:*",
     "@openremote/or-chart": "workspace:*",
     "@openremote/or-components": "workspace:*",
     "@openremote/or-element": "workspace:*",
+    "@openremote/or-gauge": "workspace:*",
     "@openremote/or-icon": "workspace:*",
     "@openremote/or-map": "workspace:*",
     "@openremote/or-mwc-components": "workspace:*",
     "@openremote/or-translate": "workspace:*",
+    "@openremote/or-vaadin-components": "workspace:*",
     "@openremote/rest": "workspace:*",
     "@openremote/widget-api": "workspace:*",
     "i18next": "^26.7.1",
-    "lit": "^3.3.1"
+    "lit": "^3.3.1",
+    "moment": "^2.31.0"
   },
   "publishConfig": {
     "access": "public"

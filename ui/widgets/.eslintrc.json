@@ -1,0 +1,16 @@
+{
+  // Custom projects extend the same file from node_modules/@openremote/util
+  "extends": ["../util/eslint-widget.js"],
+  "overrides": [
+    {
+      "files": ["rspack.config.js"],
+      "env": { "node": true },
+      "rules": { "@typescript-eslint/no-require-imports": "off" }
+    },
+    {
+      // The base rule reports constructors that only declare parameter properties
+      "files": ["*.ts"],
+      "rules": { "no-useless-constructor": "off", "@typescript-eslint/no-useless-constructor": "error" }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "id": "gauge",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-gauge",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-gauge-settings",
+  "displayName": "gauge:displayName",
+  "displayIcon": "gauge",
+  "minColumnWidth": 1,
+  "minColumnHeight": 1,
+  "defaultConfig": {
+    "attributeRefs": [],
+    "thresholds": [
+      [0, "#4caf50"],
+      [75, "#ff9800"],
+      [90, "#ef5350"]
+    ],
+    "decimals": 0,
+    "min": 0,
+    "max": 100,
+    "valueType": "number"
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

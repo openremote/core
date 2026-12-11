@@ -3,20 +3,26 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./build/tsconfig.tsbuildinfo",
     "outDir": "./build/lib",
-    "rootDir": "src"
+    "rootDir": "src",
+    // gaugeJS ships its types separately as @types/gaugejs
+    "paths": { "gaugeJS": ["../../../node_modules/@types/gaugejs"] }
   },
   "include": ["./src"],
   "references": [
     { "path": "../core" },
     { "path": "../model" },
+    { "path": "../or-attribute-barchart" },
     { "path": "../or-attribute-card" },
+    { "path": "../or-attribute-input" },
     { "path": "../or-chart" },
     { "path": "../or-components" },
     { "path": "../or-element" },
+    { "path": "../or-gauge" },
     { "path": "../or-icon" },
     { "path": "../or-map" },
     { "path": "../or-mwc-components" },
     { "path": "../or-translate" },
+    { "path": "../or-vaadin-components" },
     { "path": "../rest" },
     { "path": "../widget-api" }
   ]

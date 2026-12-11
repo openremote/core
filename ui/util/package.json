@@ -20,6 +20,7 @@
     "@wc-toolkit/jsx-types": "~1.5.3",
     "@wc-toolkit/storybook-helpers": "^10.7.7",
     "@webcomponents/webcomponentsjs": "^2.6.0",
+    "ajv": "^8.20.0",
     "cross-env": "^10.1.0",
     "css-loader": "^7.1.2",
     "eslint": "8.57.1",

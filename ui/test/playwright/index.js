@@ -54,6 +54,12 @@ window._i18next = i18next.use(HttpBackend);
 // manager's translation formats through the window rather than passing them in
 window._addTranslationFormats = addTranslationFormats;
 
+// The stubbed init leaves the manager not ready and without a REST client; a test that serves the API opts in
+window._readyManager = (realm) => {
+  manager.rest.initialise(`${window.location.origin}/api/${realm}/`);
+  manager._ready = true;
+};
+
 /**
  * Mimics subscribing to asset events without connecting to an actual WebSocket.
  * @param {string[] | AttributeRef[] | undefined} ids - The asset ids to consider

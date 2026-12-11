@@ -30,6 +30,8 @@ export {
   WidgetLoadError,
   WidgetLoadErrorCode,
   type WidgetIndex,
+  type WidgetFilter,
+  realmWidgetFilter,
   satisfiesCaretRange,
   widgetRegistry,
 } from "./widget-registry";

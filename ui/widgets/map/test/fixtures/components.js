@@ -16,15 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import manager from "@openremote/core";
-import "@openremote/or-dashboard-builder/util/settings-panel";
-import "@openremote/or-dashboard-builder/panels/assettypes-panel";
-import "@openremote/or-dashboard-builder/panels/thresholds-panel";
-
-// The component test manager stubs its init, which leaves the REST client without a base URL
-// and the manager not ready; or-map only loads its map once the manager is ready
-manager.rest.initialise(`${window.location.origin}/api/master/`);
-manager._ready = true;
+import "@openremote/or-dashboard-builder/settings-elements";
 
 export { MapWidget } from "../../build/lib/index.js";
 export { MapSettings } from "../../build/lib/settings.js";

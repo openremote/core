@@ -1,0 +1,22 @@
+{
+  "id": "table",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-table",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-table-settings",
+  "displayName": "table:displayName",
+  "displayIcon": "table",
+  "defaultConfig": {
+    "allOfType": true,
+    "assetIds": [],
+    "attributeNames": [],
+    "tableSize": 10,
+    "tableOptions": [10, 25, 100]
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

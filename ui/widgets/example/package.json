@@ -12,7 +12,8 @@
   "scripts": {
     "build": "rspack build",
     "watch": "rspack build --watch --mode development",
-    "prepack": "rspack build"
+    "prepack": "rspack build",
+    "deploy": "rspack build --env outputPath=../../../deployment/manager/app/widgets/example"
   },
   "author": "OpenRemote",
   "repository": "https://github.com/openremote/core",

@@ -78,7 +78,12 @@ import { pageConfigurationProvider } from "./pages/page-configuration";
 import { pageAlarmsProvider } from "./pages/page-alarms";
 import type { ManagerAppConfig } from "@openremote/model";
 import { pageGatewayTunnelProvider } from "./pages/page-gateway-tunnel";
-import { configureWidgetTranslations, installSharedModules, widgetRegistry } from "@openremote/widget-host";
+import {
+  configureWidgetTranslations,
+  installSharedModules,
+  realmWidgetFilter,
+  widgetRegistry,
+} from "@openremote/widget-host";
 import { type PageNotificationsConfig, pageNotificationsProvider } from "./pages/page-notifications";
 import "./pages/page-notifications";
 
@@ -166,7 +171,9 @@ const configURL = managerURL + "/api/master/configuration/manager";
 
 // Before the page loads any ES module, as it adds the import map widgets resolve shared modules with
 installSharedModules();
+// The widgets built with the app, then those the deployment adds, which replace built ones with the same id
 widgetRegistry.loadIndex("widgets/index.json");
+widgetRegistry.loadIndex(managerURL + "/api/master/widget");
 
 // Shown until the app takes over
 const loading = new OrAppLoading();
@@ -198,6 +205,7 @@ Util.retryWithBackoff<ManagerAppConfig>(async () => {
 
     appConfig.manager.configureTranslationsOptions = configureWidgetTranslations;
     orApp.managerConfig = appConfig.manager;
+    widgetRegistry.filter = realmWidgetFilter(appConfig.realms);
 
     orApp.appConfigProvider = (manager) => {
       // Build pages

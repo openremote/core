@@ -1,0 +1,20 @@
+{
+  "id": "attributeinput",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-attributeinput",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-attributeinput-settings",
+  "displayName": "attributeinput:displayName",
+  "displayIcon": "form-textbox",
+  "defaultConfig": {
+    "attributeRefs": [],
+    "readonly": false,
+    "showHelperText": true
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

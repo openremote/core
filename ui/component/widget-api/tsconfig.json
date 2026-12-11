@@ -6,5 +6,5 @@
     "rootDir": "src"
   },
   "include": ["./src"],
-  "references": [{ "path": "../or-element" }, { "path": "../model" }]
+  "references": [{ "path": "../core" }, { "path": "../model" }, { "path": "../or-element" }, { "path": "../rest" }]
 }

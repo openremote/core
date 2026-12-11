@@ -16,18 +16,29 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { rspack } = require("@rspack/core");
 
 const PLUGIN_NAME = "WidgetHostPlugin";
 const SHARED_MODULES_GLOBAL = "__orWidgetHost";
+const SHIMS_URL = "./widget-host/shared/";
 const SHARED_MODULES_FILE = /[\\/]widget-host[\\/](src|build[\\/]lib)[\\/]shared-modules\.[jt]s$/;
-const SHARED_MODULE_ENTRY = /^\s*"?[^":\s]+"?: \(\) => import\("([^"]+)"\),?$/gm;
+const SHARED_MODULE_ENTRY = /^\s*"?[^":\s]+"?: \(\) =>\s+import\("([^"]+)"\),?$/gm;
 
 /** Same rule as shimPath in @openremote/widget-host. */
 function shimPath(specifier) {
   return specifier.endsWith(".js") ? specifier : specifier + ".js";
+}
+
+/**
+ * Content Security Policy source that allows the import map installSharedModules adds with its default shims URL,
+ * e.g. `script-src 'self' 'sha256-...'`.
+ */
+function importMapHash(specifiers) {
+  const imports = Object.fromEntries(specifiers.map((s) => [s, SHIMS_URL + shimPath(s)]));
+  return `'sha256-${crypto.createHash("sha256").update(JSON.stringify({ imports })).digest("base64")}'`;
 }
 
 function shimSource(specifier, names) {
@@ -50,6 +61,20 @@ function filesIn(dir) {
   return fs.readdirSync(dir, { recursive: true }).filter((file) => fs.statSync(path.join(dir, file)).isFile());
 }
 
+/**
+ * Checks a manifest against the schema in the @openremote/widget-api that `dirname` resolves, and throws an error that
+ * lists what is wrong.
+ */
+function validateManifest(manifest, file, dirname) {
+  const Ajv = require("ajv/dist/2020").default;
+  const schema = require(require.resolve("@openremote/widget-api/widget.schema.json", { paths: [dirname] }));
+  const validate = new Ajv({ allErrors: true }).compile(schema);
+  if (!validate(manifest)) {
+    const errors = validate.errors.map((e) => `  ${e.instancePath || "/"} ${e.message}`);
+    throw new Error(`${file} is not a valid widget manifest:\n${errors.join("\n")}`);
+  }
+}
+
 /** Directory of the package `name` as Node finds it from `context`, with symlinks resolved. */
 function packageDir(name, context) {
   for (let dir = context; ; dir = path.dirname(dir)) {
@@ -68,7 +93,7 @@ function packageDir(name, context) {
  * export names of the shared modules, which lazy compilation leaves unbuilt until the browser asks for them. The plugin:
  *
  * - emits a shim module per shared module to `widget-host/shared/`, with the export names rspack found in the app's
- *   own copy of that module;
+ *   own copy of that module, and the CSP source that allows the import map to `widget-host/importmap.csp`;
  * - builds each widget package that has its `rspack.config.js`, such as a workspace package, against the app's shared
  *   modules, and rebuilds it when its sources change, so the app's build and dev server cover it;
  * - takes the published `build/dist` of any other widget package, and rebuilds when that output changes;
@@ -103,6 +128,7 @@ class WidgetHostPlugin {
               new RawSource(shimSource(specifier, names))
             );
           }
+          compilation.emitAsset("widget-host/importmap.csp", new RawSource(importMapHash([...shared.keys()])));
 
           const index = [];
           for (const name of this.widgets) {
@@ -141,6 +167,11 @@ class WidgetHostPlugin {
     for (const dependency of list.blocks.flatMap((block) => block.dependencies)) {
       const target = moduleGraph.getModule(dependency);
       const names = target ? moduleGraph.getProvidedExports(target) : null;
+      // A CommonJS module only has its exports at runtime, so widgets import it as the default export
+      if (names === true) {
+        shared.set(dependency.request, ["default"]);
+        continue;
+      }
       if (!Array.isArray(names)) {
         compilation.errors.push(
           new WebpackError(
@@ -175,8 +206,15 @@ class WidgetHostPlugin {
       return last.widget;
     }
 
-    const config = require(path.join(dir, "rspack.config.js"));
-    const widgetCompiler = rspack(config({ sharedModules: externals }, { mode: compilation.compiler.options.mode }));
+    let widgetCompiler;
+    try {
+      const config = require(path.join(dir, "rspack.config.js"));
+      widgetCompiler = rspack(config({ sharedModules: externals }, { mode: compilation.compiler.options.mode }));
+    } catch (e) {
+      this.builds.delete(name);
+      compilation.errors.push(new WebpackError(`${PLUGIN_NAME}: ${name} failed to build\n${e.message}`));
+      return undefined;
+    }
     const stats = await new Promise((resolve, reject) =>
       widgetCompiler.run((error, result) => (error ? reject(error) : resolve(result)))
     );
@@ -209,8 +247,16 @@ class WidgetHostPlugin {
       return undefined;
     }
     compilation.contextDependencies.add(dist);
+    const manifestFile = path.join(dist, "widget.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+    try {
+      validateManifest(manifest, manifestFile, this.context);
+    } catch (e) {
+      compilation.errors.push(new WebpackError(`${PLUGIN_NAME}: ${e.message}`));
+      return undefined;
+    }
     return {
-      id: JSON.parse(fs.readFileSync(path.join(dist, "widget.json"), "utf8")).id,
+      id: manifest.id,
       files: filesIn(dist).map((file) => [file.split(path.sep).join("/"), fs.readFileSync(path.join(dist, file))]),
     };
   }
@@ -225,12 +271,15 @@ function getSharedModuleSpecifiers(dirname) {
 /**
  * Rspack config for a widget package. Each module in `widget.json` is built from the source file of the same name
  * in `src/`, as an ES module that leaves exactly the shared modules as bare imports; `widget.json` and `locales/`
- * are copied next to it in `build/dist`. The shared modules come from `env.sharedModules` when an app builds the
- * widget, and otherwise from the installed @openremote/widget-host.
+ * are copied next to it in `build/dist`, or in `env.outputPath` relative to the package, e.g. a deployment's widget
+ * folder with `rspack build --env outputPath=../../deployment/manager/app/widgets/<id>`. The shared modules come from
+ * `env.sharedModules` when an app builds the widget, and otherwise from the installed @openremote/widget-host.
  */
 function getWidgetConfig(dirname) {
   return (env, argv) => {
-    const manifest = JSON.parse(fs.readFileSync(path.join(dirname, "widget.json"), "utf8"));
+    const manifestFile = path.join(dirname, "widget.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+    validateManifest(manifest, manifestFile, dirname);
     const entry = {};
     for (const file of new Set([manifest.module, manifest.settingsModule].filter(Boolean))) {
       const name = path.basename(file, ".js");
@@ -246,7 +295,7 @@ function getWidgetConfig(dirname) {
       context: dirname,
       entry,
       output: {
-        path: path.join(dirname, "build/dist"),
+        path: path.resolve(dirname, env?.outputPath ?? "build/dist"),
         filename: "[name].js",
         module: true,
         chunkFormat: "module",
@@ -281,4 +330,5 @@ module.exports = {
   WidgetHostPlugin,
   getWidgetConfig,
   getSharedModuleSpecifiers,
+  importMapHash,
 };

@@ -39,10 +39,15 @@ module.exports = (env, argv) => {
   config.plugins.push(
     new util.WidgetHostPlugin({
       widgets: [
+        "@openremote/widget-attributeinput",
+        "@openremote/widget-barchart",
+        "@openremote/widget-gateway",
+        "@openremote/widget-gauge",
+        "@openremote/widget-image",
         "@openremote/widget-kpi",
         "@openremote/widget-linechart",
         "@openremote/widget-map",
-        "@openremote/widget-example",
+        "@openremote/widget-table",
       ],
       context: __dirname,
     })

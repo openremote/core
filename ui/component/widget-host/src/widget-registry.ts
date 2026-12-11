@@ -16,6 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+import manager from "@openremote/core";
 import { WIDGET_API_VERSION, type WidgetManifest } from "@openremote/widget-api";
 import { i18next } from "@openremote/or-translate";
 import type { InitOptions } from "i18next";
@@ -45,10 +46,13 @@ interface RegisteredWidget {
   modules: Map<string, Promise<void>>;
 }
 
-/** The widget list an app serves: manifest paths relative to the list. */
+/** A widget list: manifest paths, relative to the list. */
 export interface WidgetIndex {
   widgets: string[];
 }
+
+/** Decides whether a widget type can be shown, for example in the realm the app shows. */
+export type WidgetFilter = (manifest: WidgetManifest) => boolean;
 
 /**
  * Checks a caret range such as `^0.1.0` against a version, following npm's rules for 0.x versions.
@@ -80,31 +84,31 @@ export function satisfiesCaretRange(version: string, range: string): boolean {
 export class WidgetRegistry {
   protected widgets = new Map<string, RegisteredWidget>();
 
-  /** Settles when the manifests of the last {@link loadIndex} call are registered. */
+  /** Settles when the manifests of every {@link loadIndex} call so far are registered. */
   public ready: Promise<void> = Promise.resolve();
 
+  /** Picks the widget types an editor offers for new widgets; dashboards keep showing the others. */
+  public filter?: WidgetFilter;
+
   /**
-   * Reads a widget list and registers each manifest in it. A manifest that cannot be registered is logged and
-   * left out.
+   * Reads a widget list and registers each manifest in it. Lists are registered in the order of the calls, so a
+   * later list replaces a widget type of an earlier one with the same id. A manifest that cannot be registered is
+   * logged and left out, and so is a list that cannot be read.
    */
   public loadIndex(url: string | URL): Promise<void> {
     const indexUrl = new URL(url, document.baseURI);
+    const manifests = this.readIndex(indexUrl);
+    const previous = this.ready;
     this.ready = (async () => {
-      try {
-        const response = await fetch(indexUrl);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+      const results = await manifests;
+      await previous;
+      results.forEach((result) => {
+        try {
+          this.register(result);
+        } catch (e) {
+          console.error(e);
         }
-        const index: WidgetIndex = await response.json();
-        const results = await Promise.allSettled(
-          index.widgets.map((path) => this.addManifest(new URL(path, indexUrl)))
-        );
-        results
-          .filter((r) => r.status === "rejected")
-          .forEach((r) => console.error((r as PromiseRejectedResult).reason));
-      } catch (e) {
-        console.error(`Widget list ${indexUrl} could not be read`, e);
-      }
+      });
     })();
     return this.ready;
   }
@@ -114,23 +118,9 @@ export class WidgetRegistry {
    * served from the manifest's directory.
    */
   public async addManifest(url: string | URL): Promise<WidgetManifest> {
-    const manifestUrl = new URL(url, document.baseURI);
-    let manifest: WidgetManifest;
-    try {
-      const response = await fetch(manifestUrl);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      manifest = await response.json();
-    } catch (e) {
-      throw new WidgetLoadError(WidgetLoadErrorCode.NOT_INSTALLED, `Widget manifest ${manifestUrl} could not be read`, {
-        cause: e,
-      });
-    }
-    const baseUrl = new URL(".", manifestUrl);
-    this.validate(manifest, baseUrl);
-    this.widgets.set(manifest.id, { manifest, baseUrl, modules: new Map() });
-    return manifest;
+    const widget = await this.readManifest(new URL(url, document.baseURI));
+    this.register(widget);
+    return widget.manifest;
   }
 
   public getManifest(id: string): WidgetManifest | undefined {
@@ -139,6 +129,12 @@ export class WidgetRegistry {
 
   public getManifests(): WidgetManifest[] {
     return [...this.widgets.values()].map((w) => w.manifest);
+  }
+
+  /** Whether an editor offers the widget type for new widgets, as the {@link filter} decides. */
+  public isOffered(id: string): boolean {
+    const manifest = this.getManifest(id);
+    return !!manifest && (this.filter?.(manifest) ?? true);
   }
 
   /** Loads the widget's module and translations once, and resolves to its manifest when its element is defined. */
@@ -156,6 +152,67 @@ export class WidgetRegistry {
       await this.importModule(widget, settingsModule ?? module, settingsElement);
     }
     return widget.manifest;
+  }
+
+  protected async readIndex(indexUrl: URL): Promise<RegisteredWidget[]> {
+    let index: WidgetIndex;
+    try {
+      const response = await fetch(indexUrl);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      index = await response.json();
+    } catch (e) {
+      console.error(`Widget list ${indexUrl} could not be read`, e);
+      return [];
+    }
+    const results = await Promise.allSettled(index.widgets.map((path) => this.readManifest(new URL(path, indexUrl))));
+    return results.flatMap((result) => {
+      if (result.status === "rejected") {
+        console.error(result.reason);
+        return [];
+      }
+      return [result.value];
+    });
+  }
+
+  protected async readManifest(manifestUrl: URL): Promise<RegisteredWidget> {
+    let manifest: WidgetManifest;
+    try {
+      const response = await fetch(manifestUrl);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      manifest = await response.json();
+    } catch (e) {
+      throw new WidgetLoadError(WidgetLoadErrorCode.NOT_INSTALLED, `Widget manifest ${manifestUrl} could not be read`, {
+        cause: e,
+      });
+    }
+    const baseUrl = new URL(".", manifestUrl);
+    this.validate(manifest, baseUrl);
+    return { manifest, baseUrl, modules: new Map() };
+  }
+
+  /** Registers a widget type, replacing one with the same id; another type that uses one of its tags is an error. */
+  protected register(widget: RegisteredWidget) {
+    const { id, element, settingsElement } = widget.manifest;
+    const tags = [element, settingsElement].filter(Boolean);
+    const clash = [...this.widgets.values()].find(
+      ({ manifest }) =>
+        manifest.id !== id && [manifest.element, manifest.settingsElement].some((tag) => tag && tags.includes(tag))
+    );
+    if (clash) {
+      throw new WidgetLoadError(
+        WidgetLoadErrorCode.INVALID_MANIFEST,
+        `Widget "${id}" uses an element tag of widget "${clash.manifest.id}"`
+      );
+    }
+    const replaced = this.widgets.get(id);
+    if (replaced) {
+      console.warn(`Widget "${id}" from ${widget.baseUrl} replaces the one from ${replaced.baseUrl}`);
+    }
+    this.widgets.set(id, widget);
   }
 
   protected get(id: string): RegisteredWidget {
@@ -236,6 +293,17 @@ export class WidgetRegistry {
 }
 
 export const widgetRegistry = new WidgetRegistry();
+
+/**
+ * A {@link WidgetFilter} that shows the widget types the realm the app shows lists under `widgets` in the app config,
+ * or else those the `default` realm lists. Without a list, every type is shown.
+ */
+export function realmWidgetFilter(realms?: Record<string, { widgets?: string[] }>): WidgetFilter {
+  return (manifest) => {
+    const ids = realms?.[manager.displayRealm]?.widgets ?? realms?.default?.widgets;
+    return !ids || ids.includes(manifest.id);
+  };
+}
 
 /** i18next-http-backend's default. */
 const DEFAULT_LOAD_PATH = "/locales/{{lng}}/{{ns}}.json";

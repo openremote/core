@@ -65,10 +65,15 @@
   },
   "devDependencies": {
     "@openremote/util": "workspace:*",
-    "@openremote/widget-example": "workspace:*",
+    "@openremote/widget-attributeinput": "workspace:*",
+    "@openremote/widget-barchart": "workspace:*",
+    "@openremote/widget-gateway": "workspace:*",
+    "@openremote/widget-gauge": "workspace:*",
+    "@openremote/widget-image": "workspace:*",
     "@openremote/widget-kpi": "workspace:*",
     "@openremote/widget-linechart": "workspace:*",
     "@openremote/widget-map": "workspace:*",
+    "@openremote/widget-table": "workspace:*",
     "@rsbuild/core": "~1.7.5",
     "@rsdoctor/rspack-plugin": "~1.5.13",
     "@rspack/core": "~2.1.10"

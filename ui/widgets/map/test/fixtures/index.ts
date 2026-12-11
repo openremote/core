@@ -26,7 +26,6 @@ import {
   type Locator,
   withPage,
 } from "@openremote/test";
-import type { Asset } from "@openremote/model";
 import { mapSettings } from "./data/assets";
 
 const MAPLIBRE_DIST = path.resolve(__dirname, "../../../../../node_modules/maplibre-gl/dist");
@@ -45,13 +44,6 @@ export class MapBackend {
         body: fs.readFileSync(path.join(MAPLIBRE_DIST, path.basename(new URL(request.url()).pathname))),
       })
     );
-  }
-
-  /**
-   * Answers every asset query with the given assets.
-   */
-  async serveAssets(assets: Asset[]) {
-    await this.page.route("**/api/master/asset/query", (route) => route.fulfill({ json: assets }));
   }
 
   /**

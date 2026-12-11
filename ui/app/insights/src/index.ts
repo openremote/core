@@ -21,13 +21,20 @@ import { type AppConfig, appReducer, OrApp, type PageProvider, type RealmAppConf
 import { pageViewProvider } from "./pages/page-view";
 import type { ManagerAppConfig } from "@openremote/model";
 import themeCss from "@openremote/theme";
-import { configureWidgetTranslations, installSharedModules, widgetRegistry } from "@openremote/widget-host";
+import {
+  configureWidgetTranslations,
+  installSharedModules,
+  realmWidgetFilter,
+  widgetRegistry,
+} from "@openremote/widget-host";
 
 declare const MANAGER_URL: string | undefined;
 
 // Before the page loads any ES module, as it adds the import map widgets resolve shared modules with
 installSharedModules();
+// The widgets built with the app, then those the deployment adds, which replace built ones with the same id
 widgetRegistry.loadIndex("widgets/index.json");
+widgetRegistry.loadIndex((MANAGER_URL ?? "") + "/api/master/widget");
 
 const rootReducer = combineReducers({
   app: appReducer,
@@ -89,6 +96,7 @@ fetch(configURL)
 
     appConfig.manager.configureTranslationsOptions = configureWidgetTranslations;
     orApp.managerConfig = appConfig.manager;
+    widgetRegistry.filter = realmWidgetFilter(appConfig.realms);
 
     orApp.appConfigProvider = (manager) => {
       // Configure app config

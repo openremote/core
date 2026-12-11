@@ -1,0 +1,40 @@
+{
+  "id": "barchart",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-barchart",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-barchart-settings",
+  "displayName": "barchart:displayName",
+  "displayIcon": "chart-bar",
+  "minColumnWidth": 2,
+  "minColumnHeight": 2,
+  "defaultConfig": {
+    "attributeRefs": [],
+    "attributeColors": [],
+    "attributeSettings": {},
+    "datapointQuery": {
+      "type": "interval"
+    },
+    "chartOptions": {
+      "options": {
+        "scales": {
+          "y": {},
+          "y1": {}
+        }
+      }
+    },
+    "showTimestampControls": false,
+    "defaultTimeWindowKey": "Day",
+    "defaultTimePrefixKey": "this",
+    "defaultInterval": "auto",
+    "showLegend": true,
+    "stacked": false,
+    "decimals": 2
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

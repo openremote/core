@@ -19,10 +19,13 @@
 import { html, type PropertyValues } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { when } from "lit/directives/when.js";
-import manager from "@openremote/core";
 import type { Asset, Attribute, AttributeRef } from "@openremote/model";
-import { isAxiosError } from "@openremote/rest";
-import { OrWidget, type AssetWidgetConfig } from "@openremote/widget-api";
+import {
+  type AssetWidgetConfig,
+  getAssetAttributes,
+  OrWidget,
+  queryAssetsByAttributeRefs,
+} from "@openremote/widget-api";
 import "@openremote/or-translate";
 import "@openremote/or-attribute-card";
 import "@openremote/or-components/or-loading-indicator";
@@ -32,26 +35,6 @@ export interface KpiWidgetConfig extends AssetWidgetConfig {
   decimals: number;
   deltaFormat: "absolute" | "percentage";
   showTimestampControls: boolean;
-}
-
-async function fetchAssets(attributeRefs: AttributeRef[]): Promise<Asset[]> {
-  try {
-    const response = await manager.rest.api.AssetResource.queryAssets({
-      ids: attributeRefs.map((ref) => ref.id!),
-      select: { attributes: attributeRefs.map((ref) => ref.name!) },
-      realm: { name: manager.displayRealm },
-    });
-    return response.data;
-  } catch (e) {
-    console.error(e);
-    if (isAxiosError(e) && e.message === "Network Error") {
-      throw new Error("youAreOffline");
-    }
-    if (isAxiosError(e) && e.code === "ECONNABORTED") {
-      throw new Error("noAttributeDataTimeout");
-    }
-    return [];
-  }
 }
 
 @customElement("or-widget-kpi")
@@ -91,16 +74,10 @@ export class KpiWidget extends OrWidget<KpiWidgetConfig> {
     }
     this._loading = true;
     this._error = undefined;
-    fetchAssets(attributeRefs)
+    queryAssetsByAttributeRefs(attributeRefs)
       .then((assets) => {
         this.loadedAssets = assets;
-        this.assetAttributes = attributeRefs
-          .map((ref) => {
-            const assetIndex = assets.findIndex((asset) => asset.id === ref.id);
-            const attribute = assets[assetIndex]?.attributes?.[ref.name!];
-            return attribute ? [assetIndex, attribute] : undefined;
-          })
-          .filter((indexAndAttr) => !!indexAndAttr) as [number, Attribute<unknown>][];
+        this.assetAttributes = getAssetAttributes(assets, attributeRefs).filter(([index]) => index >= 0);
       })
       .catch((e) => {
         this._error = e.message;

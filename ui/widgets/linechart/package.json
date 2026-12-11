@@ -17,19 +17,19 @@
   "author": "OpenRemote",
   "repository": "https://github.com/openremote/core",
   "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "lodash.debounce": "^4.0.8"
+  },
   "peerDependencies": {
-    "@openremote/core": "1.28.0-snapshot",
     "@openremote/model": "1.28.0-snapshot",
     "@openremote/or-chart": "1.28.0-snapshot",
     "@openremote/or-components": "1.28.0-snapshot",
     "@openremote/or-icon": "1.28.0-snapshot",
     "@openremote/or-translate": "1.28.0-snapshot",
-    "@openremote/rest": "1.28.0-snapshot",
     "@openremote/widget-api": "1.28.0-snapshot",
     "lit": "^3.3.1"
   },
   "devDependencies": {
-    "@openremote/core": "workspace:*",
     "@openremote/model": "workspace:*",
     "@openremote/or-chart": "workspace:*",
     "@openremote/or-components": "workspace:*",
@@ -37,7 +37,6 @@
     "@openremote/or-icon": "workspace:*",
     "@openremote/or-translate": "workspace:*",
     "@openremote/or-vaadin-components": "workspace:*",
-    "@openremote/rest": "workspace:*",
     "@openremote/util": "workspace:*",
     "@openremote/widget-api": "workspace:*",
     "@openremote/widget-host": "workspace:*",
@@ -45,7 +44,6 @@
     "@rspack/core": "~2.1.10",
     "@types/lodash.debounce": "^4",
     "lit": "^3.3.1",
-    "lodash.debounce": "^4.0.8",
     "moment": "^2.31.0"
   },
   "publishConfig": {

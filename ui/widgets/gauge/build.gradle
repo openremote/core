@@ -1,0 +1,16 @@
+tasks.register('clean', Delete) {
+  delete layout.buildDirectory
+}
+
+tasks.register('prepareUi') {
+  dependsOn clean, npmPrepare
+}
+
+tasks.register('publishUi') {
+  dependsOn clean, npmPublish
+}
+
+tasks.register('npmTest', Exec) {
+  dependsOn getYarnInstallTask()
+  commandLine npmCommand("yarn"), "run", "test"
+}

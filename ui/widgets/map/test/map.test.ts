@@ -34,22 +34,27 @@ const textCases = [
 ];
 
 for (const { notes, textColors, color } of textCases) {
-  ct(`should color the marker ${color} when the text attribute is "${notes}"`, async ({ mount, mapBackend }) => {
-    await mapBackend.serveMap();
-    await mapBackend.serveAssets([thing(notes)]);
-    const widgetConfig = { ...notesConfig, textColors };
+  ct(
+    `should color the marker ${color} when the text attribute is "${notes}"`,
+    async ({ mount, shared, mapBackend }) => {
+      await shared.readyManager();
+      await mapBackend.serveMap();
+      await shared.serveAssetQuery([thing(notes)]);
+      const widgetConfig = { ...notesConfig, textColors };
 
-    const widget = await mount(MapWidget, { props: { widgetConfig } });
+      const widget = await mount(MapWidget, { props: { widgetConfig } });
 
-    const marker = mapBackend.getMarkerIcons(widget);
-    await expect(marker).toBeVisible();
-    await expect.poll(() => getHexColor(marker)).toBe(color);
-  });
+      const marker = mapBackend.getMarkerIcons(widget);
+      await expect(marker).toBeVisible();
+      await expect.poll(() => getHexColor(marker)).toBe(color);
+    }
+  );
 }
 
-ct("should show no marker before an attribute is picked", async ({ mount, mapBackend }) => {
+ct("should show no marker before an attribute is picked", async ({ mount, shared, mapBackend }) => {
+  await shared.readyManager();
   await mapBackend.serveMap();
-  await mapBackend.serveAssets([thing("example1")]);
+  await shared.serveAssetQuery([thing("example1")]);
   const widgetConfig = { ...notesConfig, attributeName: undefined };
 
   const widget = await mount(MapWidget, { props: { widgetConfig } });
@@ -62,7 +67,8 @@ ct(
   "should offer the default text thresholds once a text attribute is picked",
   async ({ mount, shared, mapBackend }) => {
     await shared.locales();
-    await mapBackend.serveAssets([thing()]);
+    await shared.readyManager();
+    await shared.serveAssetQuery([thing()]);
     const widgetConfig = structuredClone(defaultConfig);
     const changes: MapWidgetConfig[] = [];
     // Outside the mount() call, as an import named inside it is bundled into the page as a component
