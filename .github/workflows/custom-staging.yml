@@ -8,8 +8,6 @@
 # Without such an entry the deployment job is skipped, use custom-deploy.yml for manual deployments. An entry without
 # an environment, e.g. { "push": { "main": { "deploy": {} } } }, only uses '.ci_cd/env/.env' and secrets without an
 # environment prefix.
-#
-# The calling workflow must not use the same concurrency group as this workflow, GitHub cancels the run as a deadlock.
 # ---------------------------------------------------------------------------------------------------------------------
 
 name: Custom staging
@@ -21,7 +19,8 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # In a called workflow github.workflow is the caller's name, the prefix keeps this group apart from the caller's
+  group: custom-staging-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
