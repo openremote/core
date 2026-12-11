@@ -756,7 +756,9 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     if (target != null && owner != null) {
       gatewayService.assetIdGatewayIdMap.put(target.id, owner.id)
     }
-    [owner, attacker].findAll { it != null && gatewayService.isLocallyRegisteredGateway(it.id) }.each {
+    [owner, attacker].findAll {
+      it != null && gatewayService.isLocallyRegisteredGateway(it.id)
+    }.each {
       gatewayService.deleteGatewayUntilFinished(it.id).completion().join()
     }
 
