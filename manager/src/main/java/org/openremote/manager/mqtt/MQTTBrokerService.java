@@ -121,6 +121,8 @@ public class MQTTBrokerService extends RouteBuilder
   protected TimerService timerService;
   protected AssetProcessingService assetProcessingService;
   protected List<MQTTHandler> customHandlers = new ArrayList<>();
+  // Handlers whose init completed, in initialization order; only these are stopped
+  protected List<MQTTHandler> initializedHandlers = new ArrayList<>();
   protected ConcurrentMap<String, RemotingConnection> clientIDConnectionMap =
       new ConcurrentHashMap<>();
   protected ConcurrentMap<String, RemotingConnection> connectionIDConnectionMap =
@@ -287,6 +289,7 @@ public class MQTTBrokerService extends RouteBuilder
     for (MQTTHandler handler : customHandlers) {
       try {
         handler.init(container, serverConfiguration);
+        initializedHandlers.add(handler);
       } catch (Exception e) {
         LOG.log(
             WARNING,
@@ -457,20 +460,27 @@ public class MQTTBrokerService extends RouteBuilder
   @Override
   public void stop(Container container) throws Exception {
 
-    userAssetDisconnectDebouncer.cancelAll(true);
+    if (userAssetDisconnectDebouncer != null) {
+      userAssetDisconnectDebouncer.cancelAll(true);
+    }
 
-    server.stop();
-    LOG.log(DEBUG, "Stopped MQTT broker");
+    // The broker does not exist yet when startup fails before start, e.g. in a handler's init
+    if (server != null) {
+      server.stop();
+      LOG.log(DEBUG, "Stopped MQTT broker");
+    }
 
     stopHandlers();
   }
 
   /**
-   * Stops the selected handlers in reverse priority order; an exception from one handler is logged
-   * and does not prevent the others from stopping.
+   * Stops the handlers whose init completed, once and in reverse initialization order; an exception
+   * from one handler is logged and does not prevent the others from stopping.
    */
   protected void stopHandlers() {
-    customHandlers
+    List<MQTTHandler> handlersToStop = initializedHandlers;
+    initializedHandlers = new ArrayList<>();
+    handlersToStop
         .reversed()
         .forEach(
             handler -> {

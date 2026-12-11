@@ -64,6 +64,39 @@ class MQTTHandlerReplacementTest extends Specification {
     ]
   }
 
+  def "when a handler's init fails before the broker starts, only the handlers initialized before it stop, once in reverse order"() {
+    given: "two handlers, a handler whose init fails and a handler after it"
+    def events = []
+    def first = new BuiltInHandler(events: events)
+    def second = new PeerHandler(events: events)
+    def failing = new FailingInitHandler(events: events)
+    def last = new SelfReplacingHandler(events: events)
+    def broker = new MQTTBrokerService()
+    def container = Stub(Container)
+    def configuration = Stub(Configuration)
+    broker.userAssetDisconnectDebouncer = Stub(Debouncer)
+    broker.customHandlers = [first, second, failing, last]
+
+    when: "the handlers are initialized"
+    broker.initHandlers(container, configuration)
+
+    then: "the failure propagates"
+    thrown(IllegalStateException)
+
+    when: "the container rolls back startup by stopping the broker, which was never started, and stops it again"
+    broker.stop(container)
+    broker.stop(container)
+
+    then: "the initialized handlers stop once in reverse order, and the failing and later handlers do not stop"
+    events == [
+      [first, "init"],
+      [second, "init"],
+      [failing, "init"],
+      [second, "stop"],
+      [first, "stop"]
+    ]
+  }
+
   def "a handler that extends another without declaring it runs alongside its parent"() {
     given:
     def parent = new BuiltInHandler(events: [])
@@ -168,6 +201,14 @@ class MQTTHandlerReplacementTest extends Specification {
     @Override
     int getPriority() {
       10
+    }
+  }
+
+  static class FailingInitHandler extends RecordingHandler {
+    @Override
+    void init(Container container, Configuration serverConfiguration) {
+      super.init(container, serverConfiguration)
+      throw new IllegalStateException("init failed")
     }
   }
 
