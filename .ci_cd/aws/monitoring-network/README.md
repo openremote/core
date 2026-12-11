@@ -8,7 +8,8 @@ one connection; no per-environment enable flag belongs here. Per-host access is
 Available: the customer provisioning role, customer peering/routes template and central
 return-routes template, plus read-only configuration lookup and network inspection.
 Central IAM templates are maintained in infrastructure. The manual core workflow
-inspects both accounts; network Preview/Apply and live inspection validation remain pending.
+inspects both accounts and can create unexecuted change sets. Apply and live change-set
+validation remain pending.
 Do not run a live migration from this directory yet.
 
 ## Provisioning ownership
@@ -195,10 +196,11 @@ lookup nor a parameter update authorizes skipping review of eventual change sets
 
 [Monitoring Network](../../../.github/workflows/monitoring-network.yml) is manually
 run in `openremote/core`, using the protected `monitoring-network` environment and
-one input: `ACCOUNT_NAME`. It reads configuration once, then authenticates separately
+`ACCOUNT_NAME` and `ACTION` inputs. Select **inspect** for this read-only check
+(the default action is **preview**, described below). It reads configuration once, then authenticates separately
 as the customer and central provisioning roles and inspects their network resources.
-There is no action selector, automatic push/PR trigger or customer caller yet.
-**No change set, peering operation, route write or host restart is performed.**
+There is no automatic push/PR trigger, Apply action or customer caller yet.
+**The inspect action performs no change set, peering operation, route write or host restart.**
 
 Before the first inspection:
 
@@ -217,7 +219,7 @@ Before the first inspection:
    manual dispatch. No AWS resources need to be removed before running this inspection.
 
 In core's **Actions → Monitoring Network → Run workflow**, select the reviewed revision,
-enter the approved connection name, and approve the environment job if required.
+enter the approved connection name, select **inspect**, and approve the environment job if required.
 Read the configuration and network sections in the run summary. Download the artifacts
 if any review reason needs investigation:
 
@@ -230,11 +232,11 @@ if any review reason needs investigation:
 
 Interpret the result as follows:
 
-| Result                           | Operator response                                                                                                                                                            |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authentication or AWS read fails | Check the named role/read and deployed trust/policy. The job stops; failure is never interpreted as an absent resource.                                                      |
-| `review_required` (red workflow) | Read `blockers`, `peerings` and `relevant_routes` in the report. Resolve ownership/conflicts or prepare an explicit migration. Nothing was changed.                          |
-| `inspection_passed`              | No conflict was found within the inspected scope. Continue to separately reviewed change-set implementation; this is not approval to Apply or proof of working connectivity. |
+| Result                           | Operator response                                                                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication or AWS read fails | Check the named role/read and deployed trust/policy. The job stops; failure is never interpreted as an absent resource.                                  |
+| `review_required` (red workflow) | Read `blockers`, `peerings` and `relevant_routes` in the report. Resolve ownership/conflicts or prepare an explicit migration. Nothing was changed.      |
+| `inspection_passed`              | No conflict was found within the inspected scope. Select Preview to propose change sets; this is not approval to Apply or proof of working connectivity. |
 
 For an existing manually created connection, `peering_outside_configured_stack` and
 `route_outside_configured_stack` are expected. A central-requested peering also reports
@@ -275,6 +277,66 @@ deletion. This is not a full CloudFormation drift check. It does not validate te
 contents, SGs/NACLs, subnet coverage, DNS, IPv6 connectivity, quotas, acceptance-role
 permissions or packet delivery. Reads are sequential snapshots, not an atomic view;
 future Preview/Apply must re-read state before proposing or executing changes.
+
+## Preview without execution
+
+In the same workflow, select **preview** (the default) and the approved connection name.
+Inspection runs first. Any inspection blocker stops the workflow **before** CreateChangeSet;
+there is no migration override. In particular, leave an existing manual peering and its
+routes in place: preview will report the same migration requirements as inspection.
+
+When inspection passes, the workflow creates a customer change set from the repository's
+source template and exact resolved parameters. It then proposes central return routes
+when the customer stack has a verified active peering output and the customer proposal
+does not change that peering. Otherwise it reports `pending_customer_peering`, with the
+intended central tables and destination recorded in `monitoring-route-intent.json`.
+It never substitutes the old manual peering or a fabricated ID.
+
+Both provisioning roles are authenticated again before their preview steps. The Bash
+script re-inspects that side before requesting a proposal; the opposite side remains
+this run's earlier observation. Runs for the same connection are serialized with
+cancellation disabled. This does not lock out console users or other repositories.
+Future Apply must revalidate both sides and create fresh change sets.
+
+The summary lists each side's result and proposed resource actions/replacements:
+
+| Result                     | Meaning                                                                                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `changes_available`        | A change set is available in CloudFormation for review; nothing was executed.                                                            |
+| `no_changes`               | CloudFormation reported the recognized empty-update result. The failed/empty change-set record is retained as evidence.                  |
+| `pending_customer_peering` | Central route intent is shown; its actual change set must wait for the customer peering resulting from a separately approved deployment. |
+| `preview_incomplete`       | A request/read failed or was interrupted. Inspect the printed stack/change-set name and retained AWS response before retrying.           |
+
+Download `monitoring-preview-<run>-<attempt>` for parameters, before-preview inventories,
+CloudFormation responses and the concise results (seven-day retention). Open the named
+change sets in the appropriate accounts' CloudFormation consoles and inspect resource
+actions and replacement details. A successful preview does not test acceptance-role
+permissions, resource creation or connectivity. **Do not execute these preview change
+sets manually; the Apply operation and migration are not yet ready.** Both provisioning
+roles need the scoped LanguageExtensions permission described below.
+
+Creating a change set writes CloudFormation metadata. For a new stack it also leaves an
+empty `REVIEW_IN_PROGRESS` stack; existing stacks retain their running resources.
+See [AWS change-set behavior](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/create-change-set.html).
+No automatic cleanup is performed. To discard a reviewed proposal, delete that exact
+change set in CloudFormation. To retry a fresh CREATE preview, an authorized operator
+must inspect and delete the **empty placeholder stack** first: confirm the exact
+account/name, `REVIEW_IN_PROGRESS` status and empty Resources tab. Routine workflow roles
+have no DeleteStack permission. Never delete an installed or unrelated stack for this
+purpose. Pending/busy/failed stacks are blocked rather than silently reused or repaired.
+
+Live validation after review/merge:
+
+1. Run Preview against the existing manual connection. Expect the same three migration
+   blockers, no new change set, and unchanged telemetry.
+2. Use an approved disposable connection with separate IAM scopes, stack names and SSM
+   parameter, with no existing peering or matching routes. Expect a customer CREATE
+   proposal and central `pending_customer_peering`. Inspect the proposal and confirm
+   no EC2 peering/routes were created. Do not remove the working manual connection to
+   make this test pass.
+3. Discard the disposable proposal and empty placeholder explicitly. Later, once Apply
+   is implemented and validated on that connection, test unchanged UPDATE previews,
+   central proposals and replacement reporting before scheduling the real migration.
 
 ## Identities and ownership
 
@@ -346,6 +408,12 @@ are non-secret but are approval boundaries: changing them can broaden permission
 
 ## Permission boundaries and limits
 
+- `Fn::ForEach` uses AWS's managed `LanguageExtensions` transform. Both provisioning
+  roles also allow `cloudformation:CreateChangeSet` on the exact regional
+  `arn:aws:cloudformation:<region>:aws:transform/LanguageExtensions` resource. This
+  supplements the stack-scoped permission; it does not grant other transforms or stacks.
+  Existing IAM stacks must be updated from the corrected templates before Preview.
+  See [AWS transform authorization](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/control-access-with-iam.html).
 - Network inspection is read-only across the customer account in the selected region;
   EC2 Describe operations require resource `*`. This is not limited to one VPC.
 - CloudFormation operations are scoped to one exact stack name. Create/update use
@@ -460,6 +528,44 @@ Restrict this access to the centrally controlled provisioning workflow. A custom
 stack name alone does not restrict direct EC2 writes to one customer's CIDR. Keep this
 permission review separate from the acceptance role and from the route-only template.
 
+## One-time migration sequence (not ready to execute)
+
+The target is a customer-requested, CloudFormation-owned connection. An existing manual
+connection is not adopted or deleted by Preview. This is the sequence to finalize after
+Apply and disposable create/update/recovery tests are available:
+
+1. **Prepare while the current connection is healthy.** Save both accounts' exact peering
+   endpoints, route destinations/targets and ownership. Verify subnet coverage, SG
+   references tied to the peering, application health and fresh telemetry from both
+   environments. Preserve the standard developers-VPC peering and unrelated routes.
+2. **Review the replacement and fallback together.** Confirm the approved role/stack/table
+   configuration and disposable tests. Write exact connection-specific removal and
+   restoration commands from the fresh inventory, including permissions to accept a
+   replacement peering and restore both route directions. A recreated fallback peering
+   gets a new ID: do not replay routes pointing to the deleted ID.
+3. **Agree the shared monitoring interruption window.** This affects staging and production
+   using that VPC. Brief telemetry gaps are acceptable; application/developers-VPC
+   connectivity must remain intact. Do not start until the tested Apply operation and
+   restoration procedure are ready and reviewed.
+4. **Remove only the inventoried manual connection.** Using an authorized operator session,
+   remove its exact matching routes from both sides and then the old peering. Re-inspect
+   both accounts; do not broaden cleanup to other routes or peerings if a blocker remains.
+5. **Preview and deploy the reviewed replacement.** First propose/review the customer
+   peering and routes. The future Apply operation will deploy the customer stack, verify
+   its output and connection state, then propose/review and deploy central return routes.
+   Central preview is initially pending because the replacement peering ID does not exist.
+6. **Verify and close the window.** Check all intended routes and subnet paths, fresh logs,
+   metrics and application scrape health in both environments, and unchanged application
+   and developers-VPC connectivity. Check traces only if a sender is active. An unchanged
+   rerun must preserve peering identity and route targets.
+
+On partial failure, inspect CloudFormation events and both accounts before acting.
+Do not overwrite a managed route with a manual fallback. Decide whether to finish the
+failed side or explicitly remove the new integration's resources before restoring the
+saved topology with its current peering ID. There is no automatic cross-account rollback.
+Keep the exact recovery commands and customer inventory in the operator's migration
+record; this generic runbook deliberately contains no customer resource IDs.
+
 ## Validation and next steps
 
 From the core repository root, with Bash, jq and `timeout` available on `PATH`:
@@ -467,13 +573,14 @@ From the core repository root, with Bash, jq and `timeout` available on `PATH`:
 ```sh
 bash -n .ci_cd/aws/monitoring-network/connection.sh
 bash -n .ci_cd/aws/monitoring-network/inspect.sh
-shellcheck .ci_cd/aws/monitoring-network/connection.sh .ci_cd/aws/monitoring-network/inspect.sh
+bash -n .ci_cd/aws/monitoring-network/preview.sh
+shellcheck .ci_cd/aws/monitoring-network/connection.sh .ci_cd/aws/monitoring-network/inspect.sh .ci_cd/aws/monitoring-network/preview.sh
 uv run --no-project --with-requirements .ci_cd/aws/monitoring-network/tests/requirements.txt python -B -m unittest discover -s .ci_cd/aws/monitoring-network/tests -v
 uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-*.yml
 go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes= .github/workflows/monitoring-network.yml
 ```
 
-Python offline tests exercise the Bash readers with a fake AWS CLI, check the jq report
+Python offline tests exercise Bash inspection/preview with a fake AWS CLI, check the jq report
 and workflow summaries, and protect the intended trust, permission and resource boundaries.
 These tests do not need AWS credentials or access. ShellCheck checks the scripts; lint
 validates the CloudFormation schema. They do not prove AWS authorization, SCPs, the provider's

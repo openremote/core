@@ -67,8 +67,14 @@ class CustomerRoleTest(unittest.TestCase):
             values = statement["Action"]
             values = [values] if isinstance(values, str) else values
             if any(a.startswith("cloudformation:") for a in values):
-                self.assertEqual(statement["Resource"], {"Fn::Sub": STACK_ARN})
+                if statement["Sid"] == "PreviewLanguageExtensions":
+                    self.assertEqual(values, ["cloudformation:CreateChangeSet"])
+                    self.assertEqual(statement["Resource"], {"Fn::Sub":
+                        "arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/LanguageExtensions"})
+                else:
+                    self.assertEqual(statement["Resource"], {"Fn::Sub": STACK_ARN})
                 actions.update(values)
+        self.assertIn("PreviewLanguageExtensions", self.by_sid)
         self.assertIn("cloudformation:CreateChangeSet", actions)
         self.assertIn("cloudformation:ExecuteChangeSet", actions)
         self.assertIn("cloudformation:DeleteChangeSet", actions)
