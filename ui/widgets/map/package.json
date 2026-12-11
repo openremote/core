@@ -1,0 +1,47 @@
+{
+  "name": "@openremote/widget-map",
+  "version": "1.28.0-snapshot",
+  "description": "Map widget for OpenRemote Insights",
+  "exports": {
+    "./widget.json": "./build/dist/widget.json",
+    "./*": "./build/dist/*"
+  },
+  "files": [
+    "build/dist/**"
+  ],
+  "scripts": {
+    "build": "rspack build",
+    "watch": "rspack build --watch --mode development",
+    "prepack": "rspack build"
+  },
+  "author": "OpenRemote",
+  "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
+  "peerDependencies": {
+    "@openremote/core": "1.28.0-snapshot",
+    "@openremote/model": "1.28.0-snapshot",
+    "@openremote/or-map": "1.28.0-snapshot",
+    "@openremote/or-mwc-components": "1.28.0-snapshot",
+    "@openremote/or-translate": "1.28.0-snapshot",
+    "@openremote/widget-api": "1.28.0-snapshot",
+    "lit": "^3.3.1"
+  },
+  "devDependencies": {
+    "@openremote/core": "workspace:*",
+    "@openremote/model": "workspace:*",
+    "@openremote/or-dashboard-builder": "workspace:*",
+    "@openremote/or-map": "workspace:*",
+    "@openremote/or-mwc-components": "workspace:*",
+    "@openremote/or-translate": "workspace:*",
+    "@openremote/or-vaadin-components": "workspace:*",
+    "@openremote/util": "workspace:*",
+    "@openremote/widget-api": "workspace:*",
+    "@openremote/widget-host": "workspace:*",
+    "@rspack/cli": "~2.1.10",
+    "@rspack/core": "~2.1.10",
+    "lit": "^3.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

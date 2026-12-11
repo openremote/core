@@ -37,6 +37,7 @@ export class OrWidgetView extends OrElement {
       css`
         :host {
           display: block;
+          height: 100%;
         }
         [part="placeholder"] {
           display: flex;

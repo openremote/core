@@ -48,11 +48,9 @@ import { i18next, translate } from "@openremote/or-translate";
 import { DashboardKeyEmitter } from "./or-dashboard-keyhandler";
 import type { OrDashboardPreview } from "./or-dashboard-preview";
 import type { WidgetManifest } from "./util/or-widget";
-import { ChartWidget } from "./widgets/chart-widget";
 import { GaugeWidget } from "./widgets/gauge-widget";
 import { type IntervalSelectEvent, intervalToMillis } from "./controls/dashboard-refresh-controls";
 import { ImageWidget } from "./widgets/image-widget";
-import { MapWidget } from "./widgets/map-widget";
 import { AttributeInputWidget } from "./widgets/attribute-input-widget";
 import { TableWidget } from "./widgets/table-widget";
 import { GatewayWidget } from "./widgets/gateway-widget";
@@ -255,8 +253,6 @@ export function registerWidgetTypes() {
   widgetTypes.set("gateway", GatewayWidget.getManifest());
   widgetTypes.set("gauge", GaugeWidget.getManifest());
   widgetTypes.set("image", ImageWidget.getManifest());
-  widgetTypes.set("linechart", ChartWidget.getManifest());
-  widgetTypes.set("map", MapWidget.getManifest());
   widgetTypes.set("table", TableWidget.getManifest());
   // Widget types the app loads through the widget host; one with a built-in id replaces the built-in type
   widgetRegistry.getManifests().forEach((manifest) => widgetTypes.set(manifest.id, toBuilderManifest(manifest)));

@@ -16,74 +16,72 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type TemplateResult } from "lit";
+import { css, html } from "lit";
 import { customElement } from "lit/decorators.js";
-import { AssetWidgetSettings } from "../util/or-asset-widget";
-import type { OrVaadinToggle } from "@openremote/or-vaadin-components/or-vaadin-toggle";
-import type { MapWidgetConfig } from "../widgets/map-widget";
-import { type LngLatLike, type MapMarkerColours, LngLat } from "@openremote/or-map";
-import "../panels/assettypes-panel";
-import "../panels/thresholds-panel";
 import { when } from "lit/directives/when.js";
+import manager from "@openremote/core";
+import { LngLat, type LngLatLike, type MapMarkerColours } from "@openremote/or-map";
+import { showSnackbar } from "@openremote/or-mwc-components/or-mwc-snackbar";
+import { WidgetSettings } from "@openremote/widget-api";
 import type {
+  AssetAllOfTypeSwitchEvent,
   AssetIdsSelectEvent,
   AssetTypeSelectEvent,
-  AssetAllOfTypeSwitchEvent,
   AssetTypesFilterConfig,
   AttributeNamesSelectEvent,
-} from "../panels/assettypes-panel";
-import manager from "@openremote/core";
-import { showSnackbar } from "@openremote/or-mwc-components/or-mwc-snackbar";
-import type { BoolColorsChangeEvent, TextColorsChangeEvent, ThresholdChangeEvent } from "../panels/thresholds-panel";
+} from "@openremote/or-dashboard-builder/panels/assettypes-panel";
+import type {
+  BoolColorsChangeEvent,
+  TextColorsChangeEvent,
+  ThresholdChangeEvent,
+} from "@openremote/or-dashboard-builder/panels/thresholds-panel";
 import type { OrVaadinNumberField } from "@openremote/or-vaadin-components/or-vaadin-number-field";
 import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaadin-text-field";
+import type { OrVaadinToggle } from "@openremote/or-vaadin-components/or-vaadin-toggle";
+import type { MapWidgetConfig } from "./index";
 
-const styling = css`
-  .switchMwcInputContainer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-`;
+const FILTER_CONFIG: AssetTypesFilterConfig = {
+  assets: {
+    enabled: true,
+    multi: true,
+    allOfTypeOption: true,
+  },
+  attributes: {
+    enabled: true,
+    valueTypes: [
+      "boolean",
+      "number",
+      "integer",
+      "positiveInteger",
+      "positiveNumber",
+      "negativeInteger",
+      "negativeNumber",
+      "text",
+    ],
+  },
+};
 
-@customElement("map-settings")
-export class MapSettings extends AssetWidgetSettings {
-  protected static _allowedValueTypes = [
-    "boolean",
-    "number",
-    "integer",
-    "positiveInteger",
-    "positiveNumber",
-    "negativeInteger",
-    "negativeNumber",
-    "text",
-  ];
-
-  protected static _config: AssetTypesFilterConfig = {
-    assets: {
-      enabled: true,
-      multi: true,
-      allOfTypeOption: true,
-    },
-    attributes: {
-      enabled: true,
-      valueTypes: MapSettings._allowedValueTypes,
-    },
-  };
-
-  protected widgetConfig!: MapWidgetConfig;
-
+/** Uses `settings-panel`, `assettypes-panel`, `thresholds-panel` and the `or-vaadin-*` fields, which the dashboard builder defines. */
+@customElement("or-widget-map-settings")
+export class MapSettings extends WidgetSettings<MapWidgetConfig> {
   static get styles() {
-    return [...super.styles, styling];
+    return [
+      css`
+        .switchMwcInputContainer {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+      `,
+    ];
   }
 
-  protected render(): TemplateResult {
+  protected render() {
+    const center = this.widgetConfig.center ? Object.values(this.widgetConfig.center) : undefined;
     return html`
       <div>
-        <!-- Map settings -->
         <settings-panel displayName="configuration.mapSettings" expanded="${true}">
           <div style="display: flex; flex-direction: column; gap: 8px;">
-            <!-- Zoom level -->
             <or-vaadin-number-field
               value=${this.widgetConfig.zoom}
               min="0"
@@ -92,12 +90,12 @@ export class MapSettings extends AssetWidgetSettings {
               <or-translate slot="label" value="dashboard.zoom"></or-translate>
             </or-vaadin-number-field>
             <or-vaadin-text-field
-              value=${this.widgetConfig.center ? Object.values(this.widgetConfig.center)[0] + ", " + Object.values(this.widgetConfig.center)[1] : undefined}
+              value=${center ? center[0] + ", " + center[1] : undefined}
               @change=${(ev: Event) => this.onCenterUpdate(ev)}
             >
               <or-translate slot="label" value="dashboard.center"></or-translate>
             </or-vaadin-text-field>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div class="switchMwcInputContainer">
               <span><or-translate value="dashboard.showGeoJson"></or-translate></span>
               <or-vaadin-toggle
                 ?checked="${this.widgetConfig.showGeoJson}"
@@ -107,12 +105,11 @@ export class MapSettings extends AssetWidgetSettings {
           </div>
         </settings-panel>
 
-        <!-- Panel where Asset type and the selected attribute can be customized -->
         <settings-panel displayName="attributes" expanded="${true}">
           <assettypes-panel
             .assetType="${this.widgetConfig.assetType}"
             .attributeNames="${[this.widgetConfig.attributeName]}"
-            .config="${MapSettings._config}"
+            .config="${FILTER_CONFIG}"
             .allOfType="${this.widgetConfig.allOfType}"
             .assetIds="${this.widgetConfig.assetIds}"
             @assettype-select="${(ev: AssetTypeSelectEvent) => this.onAssetTypeSelect(ev)}"
@@ -121,7 +118,6 @@ export class MapSettings extends AssetWidgetSettings {
             @attributenames-select="${(ev: AttributeNamesSelectEvent) => this.onAttributeNameSelect(ev)}"
           ></assettypes-panel>
 
-          <!-- Other settings like labels and units-->
           <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
             <div class="switchMwcInputContainer">
               <span><or-translate value="dashboard.showLabels"></or-translate></span>
@@ -142,7 +138,6 @@ export class MapSettings extends AssetWidgetSettings {
           </div>
         </settings-panel>
 
-        <!-- List of customizable thresholds -->
         ${when(
           this.widgetConfig.attributeName,
           () => html`
@@ -152,9 +147,9 @@ export class MapSettings extends AssetWidgetSettings {
                 .boolColors="${this.widgetConfig.boolColors}"
                 .textColors="${this.widgetConfig.textColors}"
                 .valueType="${this.widgetConfig.valueType}"
-                style="padding-bottom: 12px;"
                 .min="${this.widgetConfig.min}"
                 .max="${this.widgetConfig.max}"
+                style="padding-bottom: 12px;"
                 @threshold-change="${(ev: ThresholdChangeEvent) => this.onThresholdsChange(ev)}"
                 @bool-colors-change="${(ev: BoolColorsChangeEvent) => this.onBoolColorsChange(ev)}"
                 @text-colors-change="${(ev: TextColorsChangeEvent) => this.onTextColorsChange(ev)}"
@@ -181,10 +176,9 @@ export class MapSettings extends AssetWidgetSettings {
       return;
     }
     if (elem.value) {
-      const lngLatArr = elem.value.split(/[, ]/).filter((v) => !!v);
-      if (lngLatArr.length === 2) {
-        const value = new LngLat(Number.parseFloat(lngLatArr[0]), Number.parseFloat(lngLatArr[1]));
-        this.widgetConfig.center = value as LngLatLike;
+      const lngLat = elem.value.split(/[, ]/).filter((v) => !!v);
+      if (lngLat.length === 2) {
+        this.widgetConfig.center = new LngLat(Number.parseFloat(lngLat[0]), Number.parseFloat(lngLat[1])) as LngLatLike;
         this.notifyConfigUpdate();
       }
     } else {
@@ -230,42 +224,30 @@ export class MapSettings extends AssetWidgetSettings {
   }
 
   protected async onAttributeNameSelect(ev: AttributeNamesSelectEvent) {
-    const attrName = (ev.detail as string[])[0];
-    if (this.widgetConfig.attributeName !== attrName) {
-      this.widgetConfig.attributeName = attrName;
-
-      const queryAssets = async (ids?: string[]) => {
-        try {
-          const response = await manager.rest.api.AssetResource.queryAssets({
-            realm: { name: manager.displayRealm },
-            select: { attributes: [attrName, "location"] },
-            types: [this.widgetConfig.assetType!],
-            ids,
-            limit: ids?.length ?? 1,
-          });
-          this.widgetConfig.assetIds = ids?.length ? response.data.map((a) => a.id!) : [];
-          this.widgetConfig.valueType = response.data.length ? response.data[0].attributes![attrName].type : "text";
-          if (!response.data[0].attributes![attrName].type) {
-            throw new TypeError("Data does not contain property 'attributes' or 'type'.");
-          }
-        } catch (reason) {
-          console.error(reason);
-          if (reason instanceof TypeError) {
-            showSnackbar(undefined, "noAttributesToShow");
-          } else {
-            showSnackbar(undefined, "errorOccurred");
-          }
-        }
-      };
-
-      if (this.widgetConfig.allOfType) {
-        await queryAssets();
-      } else {
-        await queryAssets(this.widgetConfig.assetIds!);
-      }
-
-      this.notifyConfigUpdate();
+    const attributeName = (ev.detail as string[])[0];
+    if (this.widgetConfig.attributeName === attributeName) {
+      return;
     }
+    this.widgetConfig.attributeName = attributeName;
+    const ids = this.widgetConfig.allOfType ? undefined : this.widgetConfig.assetIds;
+    try {
+      const response = await manager.rest.api.AssetResource.queryAssets({
+        realm: { name: manager.displayRealm },
+        select: { attributes: [attributeName, "location"] },
+        types: [this.widgetConfig.assetType!],
+        ids,
+        limit: ids?.length ?? 1,
+      });
+      this.widgetConfig.assetIds = ids?.length ? response.data.map((asset) => asset.id!) : [];
+      this.widgetConfig.valueType = response.data.length ? response.data[0].attributes![attributeName].type : "text";
+      if (!response.data[0].attributes![attributeName].type) {
+        throw new TypeError("Data does not contain property 'attributes' or 'type'.");
+      }
+    } catch (e) {
+      console.error(e);
+      showSnackbar(undefined, e instanceof TypeError ? "noAttributesToShow" : "errorOccurred");
+    }
+    this.notifyConfigUpdate();
   }
 
   protected onShowLabelsToggle(ev: Event) {

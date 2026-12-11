@@ -1,0 +1,35 @@
+{
+  "id": "linechart",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-linechart",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-linechart-settings",
+  "displayName": "linechart:displayName",
+  "displayIcon": "chart-line",
+  "minColumnWidth": 2,
+  "minColumnHeight": 2,
+  "defaultConfig": {
+    "attributeRefs": [],
+    "attributeColors": [],
+    "datapointQuery": { "type": "lttb" },
+    "chartOptions": {
+      "options": {
+        "scales": {
+          "y": {},
+          "y1": {}
+        }
+      }
+    },
+    "showTimestampControls": false,
+    "defaultTimePresetKey": "this60Minutes",
+    "showLegend": true,
+    "showZoomBar": false,
+    "stacked": false
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

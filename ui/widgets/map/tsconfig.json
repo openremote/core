@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./build/tsconfig.tsbuildinfo",
+    "outDir": "./build/lib",
+    "rootDir": "src",
+    "noEmit": true,
+    "moduleResolution": "bundler"
+  },
+  "include": ["./src"],
+  "references": [
+    { "path": "../../component/core" },
+    { "path": "../../component/model" },
+    { "path": "../../component/or-dashboard-builder" },
+    { "path": "../../component/or-map" },
+    { "path": "../../component/or-mwc-components" },
+    { "path": "../../component/or-translate" },
+    { "path": "../../component/or-vaadin-components" },
+    { "path": "../../component/widget-api" }
+  ]
+}

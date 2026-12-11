@@ -28,6 +28,12 @@ import type { WidgetManifest } from "./util/or-widget";
 import { guard } from "lit/directives/guard.js";
 import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaadin-text-field";
 import { i18next, translate } from "@openremote/or-translate";
+// Editor elements that widget settings may use without defining them
+import "./util/settings-panel";
+import "./panels/assettypes-panel";
+import "./panels/attributes-chart-panel";
+import "./panels/attributes-panel";
+import "./panels/thresholds-panel";
 
 const tableStyle = require("@material/data-table/dist/mdc.data-table.css");
 

@@ -43,6 +43,8 @@
     "@openremote/util": "workspace:*",
     "@openremote/widget-example": "workspace:*",
     "@openremote/widget-kpi": "workspace:*",
+    "@openremote/widget-linechart": "workspace:*",
+    "@openremote/widget-map": "workspace:*",
     "@rspack/core": "~2.1.10"
   }
 }

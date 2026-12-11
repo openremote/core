@@ -1,0 +1,37 @@
+{
+  "id": "map",
+  "version": "1.28.0-snapshot",
+  "api": "^0.1.0",
+  "module": "./index.js",
+  "element": "or-widget-map",
+  "settingsModule": "./settings.js",
+  "settingsElement": "or-widget-map-settings",
+  "displayName": "map:displayName",
+  "displayIcon": "map",
+  "minColumnWidth": 2,
+  "minColumnHeight": 2,
+  "defaultConfig": {
+    "attributeRefs": [],
+    "showLabels": false,
+    "showUnits": false,
+    "showGeoJson": true,
+    "boolColors": { "type": "boolean", "false": "#ef5350", "true": "#4caf50" },
+    "textColors": [
+      ["example1", "#4caf50"],
+      ["example2", "#ef5350"]
+    ],
+    "thresholds": [
+      [0, "#4caf50"],
+      [75, "#ff9800"],
+      [90, "#ef5350"]
+    ],
+    "assetTypes": [],
+    "allOfType": true,
+    "assetIds": [],
+    "attributes": []
+  },
+  "translations": {
+    "en": "./locales/en.json",
+    "nl": "./locales/nl.json"
+  }
+}

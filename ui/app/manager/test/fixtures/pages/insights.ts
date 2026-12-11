@@ -245,7 +245,7 @@ export class InsightsPage implements BasePage {
    */
   getAttributeColors(): Promise<[{ id?: string; name?: string }, string][]> {
     return this.getWidgetSettings()
-      .locator("chart-settings, barchart-settings")
+      .locator("or-widget-linechart-settings, barchart-settings")
       .evaluate((el: any) => el?.widgetConfig?.attributeColors ?? []);
   }
 }

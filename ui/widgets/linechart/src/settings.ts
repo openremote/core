@@ -16,20 +16,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type TemplateResult } from "lit";
+import { css, html } from "lit";
 import { customElement, query } from "lit/decorators.js";
-import { WidgetSettings } from "../util/widget-settings";
-import "../panels/attributes-chart-panel";
-import "../util/settings-panel";
-import { i18next } from "@openremote/or-translate";
+import { when } from "lit/directives/when.js";
 import debounce from "lodash.debounce";
-import type { AttributesChartPanel } from "../panels/attributes-chart-panel";
-import type {
-  AttributeAction,
-  AttributeActionEvent,
-  AttributeReplaceEvent,
-  AttributesSelectEvent,
-} from "../panels/attributes-panel";
 import {
   type Asset,
   type AssetDatapointIntervalQuery,
@@ -38,55 +28,50 @@ import {
   type Attribute,
   type AttributeRef,
 } from "@openremote/model";
-import type { ChartWidgetConfig } from "../widgets/chart-widget";
-import type { OrVaadinToggle } from "@openremote/or-vaadin-components/or-vaadin-toggle";
-import { when } from "lit/directives/when.js";
-import type moment from "moment/moment";
 import { type ChartAttributeConfig, OrChart } from "@openremote/or-chart";
 import { getAssetDescriptorIconTemplate } from "@openremote/or-icon";
-import type { OrVaadinSelect, SelectItem } from "@openremote/or-vaadin-components/or-vaadin-select";
+import { i18next } from "@openremote/or-translate";
+import { WidgetSettings } from "@openremote/widget-api";
+import type { AttributesChartPanel } from "@openremote/or-dashboard-builder/panels/attributes-chart-panel";
+import type {
+  AttributeAction,
+  AttributeActionEvent,
+  AttributeReplaceEvent,
+  AttributesSelectEvent,
+} from "@openremote/or-dashboard-builder/panels/attributes-panel";
 import type { OrVaadinNumberField } from "@openremote/or-vaadin-components/or-vaadin-number-field";
+import type { OrVaadinSelect, SelectItem } from "@openremote/or-vaadin-components/or-vaadin-select";
+import type { OrVaadinToggle } from "@openremote/or-vaadin-components/or-vaadin-toggle";
+import type { LineChartWidgetConfig } from "./index";
+import { getSamplingOptions, getTimePrefixOptions, getTimeWindowOptions, parseTimePresetKey } from "./options";
 
-const styling = css`
-  .switch-container {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-`;
-
-@customElement("chart-settings")
-export class ChartSettings extends WidgetSettings {
+/**
+ * Uses `settings-panel`, `attributes-chart-panel` and the `or-vaadin-*` fields, which the dashboard builder
+ * defines.
+ */
+@customElement("or-widget-linechart-settings")
+export class LineChartSettings extends WidgetSettings<LineChartWidgetConfig> {
   @query("attributes-chart-panel")
   protected _attributesPanelElem?: AttributesChartPanel;
 
-  protected readonly widgetConfig!: ChartWidgetConfig;
-  protected timeWindowOptions: Map<string, [moment.unitOfTime.DurationConstructor, number]> = new Map<
-    string,
-    [moment.unitOfTime.DurationConstructor, number]
-  >();
-
-  protected timePrefixOptions: string[] = [];
-  protected samplingOptions: Map<string, string> = new Map<string, string>();
-
-  public setTimeWindowOptions(options: Map<string, [moment.unitOfTime.DurationConstructor, number]>) {
-    this.timeWindowOptions = options;
-  }
-
-  public setTimePrefixOptions(options: string[]) {
-    this.timePrefixOptions = options;
-  }
-
-  public setSamplingOptions(options: Map<string, string>) {
-    this.samplingOptions = options;
-  }
+  protected timeWindowOptions = getTimeWindowOptions();
+  protected timePrefixOptions = getTimePrefixOptions();
+  protected samplingOptions = getSamplingOptions();
 
   static get styles() {
-    return [...super.styles, styling];
+    return [
+      css`
+        .switch-container {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+      `,
+    ];
   }
 
-  protected render(): TemplateResult {
-    const attributeFilter: (attr: Attribute<any>) => boolean = (attr): boolean => {
+  protected render() {
+    const attributeFilter: (attr: Attribute<unknown>) => boolean = (attr) => {
       return [
         "boolean",
         "positiveInteger",
@@ -107,7 +92,7 @@ export class ChartSettings extends WidgetSettings {
     const max = this.widgetConfig.chartOptions.options?.scales?.y?.max;
     const isMultiAxis = (attrConfig?.rightAxisAttributes?.length || 0) > 0;
 
-    const attributeIconCallback = (asset: Asset, attribute: Attribute<any>, descriptor?: AssetDescriptor) => {
+    const attributeIconCallback = (asset: Asset, attribute: Attribute<unknown>, descriptor?: AssetDescriptor) => {
       let color = this.widgetConfig.attributeColors
         ?.find((a) => a[0].id === asset.id && a[0].name === attribute.name)?.[1]
         ?.replace("#", "");
@@ -203,13 +188,7 @@ export class ChartSettings extends WidgetSettings {
         },
       ];
     };
-    // Determine the selected timeframe
-    const timePrefix =
-      this.timePrefixOptions.find((prefix) => this.widgetConfig?.defaultTimePresetKey?.startsWith(prefix)) ??
-      this.timePrefixOptions[0];
-    let [_, timeWindow] = this.widgetConfig?.defaultTimePresetKey?.split(timePrefix);
-    if (!timeWindow || !this.timeWindowOptions.has(timeWindow))
-      timeWindow = Array.from(this.timeWindowOptions.keys())[0];
+    const [timePrefix, timeWindow] = parseTimePresetKey(this.widgetConfig.defaultTimePresetKey);
 
     // List the available timeframes to select from
     const prefixOptions: SelectItem[] = this.timePrefixOptions.map((s) => ({
@@ -457,7 +436,7 @@ export class ChartSettings extends WidgetSettings {
     `;
   }
 
-  protected getSamplingOptionsTemplate(type: string): TemplateResult {
+  protected getSamplingOptionsTemplate(type: string) {
     switch (type) {
       case "interval": {
         const intervalQuery = this.widgetConfig.datapointQuery as AssetDatapointIntervalQuery;
@@ -472,7 +451,7 @@ export class ChartSettings extends WidgetSettings {
             value=${intervalQuery.formula}
             required
             @change=${(ev: Event) => {
-              intervalQuery.formula = (ev.currentTarget as OrVaadinSelect).value as any;
+              intervalQuery.formula = (ev.currentTarget as OrVaadinSelect).value as AssetDatapointIntervalQueryFormula;
               this.notifyConfigUpdate();
             }}
           >
@@ -663,7 +642,7 @@ export class ChartSettings extends WidgetSettings {
 
   protected removeFromAttributeColors(attributeRef: AttributeRef) {
     this.widgetConfig.attributeColors = this.widgetConfig.attributeColors?.filter(
-      ([ref, _]) => ref.id !== attributeRef.id || ref.name !== attributeRef.name
+      ([ref]) => ref.id !== attributeRef.id || ref.name !== attributeRef.name
     );
   }
 
@@ -778,7 +757,7 @@ export class ChartSettings extends WidgetSettings {
 
   protected onSamplingQueryChange(ev: Event) {
     const elem = ev.currentTarget as OrVaadinSelect;
-    this.widgetConfig.datapointQuery.type = elem.value as any;
+    Object.assign(this.widgetConfig.datapointQuery, { type: elem.value });
     this.notifyConfigUpdate();
   }
 }

@@ -1867,6 +1867,8 @@ __metadata:
     "@openremote/widget-example": "workspace:*"
     "@openremote/widget-host": "workspace:*"
     "@openremote/widget-kpi": "workspace:*"
+    "@openremote/widget-linechart": "workspace:*"
+    "@openremote/widget-map": "workspace:*"
     "@reduxjs/toolkit": "npm:^2.12.0"
     "@rspack/core": "npm:~2.1.10"
     lit: "npm:^3.3.1"
@@ -1903,6 +1905,8 @@ __metadata:
     "@openremote/widget-example": "workspace:*"
     "@openremote/widget-host": "workspace:*"
     "@openremote/widget-kpi": "workspace:*"
+    "@openremote/widget-linechart": "workspace:*"
+    "@openremote/widget-map": "workspace:*"
     "@reduxjs/toolkit": "npm:^2.12.0"
     "@rsbuild/core": "npm:~1.7.5"
     "@rsdoctor/rspack-plugin": "npm:~1.5.13"
@@ -2580,8 +2584,12 @@ __metadata:
     "@openremote/core": "workspace:*"
     "@openremote/model": "workspace:*"
     "@openremote/or-attribute-card": "workspace:*"
+    "@openremote/or-chart": "workspace:*"
     "@openremote/or-components": "workspace:*"
     "@openremote/or-element": "workspace:*"
+    "@openremote/or-icon": "workspace:*"
+    "@openremote/or-map": "workspace:*"
+    "@openremote/or-mwc-components": "workspace:*"
     "@openremote/or-translate": "workspace:*"
     "@openremote/rest": "workspace:*"
     "@openremote/widget-api": "workspace:*"
@@ -2615,6 +2623,69 @@ __metadata:
     "@openremote/or-components": 1.28.0-snapshot
     "@openremote/or-translate": 1.28.0-snapshot
     "@openremote/rest": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+  languageName: unknown
+  linkType: soft
+
+"@openremote/widget-linechart@workspace:*, @openremote/widget-linechart@workspace:ui/widgets/linechart":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-linechart@workspace:ui/widgets/linechart"
+  dependencies:
+    "@openremote/core": "workspace:*"
+    "@openremote/model": "workspace:*"
+    "@openremote/or-chart": "workspace:*"
+    "@openremote/or-components": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-icon": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/rest": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    "@types/lodash.debounce": "npm:^4"
+    lit: "npm:^3.3.1"
+    lodash.debounce: "npm:^4.0.8"
+    moment: "npm:^2.31.0"
+  peerDependencies:
+    "@openremote/core": 1.28.0-snapshot
+    "@openremote/model": 1.28.0-snapshot
+    "@openremote/or-chart": 1.28.0-snapshot
+    "@openremote/or-components": 1.28.0-snapshot
+    "@openremote/or-icon": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
+    "@openremote/rest": 1.28.0-snapshot
+    "@openremote/widget-api": 1.28.0-snapshot
+    lit: ^3.3.1
+  languageName: unknown
+  linkType: soft
+
+"@openremote/widget-map@workspace:*, @openremote/widget-map@workspace:ui/widgets/map":
+  version: 0.0.0-use.local
+  resolution: "@openremote/widget-map@workspace:ui/widgets/map"
+  dependencies:
+    "@openremote/core": "workspace:*"
+    "@openremote/model": "workspace:*"
+    "@openremote/or-dashboard-builder": "workspace:*"
+    "@openremote/or-map": "workspace:*"
+    "@openremote/or-mwc-components": "workspace:*"
+    "@openremote/or-translate": "workspace:*"
+    "@openremote/or-vaadin-components": "workspace:*"
+    "@openremote/util": "workspace:*"
+    "@openremote/widget-api": "workspace:*"
+    "@openremote/widget-host": "workspace:*"
+    "@rspack/cli": "npm:~2.1.10"
+    "@rspack/core": "npm:~2.1.10"
+    lit: "npm:^3.3.1"
+  peerDependencies:
+    "@openremote/core": 1.28.0-snapshot
+    "@openremote/model": 1.28.0-snapshot
+    "@openremote/or-map": 1.28.0-snapshot
+    "@openremote/or-mwc-components": 1.28.0-snapshot
+    "@openremote/or-translate": 1.28.0-snapshot
     "@openremote/widget-api": 1.28.0-snapshot
     lit: ^3.3.1
   languageName: unknown

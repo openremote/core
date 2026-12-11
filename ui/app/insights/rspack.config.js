@@ -36,7 +36,15 @@ module.exports = (env, argv) => {
   // The widget host shims need the shared modules built, not left to lazy compilation
   config.lazyCompilation = false;
   config.plugins.push(
-    new util.WidgetHostPlugin({ widgets: ["@openremote/widget-kpi", "@openremote/widget-example"], context: __dirname })
+    new util.WidgetHostPlugin({
+      widgets: [
+        "@openremote/widget-kpi",
+        "@openremote/widget-linechart",
+        "@openremote/widget-map",
+        "@openremote/widget-example",
+      ],
+      context: __dirname,
+    })
   );
 
   // Add a custom base URL to resolve the config dir to the path of the dev server not root

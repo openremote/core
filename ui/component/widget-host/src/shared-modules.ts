@@ -69,6 +69,10 @@ export const sharedModules: Record<string, SharedModuleLoader> = {
   "@openremote/or-translate": () => import("@openremote/or-translate"),
   "@openremote/or-attribute-card": () => import("@openremote/or-attribute-card"),
   "@openremote/or-components/or-loading-indicator": () => import("@openremote/or-components/or-loading-indicator"),
+  "@openremote/or-chart": () => import("@openremote/or-chart"),
+  "@openremote/or-icon": () => import("@openremote/or-icon"),
+  "@openremote/or-map": () => import("@openremote/or-map"),
+  "@openremote/or-mwc-components/or-mwc-snackbar": () => import("@openremote/or-mwc-components/or-mwc-snackbar"),
 };
 
 /** Global through which the shim modules in the import map reach {@link sharedModules}. */
