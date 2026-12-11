@@ -401,7 +401,7 @@ test("should save a widget with an empty name", async ({ manager, shared, page, 
   // Clear the name: an empty name is valid and hides the widget header
   const nameInput = insightsPage.getWidgetNameInput();
   await nameInput.fill("");
-  await nameInput.press("Tab");
+  await nameInput.dispatchEvent("change");
   await expect(widget.locator(".panel-title")).toHaveCount(0);
 
   // Save, then verify the server persisted the empty name
