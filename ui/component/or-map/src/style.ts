@@ -266,7 +266,7 @@ export const mapAssetCardStyle = css`
     gap: var(--lumo-space-s);
     box-sizing: border-box;
     min-height: 44px;
-    padding: var(--lumo-space-xs) var(--lumo-space-m);
+    padding: var(--lumo-space-xs) var(--lumo-space-s);
     border-radius: var(--lumo-border-radius-m);
     background-color: var(--lumo-base-color);
   }
@@ -285,7 +285,6 @@ export const mapAssetCardStyle = css`
 
   .attribute-name {
     flex: 1;
-    color: var(--lumo-tertiary-text-color);
   }
 
   /* Capped, so a long value cannot squeeze the name out */
