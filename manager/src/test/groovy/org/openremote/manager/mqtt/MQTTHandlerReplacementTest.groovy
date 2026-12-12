@@ -64,6 +64,38 @@ class MQTTHandlerReplacementTest extends Specification {
     ]
   }
 
+  def "when a handler fails to initialize, only the handlers initialized before it stop, once and in reverse order"() {
+    given: "two handlers that initialize, one that fails and one after it, and no broker yet"
+    def events = []
+    def first = new BuiltInHandler(events: events)
+    def second = new PeerHandler(events: events)
+    def failing = new FailingInitHandler(events: events)
+    def last = new LastHandler(events: events)
+    def broker = new MQTTBrokerService()
+    def container = Stub(Container)
+    broker.userAssetDisconnectDebouncer = Stub(Debouncer)
+    broker.customHandlers = MQTTBrokerService.selectHandlers([last, failing, second, first])
+
+    when: "the handlers are initialized"
+    broker.initHandlers(container, Stub(Configuration))
+
+    then: "the failure is rethrown"
+    thrown(IllegalStateException)
+
+    when: "the container rolls back by stopping the broker, which may happen more than once"
+    broker.stop(container)
+    broker.stop(container)
+
+    then: "only the initialized handlers stop, once each, in reverse order"
+    events == [
+      [first, "init"],
+      [second, "init"],
+      [failing, "init"],
+      [second, "stop"],
+      [first, "stop"]
+    ]
+  }
+
   def "a handler that extends another without declaring it runs alongside its parent"() {
     given:
     def parent = new BuiltInHandler(events: [])
@@ -168,6 +200,26 @@ class MQTTHandlerReplacementTest extends Specification {
     @Override
     int getPriority() {
       10
+    }
+  }
+
+  static class FailingInitHandler extends RecordingHandler {
+    @Override
+    void init(Container container, Configuration serverConfiguration) {
+      super.init(container, serverConfiguration)
+      throw new IllegalStateException("init failed")
+    }
+
+    @Override
+    int getPriority() {
+      20
+    }
+  }
+
+  static class LastHandler extends RecordingHandler {
+    @Override
+    int getPriority() {
+      30
     }
   }
 
