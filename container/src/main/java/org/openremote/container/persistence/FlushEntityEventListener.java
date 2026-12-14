@@ -22,12 +22,14 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.Arrays;
 import org.hibernate.engine.spi.EntityEntry;
 import org.hibernate.engine.spi.SessionImplementor;
-import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.event.internal.DefaultFlushEntityEventListener;
 import org.hibernate.event.spi.FlushEntityEvent;
 import org.hibernate.persister.entity.EntityPersister;
 import org.hibernate.type.BasicType;
 import org.hibernate.type.Type;
+import org.hibernate.type.descriptor.WrapperOptions;
+import org.hibernate.type.descriptor.java.JavaType;
+import org.hibernate.type.format.FormatMapper;
 import org.openremote.model.util.ValueUtil;
 
 /**
@@ -35,7 +37,8 @@ import org.openremote.model.util.ValueUtil;
  *
  * <p>It also compares JSON properties by the JSON they are stored as, so a JSON value type needs no
  * {@code equals()}: Hibernate compares a JSON value with its loaded copy using {@code equals()},
- * which without value equality marks every loaded entity dirty and writes it back on flush.
+ * which without value equality marks every loaded entity dirty and writes it back on flush. A type
+ * that declares its own {@code equals()} keeps its verdict.
  *
  * <p>Unfortunately there are internal and private dependencies which makes extending not ideal but
  * it is fine for our use case.
@@ -55,9 +58,11 @@ public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
 
     Type[] types = entry.getPersister().getPropertyTypes();
     Object[] values = event.getPropertyValues();
+    SessionImplementor session = event.getSession();
+    FormatMapper jsonMapper = session.getFactory().getSessionFactoryOptions().getJsonFormatMapper();
     int[] changedProperties =
         Arrays.stream(dirtyProperties)
-            .filter(i -> !isUnchangedJson(types[i], values[i], loadedState[i], event.getSession()))
+            .filter(i -> !isUnchangedJson(types[i], values[i], loadedState[i], jsonMapper, session))
             .toArray();
 
     if (changedProperties.length != dirtyProperties.length) {
@@ -65,20 +70,30 @@ public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
     }
   }
 
-  /** Whether the property is stored as JSON and both values are stored as the same JSON. */
+  /**
+   * Whether the property is stored as JSON, its value type has no {@code equals()} of its own, and
+   * the mapper that stores the values writes both as the same JSON.
+   */
   @SuppressWarnings("unchecked")
   protected static boolean isUnchangedJson(
-      Type type, Object value, Object loadedValue, SharedSessionContractImplementor session) {
+      Type type,
+      Object value,
+      Object loadedValue,
+      FormatMapper jsonMapper,
+      WrapperOptions options) {
     if (!(type instanceof BasicType<?> basicType) || !basicType.getJdbcType().isJson()) {
       return false;
     }
     if (value == null || loadedValue == null) {
       return value == loadedValue;
     }
+    if (declaresOwnEquals(value.getClass())) {
+      return false;
+    }
 
-    BasicType<Object> jsonType = (BasicType<Object>) basicType;
-    String json = toJson(jsonType, value, session);
-    String loadedJson = toJson(jsonType, loadedValue, session);
+    JavaType<Object> javaType = (JavaType<Object>) basicType.getJavaTypeDescriptor();
+    String json = jsonMapper.toString(value, javaType, options);
+    String loadedJson = jsonMapper.toString(loadedValue, javaType, options);
     if (json.equals(loadedJson)) {
       return true;
     }
@@ -90,13 +105,17 @@ public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
     }
   }
 
-  protected static String toJson(
-      BasicType<Object> type, Object value, SharedSessionContractImplementor session) {
-    return session
-        .getFactory()
-        .getSessionFactoryOptions()
-        .getJsonFormatMapper()
-        .toString(value, type.getJavaTypeDescriptor(), session);
+  /**
+   * Whether the class declares its own {@code equals()}. A JDK class does not count, as its
+   * collections and maps compare their elements with {@code equals()}.
+   */
+  protected static boolean declaresOwnEquals(Class<?> type) {
+    try {
+      Class<?> declaringClass = type.getMethod("equals", Object.class).getDeclaringClass();
+      return !declaringClass.getPackageName().startsWith("java.");
+    } catch (NoSuchMethodException e) {
+      return false;
+    }
   }
 
   @Override
