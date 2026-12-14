@@ -18,6 +18,7 @@
  */
 package org.openremote.container.persistence
 
+import com.google.common.collect.ImmutableList
 import org.hibernate.type.BasicType
 import org.hibernate.type.descriptor.java.JavaType
 import org.hibernate.type.descriptor.jdbc.JdbcType
@@ -40,13 +41,14 @@ class FlushEntityEventListenerTest extends Specification {
     FlushEntityEventListener.isUnchangedJson(type, value, loadedValue, new JsonFormatMapper(), null) == unchanged
 
     // spotless:off
-    where: "lists and maps count as having no equals() of their own, as theirs compares their elements"
-    description                                         | value                          | loadedValue                    || unchanged
-    "is unchanged while it stores the same JSON"        | [provisioningData("a")]        | [provisioningData("a")]        || true
-    "is unchanged when only its key order differs"      | [a: 1, b: 2]                   | [b: 2, a: 1]                   || true
-    "is unchanged while its arrays store the same JSON" | [list: ["a", "b"] as Object[]] | [list: ["a", "b"] as Object[]] || true
-    "is changed when its JSON differs"                  | [provisioningData("a")]        | [provisioningData("b")]        || false
-    "keeps the verdict of its type's own equals()"      | attributes()                   | attributes()                   || false
+    where: "JDK and library lists count as having no equals() of their own, as theirs compares their elements"
+    description                                              | value                                   | loadedValue                             || unchanged
+    "is unchanged while a JDK list stores the same JSON"     | [provisioningData("a")]                 | [provisioningData("a")]                 || true
+    "is unchanged while a library list stores the same JSON" | ImmutableList.of(provisioningData("a")) | ImmutableList.of(provisioningData("a")) || true
+    "is unchanged when only its key order differs"           | [a: 1, b: 2]                            | [b: 2, a: 1]                            || true
+    "is unchanged while its arrays store the same JSON"      | [list: ["a", "b"] as Object[]]          | [list: ["a", "b"] as Object[]]          || true
+    "is changed when its JSON differs"                       | [provisioningData("a")]                 | [provisioningData("b")]                 || false
+    "keeps the verdict of its type's own equals()"           | attributes()                            | attributes()                            || false
     // spotless:on
   }
 

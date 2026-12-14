@@ -54,7 +54,7 @@ Access control belongs in the resource implementation, not in the service. Exten
 
 Read entities in `PersistenceService.doReadOnlyTransaction`, which loads them read-only so the commit skips their dirty check. Changes to entities it loads are not saved, so write in `doTransaction` or `doReturningTransaction`. A query that runs in a caller's transaction sets `AvailableHints.HINT_READ_ONLY` instead.
 
-A JSON column (`@JdbcTypeCode(SqlTypes.JSON)`) counts as changed only when the JSON it is stored as changes; `FlushEntityEventListener` compares it. Its value types need no `equals()` or `hashCode()` for this. A type that declares its own `equals()` is compared by it alone: one that ignores stored fields hides their changes, and one that compares a nested value by identity writes the column back on every flush. JDK collections and maps do not count, as their `equals()` compares their elements.
+A JSON column (`@JdbcTypeCode(SqlTypes.JSON)`) counts as changed only when the JSON it is stored as changes; `FlushEntityEventListener` compares it. Its value types need no `equals()` or `hashCode()` for this. An OpenRemote type (`org.openremote.*`) that declares its own `equals()` is compared by it alone: one that ignores stored fields hides their changes, and one that compares a nested value by identity writes the column back on every flush. JDK and library types are compared by JSON, as their collections and maps compare their elements with `equals()`.
 
 ## Tests
 

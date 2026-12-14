@@ -37,8 +37,8 @@ import org.openremote.model.util.ValueUtil;
  *
  * <p>It also compares JSON properties by the JSON they are stored as, so a JSON value type needs no
  * {@code equals()}: Hibernate compares a JSON value with its loaded copy using {@code equals()},
- * which without value equality marks every loaded entity dirty and writes it back on flush. A type
- * that declares its own {@code equals()} keeps its verdict.
+ * which without value equality marks every loaded entity dirty and writes it back on flush. An
+ * OpenRemote type that declares its own {@code equals()} keeps its verdict.
  *
  * <p>Unfortunately there are internal and private dependencies which makes extending not ideal but
  * it is fine for our use case.
@@ -71,7 +71,7 @@ public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
   }
 
   /**
-   * Whether the property is stored as JSON, its value type has no {@code equals()} of its own, and
+   * Whether the property is stored as JSON, its value type has no OpenRemote {@code equals()}, and
    * the mapper that stores the values writes both as the same JSON.
    */
   @SuppressWarnings("unchecked")
@@ -87,7 +87,7 @@ public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
     if (value == null || loadedValue == null) {
       return value == loadedValue;
     }
-    if (declaresOwnEquals(value.getClass())) {
+    if (hasOpenRemoteEquals(value.getClass())) {
       return false;
     }
 
@@ -106,13 +106,13 @@ public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
   }
 
   /**
-   * Whether the class declares its own {@code equals()}. A JDK class does not count, as its
-   * collections and maps compare their elements with {@code equals()}.
+   * Whether the class's {@code equals()} is declared in OpenRemote code. JDK and library classes do
+   * not count, as their collections and maps compare their elements with {@code equals()}.
    */
-  protected static boolean declaresOwnEquals(Class<?> type) {
+  protected static boolean hasOpenRemoteEquals(Class<?> type) {
     try {
       Class<?> declaringClass = type.getMethod("equals", Object.class).getDeclaringClass();
-      return !declaringClass.getPackageName().startsWith("java.");
+      return declaringClass.getPackageName().startsWith("org.openremote.");
     } catch (NoSuchMethodException e) {
       return false;
     }
