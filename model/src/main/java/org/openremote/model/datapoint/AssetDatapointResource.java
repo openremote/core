@@ -143,7 +143,7 @@ public interface AssetDatapointResource {
       operationId = "getDatapointExport",
       summary = "Export historical datapoints",
       description =
-          "Streams a ZIP archive containing exported datapoints for one or more attribute references over the requested inclusive time range. attributeRefs is a JSON-encoded array of objects with id and name fields.")
+          "Streams a ZIP archive containing exported datapoints for one or more attribute references over the requested inclusive time range. attributeRefs is a JSON-encoded array of objects with id and name fields. Only one export runs at a time; a request made while another export is running is rejected with 429.")
   @ApiResponse(
       responseCode = "200",
       description = "A ZIP archive containing the exported data",
@@ -161,6 +161,7 @@ public interface AssetDatapointResource {
   @OpenApiResponses.BadRequest
   @OpenApiResponses.NotFound
   @OpenApiResponses.PayloadTooLarge
+  @OpenApiResponses.TooManyRequests
   @OpenApiResponses.ServerError
   void getDatapointExport(
       @Suspended AsyncResponse asyncResponse,

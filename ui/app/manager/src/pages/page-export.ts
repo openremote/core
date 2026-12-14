@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { css, html, unsafeCSS, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import "@openremote/or-rules";
 import type { Store } from "@reduxjs/toolkit";
 import { Page, type PageProvider, type AppStateKeyed } from "@openremote/or-app";
@@ -34,6 +34,9 @@ import { when } from "lit/directives/when.js";
 import { OrVaadinDateTimePicker } from "@openremote/or-vaadin-components/or-vaadin-date-time-picker";
 import type { OrVaadinSelect } from "@openremote/or-vaadin-components/or-vaadin-select";
 const tableStyle = require("@material/data-table/dist/mdc.data-table.css");
+
+/** Matches the server's default OR_DATA_POINTS_EXPORT_TIMEOUT_MS */
+const EXPORT_TIMEOUT_MILLIS = 5 * 60 * 1000;
 
 export function pageExportProvider(store: Store<AppStateKeyed>): PageProvider<AppStateKeyed> {
   return {
@@ -227,10 +230,17 @@ export class PageExport extends Page<AppStateKeyed> {
 
   private config?: OrExportConfig;
   private realm: string;
-  private isClearExportBtnDisabled: boolean = true;
-  private isExportBtnDisabled: boolean = true;
 
+  /** The selected attributes; reassign rather than mutate, so the buttons that depend on it update */
+  @state()
   private tableRows: TableRow[] = [];
+
+  /** Whether an export request is running */
+  @state()
+  private _exporting = false;
+
+  /** Aborts the running export request, see {@link disconnectedCallback} */
+  private _exportAbortController?: AbortController;
 
   protected _realmSelector = (state: AppStateKeyed) => state.app.realm || manager.displayRealm;
 
@@ -240,6 +250,13 @@ export class PageExport extends Page<AppStateKeyed> {
 
   constructor(store: Store<AppStateKeyed>) {
     super(store);
+  }
+
+  disconnectedCallback() {
+    // Abort a running export when the user leaves the page, so the server stops the export and
+    // frees it for the next one. The request's finally handler resets the export state.
+    this._exportAbortController?.abort();
+    super.disconnectedCallback();
   }
 
   protected render() {
@@ -263,7 +280,7 @@ export class PageExport extends Page<AppStateKeyed> {
             <table class="mdc-data-table__table" aria-label="attribute list">
               <thead>
                 ${when(
-                  this._loading,
+                  this._loading || this._exporting,
                   () => html`
                     <div style="position: absolute; height: 100%; width: 100%;">
                       <or-loading-indicator ?overlay="false"></or-loading-indicator>
@@ -324,10 +341,14 @@ export class PageExport extends Page<AppStateKeyed> {
             </or-vaadin-select>
           </div>
           <div class="export-btn-wrapper">
-            <or-vaadin-button ?disabled=${this.isClearExportBtnDisabled} @click=${() => this.clearSelection()}>
+            <or-vaadin-button ?disabled=${!this.tableRows.length} @click=${() => this.clearSelection()}>
               <or-translate value="clearTable"></or-translate>
             </or-vaadin-button>
-            <or-vaadin-button theme="primary" ?disabled=${this.isExportBtnDisabled} @click=${() => this.export()}>
+            <or-vaadin-button
+              theme="primary"
+              ?disabled=${!this.tableRows.length || this._loading || this._exporting}
+              @click=${() => this.export()}
+            >
               <or-translate value="export"></or-translate>
             </or-vaadin-button>
           </div>
@@ -349,38 +370,36 @@ export class PageExport extends Page<AppStateKeyed> {
       });
     });
     this._loading = true;
-    Promise.all(dataPointInfoPromises).then((datapointPeriod) => {
-      const assetInfoPromises = datapointPeriod.map((result) => {
-        return manager.rest.api.AssetResource.get(result.data.assetId);
+    Promise.all(dataPointInfoPromises)
+      .then((datapointPeriods) =>
+        Promise.all(datapointPeriods.map((result) => manager.rest.api.AssetResource.get(result.data.assetId))).then(
+          (assetInfos) => {
+            const allAssets = assetInfos.map((attr) => attr.data);
+            this.tableRows = datapointPeriods
+              .map((datapoints) => datapoints.data)
+              .map((dataInfo) => {
+                const relevantAssetInfo = allAssets.find((asset) => asset.id === dataInfo.assetId);
+                return {
+                  assetName: relevantAssetInfo.name,
+                  assetId: relevantAssetInfo.id,
+                  attributeName: dataInfo.attributeName,
+                  oldestTimestamp: dataInfo.oldestTimestamp,
+                  latestTimestamp: dataInfo.latestTimestamp,
+                };
+              })
+              .sort((a, b) => b.latestTimestamp - a.latestTimestamp);
+            this.renderTableRows();
+          }
+        )
+      )
+      .catch((ex) => {
+        console.error("Failed to load the selected attributes", ex);
+        showSnackbar(undefined, "errorOccurred");
+      })
+      .finally(() => {
+        // Used to stay true when a request failed, leaving the loading indicator on for good
+        this._loading = false;
       });
-
-      Promise.all(assetInfoPromises).then((assetInfos) => {
-        const allAssets = assetInfos.map((attr) => attr.data);
-        const allDatapoints = datapointPeriod.map((datapoints) => datapoints.data);
-
-        if (allDatapoints.length > 0) {
-          this.tableRows = allDatapoints
-            .map((dataInfo) => {
-              const relevantAssetInfo = allAssets.find((asset) => asset.id === dataInfo.assetId);
-              return {
-                assetName: relevantAssetInfo.name,
-                assetId: relevantAssetInfo.id,
-                attributeName: dataInfo.attributeName,
-                oldestTimestamp: dataInfo.oldestTimestamp,
-                latestTimestamp: dataInfo.latestTimestamp,
-              };
-            })
-            .sort((a, b) => b.latestTimestamp - a.latestTimestamp);
-          this.renderTableRows();
-          this.isClearExportBtnDisabled = false;
-          this.isExportBtnDisabled = false;
-          this._loading = false;
-        } else {
-          this.isClearExportBtnDisabled = true;
-          this.isExportBtnDisabled = true;
-        }
-      });
-    });
   }
 
   protected renderTableRows() {
@@ -412,7 +431,7 @@ export class PageExport extends Page<AppStateKeyed> {
       (e) => e.id === assetId && e.name === attributeName
     );
 
-    this.tableRows.splice(indexTablerows, 1);
+    this.tableRows = this.tableRows.filter((_row, index) => index !== indexTablerows);
     this.config.selectedAttributes.splice(indexSelectedAttrs, 1);
     this.saveConfig();
 
@@ -439,7 +458,12 @@ export class PageExport extends Page<AppStateKeyed> {
   }
 
   protected export = () => {
-    this._loading = true;
+    if (this._exporting || !this.tableRows.length) {
+      return;
+    }
+    const abortController = new AbortController();
+    this._exportAbortController = abortController;
+    this._exporting = true;
     manager.rest.api.AssetDatapointResource.getDatapointExport(
       {
         attributeRefs: JSON.stringify(this.tableRows.map((attr) => ({ id: attr.assetId, name: attr.attributeName }))),
@@ -449,6 +473,9 @@ export class PageExport extends Page<AppStateKeyed> {
       },
       {
         responseType: "blob",
+        // Overrides the global REST timeout; streaming a large export can take longer
+        timeout: EXPORT_TIMEOUT_MILLIS,
+        signal: abortController.signal,
       }
     )
       .then((response) => {
@@ -460,19 +487,26 @@ export class PageExport extends Page<AppStateKeyed> {
         link.setAttribute("download", "dataexport.zip");
         document.body.appendChild(link);
         link.click();
-        this._loading = false;
       })
       .catch((ex) => {
-        if (isAxiosError(ex)) {
+        // An export aborted because the user left the page needs no message
+        if (isAxiosError(ex) && ex.code !== "ERR_CANCELED") {
           if (ex.response?.status === 413) {
             showSnackbar(undefined, "exportTooLargeError");
+          } else if (ex.response?.status === 429) {
+            showSnackbar(undefined, "exportAlreadyRunning");
           } else if (ex.message.includes("timeout")) {
             showSnackbar(undefined, "noAttributeDataTimeout");
           } else {
             showSnackbar(undefined, "errorOccurred");
           }
         }
-        this._loading = false;
+      })
+      .finally(() => {
+        if (this._exportAbortController === abortController) {
+          this._exportAbortController = undefined;
+          this._exporting = false;
+        }
       });
   };
 
@@ -512,8 +546,6 @@ export class PageExport extends Page<AppStateKeyed> {
     this.saveConfig();
     this.tableRows = [];
     this.renderTableRows();
-    this.isClearExportBtnDisabled = true;
-    this.isExportBtnDisabled = true;
   };
 
   public stateChanged(state: AppStateKeyed) {

@@ -237,16 +237,21 @@ public class AssetDatapointResourceImpl extends ManagerWebResource
       PipedInputStream pipedInputStream =
           assetDatapointService.exportDatapoints(attributeRefs, fromTimestamp, toTimestamp, format);
 
+      // Closing the stream cancels the export in the database
       asyncResponse.register(
           (ConnectionCallback)
               disconnected -> {
                 try {
                   pipedInputStream.close();
                 } catch (IOException e) {
-                  DATA_EXPORT_LOG.log(Level.SEVERE, "Could not close input stream: ", e);
-                  throw new RuntimeException(e);
+                  DATA_EXPORT_LOG.log(Level.WARNING, "Could not close input stream: ", e);
                 }
               });
+
+      // Headers must be set before the body is written
+      response.setContentType("application/zip");
+      response.setHeader(
+          HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dataexport.zip\"");
 
       try (InputStream fin = pipedInputStream;
           ZipOutputStream zipOut = new ZipOutputStream(response.getOutputStream())) {
@@ -257,13 +262,11 @@ public class AssetDatapointResourceImpl extends ManagerWebResource
         IOUtils.copy(fin, zipOut);
         zipOut.closeEntry();
       } catch (IOException ex) {
+        // Usually the client went away; closing the stream above has cancelled the export
+        DATA_EXPORT_LOG.log(Level.WARNING, "Datapoint export was not completed: ", ex);
         asyncResponse.resume(new WebApplicationException(Response.Status.INTERNAL_SERVER_ERROR));
-        DATA_EXPORT_LOG.log(Level.SEVERE, "Zip exception: ", ex);
+        return;
       }
-
-      response.setContentType("application/zip");
-      response.setHeader(
-          HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dataexport.zip\"");
 
       asyncResponse.resume(response);
     } catch (JsonProcessingException ex) {
@@ -271,10 +274,26 @@ public class AssetDatapointResourceImpl extends ManagerWebResource
     } catch (DatapointQueryTooLargeException dqex) {
       asyncResponse.resume(
           new WebApplicationException(dqex, Response.Status.REQUEST_ENTITY_TOO_LARGE));
+    } catch (DatapointExportInProgressException ex) {
+      asyncResponse.resume(
+          new WebApplicationException(
+              ex,
+              Response.status(Response.Status.TOO_MANY_REQUESTS)
+                  .header(HttpHeaders.RETRY_AFTER, getExportRetryAfterSeconds())
+                  .build()));
     } catch (IOException ex) {
       asyncResponse.resume(new WebApplicationException(Response.Status.INTERNAL_SERVER_ERROR));
       DATA_EXPORT_LOG.log(Level.SEVERE, "Failed to create piped output stream: ", ex);
     }
+  }
+
+  /**
+   * The running export ends at the latest when the export timeout expires, so that is when a client
+   * can retry. Returns {@code null}, which leaves out the header, when there is no timeout.
+   */
+  private Integer getExportRetryAfterSeconds() {
+    int timeoutMillis = assetDatapointService.datapointExportTimeoutMillis;
+    return timeoutMillis > 0 ? Math.ceilDiv(timeoutMillis, 1000) : null;
   }
 
   private void checkRestrictedAttributeRead(Attribute<?> attribute) {

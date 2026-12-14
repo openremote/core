@@ -18,6 +18,9 @@
  */
 package org.openremote.test.assets
 
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.HttpHeaders
+import jakarta.ws.rs.core.MediaType
 import org.hibernate.engine.jdbc.connections.spi.ConnectionProvider
 import org.hibernate.engine.spi.SessionFactoryImplementor
 import org.openremote.container.persistence.PersistenceService
@@ -28,7 +31,9 @@ import org.openremote.manager.web.ManagerWebService
 import org.openremote.model.asset.impl.LightAsset
 import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeRef
+import org.openremote.model.datapoint.AssetDatapointResource
 import org.openremote.model.datapoint.DatapointExportFormat
+import org.openremote.model.datapoint.DatapointExportInProgressException
 import org.openremote.model.datapoint.DatapointQueryTooLargeException
 import org.openremote.model.datapoint.ValueDatapoint
 import org.openremote.model.query.AssetQuery
@@ -725,6 +730,137 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     }
     if (assetDatapointService != null) {
       assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
+    }
+  }
+
+  def "Only one datapoint export runs at a time"() {
+
+    given: "expected conditions"
+    def conditions = new PollingConditions(timeout: 10, delay: 0.2)
+
+    and: "the container is started"
+    def container = startContainer(defaultConfig(), defaultServices())
+    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
+    def assetStorageService = container.getService(AssetStorageService.class)
+    def assetDatapointService = container.getService(AssetDatapointService.class)
+    def persistenceService = container.getService(PersistenceService.class)
+    assetDatapointService.datapointExportLimit = 10000
+
+    and: "an attribute has two datapoints"
+    def asset = assetStorageService.find(
+            new AssetQuery()
+            .types(LightAsset.class)
+            .realm(new RealmPredicate(keycloakTestSetup.realmCity.name))
+            .names("Light 1")
+    )
+    assert asset != null
+    def attributeName = "exportSingleSlot"
+    // The REST API only exports attributes the asset has
+    asset.getAttributes().addOrReplace(new Attribute<>(attributeName, NUMBER, 0d))
+    asset = assetStorageService.merge(asset)
+    def dateTime = LocalDateTime.now().minusHours(1).withNano(0)
+    def millis = { LocalDateTime value ->
+      value.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+    assetDatapointService.upsertValues(asset.id, attributeName, [
+      new ValueDatapoint<>(millis(dateTime), 1d),
+      new ValueDatapoint<>(millis(dateTime.plusSeconds(10)), 2d)
+    ])
+    def attributeRefs = [new AttributeRef(asset.id, attributeName)] as AttributeRef[]
+    def export = {
+      ->
+      assetDatapointService.exportDatapoints(
+              attributeRefs,
+              millis(dateTime.minusMinutes(1)),
+              millis(dateTime.plusMinutes(1)),
+              DatapointExportFormat.CSV
+      )
+    }
+
+    and: "a user is authenticated"
+    def accessToken = authenticate(
+            container,
+            keycloakTestSetup.realmCity.name,
+            KEYCLOAK_CLIENT_ID,
+            "smartcity",
+            "smartcity"
+    )
+    // getDatapointExport takes a @Suspended AsyncResponse, which the client proxy sees as the request
+    // body, so it needs a default @Consumes type to build the request (null is sent as no body)
+    def datapointResource = getClientApiTarget(serverUri(serverPort), keycloakTestSetup.realmCity.name, accessToken)
+            .proxyBuilder(AssetDatapointResource.class)
+            .defaultConsumes(MediaType.APPLICATION_JSON_TYPE)
+            .build()
+
+    when: "an export is running"
+    assetDatapointService.@runningExport.set(new AssetDatapointService.DatapointExport())
+
+    and: "another export is requested"
+    export()
+
+    then: "it is rejected"
+    thrown(DatapointExportInProgressException)
+
+    when: "another export is requested through the REST API"
+    datapointResource.getDatapointExport(
+            null,
+            "[{\"id\":\"${asset.id}\",\"name\":\"${attributeName}\"}]",
+            millis(dateTime.minusMinutes(1)),
+            millis(dateTime.plusMinutes(1)),
+            DatapointExportFormat.CSV
+    )
+
+    then: "it is rejected with 429 and asked to retry once the running export has timed out at the latest"
+    WebApplicationException ex = thrown()
+    ex.response.withCloseable { r ->
+      assert r.status == 429
+      assert r.getHeaderString(HttpHeaders.RETRY_AFTER) == Integer.toString(Math.ceilDiv(assetDatapointService.datapointExportTimeoutMillis, 1000))
+      return true
+    }
+
+    when: "the running export ends"
+    assetDatapointService.@runningExport.set(null)
+
+    then: "a new export succeeds"
+    export().getText(StandardCharsets.UTF_8.name()).readLines().size() == 3
+
+    and: "it is released once it has been read to the end, so the next export can start straight away"
+    assetDatapointService.@runningExport.get() == null
+
+    when: "an export is too large"
+    assetDatapointService.datapointExportLimit = 1
+    export()
+
+    then: "it is rejected"
+    thrown(DatapointQueryTooLargeException)
+
+    and: "it is released"
+    assetDatapointService.@runningExport.get() == null
+
+    when: "an export is closed before it has been read"
+    assetDatapointService.datapointExportLimit = 10000
+    export().close()
+
+    then: "it is cancelled and released"
+    conditions.eventually {
+      assert assetDatapointService.@runningExport.get() == null
+    }
+
+    and: "the next export succeeds"
+    export().getText(StandardCharsets.UTF_8.name()).readLines().size() == 3
+
+    cleanup:
+    if (assetDatapointService != null) {
+      assetDatapointService.@runningExport.set(null)
+      assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
+    }
+    if (asset != null) {
+      deleteDatapoints(persistenceService, asset.id, [attributeName])
+      def currentAsset = assetStorageService.find(asset.id, true)
+      if (currentAsset != null) {
+        currentAsset.getAttributes().remove(attributeName)
+        assetStorageService.merge(currentAsset)
+      }
     }
   }
 

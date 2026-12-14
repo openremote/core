@@ -121,6 +121,15 @@ public final class OpenApiResponses {
   @Target({METHOD, TYPE})
   @Retention(RUNTIME)
   @ApiResponse(
+      responseCode = "429",
+      description = "The request was rejected because too many requests are in progress",
+      content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class)))
+  public @interface TooManyRequests {}
+
+  @Documented
+  @Target({METHOD, TYPE})
+  @Retention(RUNTIME)
+  @ApiResponse(
       responseCode = "500",
       description = "The operation failed because of an unexpected server error",
       content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class)))

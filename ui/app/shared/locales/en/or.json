@@ -769,6 +769,7 @@
   "oldestDatapoint": "Oldest datapoint",
   "latestDatapoint": "Latest datapoint",
   "exportTooLargeError": "Could not export data: you've selected too much data!",
+  "exportAlreadyRunning": "Another data export is in progress, please try again shortly",
   "arrayDimensions": "Array dimensions",
   "addParameter": "Add parameter",
   "addItem": "Add item",

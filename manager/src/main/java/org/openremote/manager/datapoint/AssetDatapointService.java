@@ -23,10 +23,14 @@ import static org.openremote.model.util.MapAccess.getInteger;
 import static org.openremote.model.value.MetaItemType.STORE_DATA_POINTS;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -38,7 +42,12 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.SignStyle;
 import java.time.temporal.ChronoField;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -58,6 +67,7 @@ import org.openremote.model.attribute.AttributeRef;
 import org.openremote.model.attribute.AttributeWriteFailure;
 import org.openremote.model.datapoint.AssetDatapoint;
 import org.openremote.model.datapoint.DatapointExportFormat;
+import org.openremote.model.datapoint.DatapointExportInProgressException;
 import org.openremote.model.datapoint.DatapointQueryTooLargeException;
 import org.openremote.model.syslog.SyslogCategory;
 import org.openremote.model.value.MetaHolder;
@@ -126,6 +136,15 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
 
   public static final String OR_DATA_POINTS_EXPORT_LIMIT = "OR_DATA_POINTS_EXPORT_LIMIT";
   public static final int OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT = 1000000;
+
+  /**
+   * Maximum time in milliseconds a single statement of a datapoint export may run, including
+   * streaming the result to the client. Only one export runs at a time, so this bounds how long an
+   * export abandoned by its client can block other exports. A value of 0 or less disables it.
+   */
+  public static final String OR_DATA_POINTS_EXPORT_TIMEOUT_MS = "OR_DATA_POINTS_EXPORT_TIMEOUT_MS";
+
+  public static final int OR_DATA_POINTS_EXPORT_TIMEOUT_MS_DEFAULT = 300000;
   private static final Logger LOG = Logger.getLogger(AssetDatapointService.class.getName());
   private static final Logger DATA_EXPORT_LOG =
       SyslogCategory.getLogger(DATA, AssetDatapointResourceImpl.class);
@@ -138,6 +157,9 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   protected int maxDatapointAgeWeeks = -1;
   protected int chunkIntervalDays = -1;
   protected int datapointExportLimit;
+  protected int datapointExportTimeoutMillis;
+  protected ExecutorService executorService;
+  private final AtomicReference<DatapointExport> runningExport = new AtomicReference<>();
 
   @Override
   public void init(Container container) throws Exception {
@@ -198,6 +220,20 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
     } else {
       LOG.log(Level.INFO, "Data point export limit = " + datapointExportLimit);
     }
+
+    datapointExportTimeoutMillis =
+        getInteger(
+            container.getConfig(),
+            OR_DATA_POINTS_EXPORT_TIMEOUT_MS,
+            OR_DATA_POINTS_EXPORT_TIMEOUT_MS_DEFAULT);
+
+    if (datapointExportTimeoutMillis <= 0) {
+      LOG.info("Data point export timeout disabled");
+    } else {
+      LOG.log(Level.INFO, "Data point export timeout = " + datapointExportTimeoutMillis + " ms");
+    }
+
+    executorService = container.getExecutor();
   }
 
   @Override
@@ -431,6 +467,12 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   /**
    * Streams datapoints as CSV using PostgreSQL COPY TO STDOUT through an in-memory pipe. No shared
    * filesystem or intermediate export file is required.
+   *
+   * <p>Only one export runs at a time: while one is running, this throws {@link
+   * DatapointExportInProgressException}. This waits until the export task has checked the export
+   * against {@link #OR_DATA_POINTS_EXPORT_LIMIT}, and throws {@link
+   * DatapointQueryTooLargeException} if it exceeds it. The export ends when the returned stream has
+   * been read to the end; closing the stream before that cancels the export in the database.
    */
   public PipedInputStream exportDatapoints(
       AttributeRef[] attributeRefs,
@@ -438,15 +480,23 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
       long toTimestamp,
       DatapointExportFormat format)
       throws IOException {
+    DatapointExport export = new DatapointExport();
+    if (!runningExport.compareAndSet(null, export)) {
+      throw new DatapointExportInProgressException("Another datapoint export is already running");
+    }
+
+    PipedInputStream in;
     try {
-      ExportQuery exportQuery = getSelectExportQuery(attributeRefs, fromTimestamp, toTimestamp);
+      in = doExportDatapoints(export, attributeRefs, fromTimestamp, toTimestamp, format);
+    } catch (IOException | RuntimeException e) {
+      // The export task was not started, so it cannot release the export
+      releaseExport(export);
+      throw e;
+    }
 
-      // Verify the query is 'legal' and can be executed
-      if (canQueryDatapoints(exportQuery.query, exportQuery.parameters, datapointExportLimit)) {
-        return doExportDatapoints(attributeRefs, fromTimestamp, toTimestamp, format);
-      }
-      throw new RuntimeException("Could not export datapoints.");
-
+    try {
+      export.awaitStarted();
+      return in;
     } catch (DatapointQueryTooLargeException dqex) {
       String msg =
           "Could not export data points. It exceeds the data limit of "
@@ -454,21 +504,26 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
               + " data points.";
       getLogger().log(Level.WARNING, msg, dqex);
       throw dqex;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      in.close();
+      throw new InterruptedIOException("Interrupted while starting datapoint export");
     }
   }
 
   protected PipedInputStream doExportDatapoints(
+      DatapointExport export,
       AttributeRef[] attributeRefs,
       long fromTimestamp,
       long toTimestamp,
       DatapointExportFormat format)
       throws IOException {
     // Increase buffer size (default is only 1 KB)
-    PipedInputStream in = new PipedInputStream(1024 * 1024 * 4); // 4 MB
+    PipedInputStream in = new ExportInputStream(export, 1024 * 1024 * 4); // 4 MB
     PipedOutputStream out = new PipedOutputStream(in);
 
     // Execute query asynchronously
-    scheduledExecutorService.schedule(
+    Runnable exportTask =
         () -> {
           boolean success = false;
           try {
@@ -477,62 +532,41 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
                     em.unwrap(Session.class)
                         .doWork(
                             connection -> {
-                              List<ExportColumn> exportColumns = getExportColumns(attributeRefs);
-
-                              if (isCrosstabFormat(format)) {
-                                // The crosstab category query and the column keys are read from
-                                // this table. It is not used to filter asset_datapoint, see
-                                // buildExportFilter.
-                                try (Statement statement = connection.createStatement()) {
-                                  statement.execute(
-                                      "create temp table "
-                                          + EXPORT_ATTRIBUTES_TABLE
-                                          + " (ordinal integer, entity_id text, attribute_name text, column_key text) on commit drop");
-                                }
-
-                                try (PreparedStatement insertStatement =
-                                    connection.prepareStatement(
-                                        "insert into "
-                                            + EXPORT_ATTRIBUTES_TABLE
-                                            + " (ordinal, entity_id, attribute_name, column_key) values (?, ?, ?, ?)")) {
-                                  for (ExportColumn exportColumn : exportColumns) {
-                                    AttributeRef attributeRef = exportColumn.attributeRef();
-                                    insertStatement.setInt(1, exportColumn.ordinal());
-                                    insertStatement.setString(
-                                        2, validateAssetId(attributeRef.getId()));
-                                    insertStatement.setString(3, attributeRef.getName());
-                                    insertStatement.setString(4, exportColumn.columnKey());
-                                    insertStatement.addBatch();
-                                  }
-                                  insertStatement.executeBatch();
-                                }
-                              }
-
-                              // Build the COPY ... TO STDOUT query based on format
-                              String copyQuery =
-                                  buildCopyToStdoutQuery(
-                                      format,
-                                      buildExportFilter(attributeRefs, fromTimestamp, toTimestamp),
-                                      exportColumns);
-
+                              // Hold the connection only while this work runs, so a cancel can
+                              // never reach the connection once it is back in the pool
+                              export.attach(connection.unwrap(PGConnection.class));
                               try {
-                                PGConnection pgConnection = connection.unwrap(PGConnection.class);
-                                CopyManager copyManager = pgConnection.getCopyAPI();
-                                if (isCrosstabFormat(format)) {
-                                  out.write(
-                                      buildCrosstabCsvHeader(exportColumns)
-                                          .getBytes(StandardCharsets.UTF_8));
-                                }
-                                copyManager.copyOut(copyQuery, out);
-                                out.flush();
-                              } catch (IOException e) {
-                                throw new RuntimeException("Failed to export datapoints", e);
+                                setExportStatementTimeout(connection);
+                                checkExportSize(
+                                    connection, attributeRefs, fromTimestamp, toTimestamp);
+                                export.markStarted();
+                                writeExport(
+                                    connection,
+                                    out,
+                                    attributeRefs,
+                                    fromTimestamp,
+                                    toTimestamp,
+                                    format);
+                              } finally {
+                                export.detach();
                               }
                             }));
             success = true;
           } catch (Exception e) {
-            DATA_EXPORT_LOG.log(Level.SEVERE, "Datapoint export failed", e);
+            if (export.failStart(e)) {
+              // Reported to the caller of exportDatapoints, which is waiting for the start
+              DATA_EXPORT_LOG.log(Level.FINE, "Datapoint export did not start", e);
+            } else if (export.isCancelled()) {
+              DATA_EXPORT_LOG.log(Level.INFO, "Datapoint export cancelled");
+            } else {
+              DATA_EXPORT_LOG.log(Level.SEVERE, "Datapoint export failed", e);
+            }
           } finally {
+            // Unblocks the caller if the task ended without starting, e.g. when it was cancelled
+            export.failStart(new IllegalStateException("Datapoint export ended before it started"));
+            // Release before closing the pipe, so a reader that has reached the end of this export
+            // can start the next one straight away
+            releaseExport(export);
             try {
               out.close();
             } catch (IOException e) {
@@ -546,11 +580,201 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
               }
             }
           }
-        },
-        0,
-        TimeUnit.MILLISECONDS);
+        };
+
+    try {
+      executorService.execute(exportTask);
+    } catch (RejectedExecutionException e) {
+      out.close();
+      in.close();
+      throw e;
+    }
 
     return in;
+  }
+
+  /** Limits each statement of the export transaction to {@link #datapointExportTimeoutMillis}. */
+  private void setExportStatementTimeout(Connection connection) throws SQLException {
+    if (datapointExportTimeoutMillis > 0) {
+      // Applies to this transaction only
+      try (Statement statement = connection.createStatement()) {
+        statement.execute("set local statement_timeout = " + datapointExportTimeoutMillis);
+      }
+    }
+  }
+
+  /**
+   * Throws {@link DatapointQueryTooLargeException} if the export holds more than {@link
+   * #datapointExportLimit} datapoints; runs inside the export transaction, so the export timeout
+   * and cancellation also apply to it.
+   */
+  private void checkExportSize(
+      Connection connection, AttributeRef[] attributeRefs, long fromTimestamp, long toTimestamp)
+      throws SQLException {
+    if (datapointExportLimit <= 0) {
+      return;
+    }
+    ExportQuery exportQuery = getSelectExportQuery(attributeRefs, fromTimestamp, toTimestamp);
+    try (PreparedStatement statement =
+        connection.prepareStatement(
+            "select count(*) from (" + exportQuery.query() + ") as count_query")) {
+      for (Map.Entry<Integer, Object> parameter : exportQuery.parameters().entrySet()) {
+        statement.setObject(parameter.getKey(), parameter.getValue());
+      }
+      try (ResultSet resultSet = statement.executeQuery()) {
+        resultSet.next();
+        if (resultSet.getLong(1) > datapointExportLimit) {
+          throw new DatapointQueryTooLargeException();
+        }
+      }
+    }
+  }
+
+  /** Writes the export to {@code out}; runs inside the export transaction. */
+  private void writeExport(
+      Connection connection,
+      PipedOutputStream out,
+      AttributeRef[] attributeRefs,
+      long fromTimestamp,
+      long toTimestamp,
+      DatapointExportFormat format)
+      throws SQLException {
+    List<ExportColumn> exportColumns = getExportColumns(attributeRefs);
+
+    if (isCrosstabFormat(format)) {
+      // The crosstab category query and the column keys are read from
+      // this table. It is not used to filter asset_datapoint, see
+      // buildExportFilter.
+      try (Statement statement = connection.createStatement()) {
+        statement.execute(
+            "create temp table "
+                + EXPORT_ATTRIBUTES_TABLE
+                + " (ordinal integer, entity_id text, attribute_name text, column_key text) on commit drop");
+      }
+
+      try (PreparedStatement insertStatement =
+          connection.prepareStatement(
+              "insert into "
+                  + EXPORT_ATTRIBUTES_TABLE
+                  + " (ordinal, entity_id, attribute_name, column_key) values (?, ?, ?, ?)")) {
+        for (ExportColumn exportColumn : exportColumns) {
+          AttributeRef attributeRef = exportColumn.attributeRef();
+          insertStatement.setInt(1, exportColumn.ordinal());
+          insertStatement.setString(2, validateAssetId(attributeRef.getId()));
+          insertStatement.setString(3, attributeRef.getName());
+          insertStatement.setString(4, exportColumn.columnKey());
+          insertStatement.addBatch();
+        }
+        insertStatement.executeBatch();
+      }
+    }
+
+    // Build the COPY ... TO STDOUT query based on format
+    String copyQuery =
+        buildCopyToStdoutQuery(
+            format, buildExportFilter(attributeRefs, fromTimestamp, toTimestamp), exportColumns);
+
+    try {
+      PGConnection pgConnection = connection.unwrap(PGConnection.class);
+      CopyManager copyManager = pgConnection.getCopyAPI();
+      if (isCrosstabFormat(format)) {
+        out.write(buildCrosstabCsvHeader(exportColumns).getBytes(StandardCharsets.UTF_8));
+      }
+      copyManager.copyOut(copyQuery, out);
+      out.flush();
+    } catch (IOException e) {
+      throw new RuntimeException("Failed to export datapoints", e);
+    }
+  }
+
+  private void releaseExport(DatapointExport export) {
+    runningExport.compareAndSet(export, null);
+  }
+
+  /**
+   * The export that is running. Its connection is only set while the export's database work runs,
+   * so {@link #cancel} only ever cancels a statement of this export.
+   */
+  protected static final class DatapointExport {
+    private final CompletableFuture<Void> started = new CompletableFuture<>();
+    private PGConnection connection;
+    private boolean cancelled;
+
+    /** The export passed its checks and is about to write its result. */
+    void markStarted() {
+      started.complete(null);
+    }
+
+    /**
+     * Ends the start with {@code e} if the export has not started yet; returns whether it did, in
+     * which case {@link #awaitStarted} reports {@code e}.
+     */
+    boolean failStart(Throwable e) {
+      return started.completeExceptionally(e);
+    }
+
+    /** Waits until the export has started, and throws what stopped it otherwise. */
+    void awaitStarted() throws IOException, InterruptedException {
+      try {
+        started.get();
+      } catch (ExecutionException e) {
+        // The export task's exceptions arrive unwrapped or wrapped by the persistence layer
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+          if (cause instanceof DatapointQueryTooLargeException tooLarge) {
+            throw tooLarge;
+          }
+        }
+        if (e.getCause() instanceof RuntimeException runtimeException) {
+          throw runtimeException;
+        }
+        throw new IOException("Datapoint export failed to start", e.getCause());
+      }
+    }
+
+    synchronized void attach(PGConnection connection) throws SQLException {
+      if (cancelled) {
+        throw new SQLException("Datapoint export cancelled");
+      }
+      this.connection = connection;
+    }
+
+    synchronized void detach() {
+      connection = null;
+    }
+
+    synchronized boolean isCancelled() {
+      return cancelled;
+    }
+
+    synchronized void cancel() {
+      cancelled = true;
+      if (connection != null) {
+        try {
+          connection.cancelQuery();
+        } catch (SQLException e) {
+          DATA_EXPORT_LOG.log(Level.WARNING, "Failed to cancel datapoint export query", e);
+        }
+      }
+    }
+  }
+
+  /**
+   * The reading end of an export. Closing it cancels the export, so a client that goes away stops
+   * the database work straight away rather than when the export next writes to the pipe.
+   */
+  private static final class ExportInputStream extends PipedInputStream {
+    private final DatapointExport export;
+
+    ExportInputStream(DatapointExport export, int pipeSize) {
+      super(pipeSize);
+      this.export = export;
+    }
+
+    @Override
+    public void close() throws IOException {
+      export.cancel();
+      super.close();
+    }
   }
 
   /**
