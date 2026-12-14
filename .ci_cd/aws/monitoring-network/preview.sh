@@ -3,8 +3,10 @@
 set -euo pipefail
 export LC_ALL=C AWS_PAGER=''
 fail() { printf 'Network preview failed: %s\n' "$1" >&2; exit 2; }
-[[ $# == 3 && ( "$1" == customer || "$1" == monitoring ) ]] ||
-  fail 'Usage: preview.sh customer|monitoring INSPECTION_DIRECTORY CHANGE_SET_NAME'
+[[ ( $# == 3 || $# == 4 ) && ( "$1" == customer || "$1" == monitoring ) ]] ||
+  fail 'Usage: preview.sh customer|monitoring INSPECTION_DIRECTORY CHANGE_SET_NAME [apply]'
+purpose=${4:-preview}
+[[ "$purpose" == preview || "$purpose" == apply ]] || fail 'Invalid proposal purpose'
 side=$1
 directory=$(cd -- "$2" && pwd)
 name=$3
@@ -51,16 +53,22 @@ if [[ "$side" == customer ]]; then
     ]' > "$directory/$side-preview-parameters.json"
 else
   template="$script_dir/cloudformation-central-routes.yml"
-  jq -e '.side == "customer" and (.status == "changes_available" or .status == "no_changes")' \
-    "$directory/customer-preview.json" >/dev/null || fail 'Customer preview must complete first'
+  if [[ "$purpose" == apply ]]; then
+    jq -e --arg name "$name" '.side == "customer" and .run_id == $name and
+      (.status == "applied" or .status == "unchanged")' "$directory/customer-apply.json" >/dev/null ||
+      fail 'Customer Apply must complete in this run first'
+  else
+    jq -e '.side == "customer" and (.status == "changes_available" or .status == "no_changes")' \
+      "$directory/customer-preview.json" >/dev/null || fail 'Customer preview must complete first'
+  fi
   jq -n --slurpfile c "$config" --slurpfile inventory "$customer" '
     {stack:$c[0].connection.monitoring.stack_name, destination:$inventory[0].vpc.CidrBlock,
      tables:$c[0].connection.monitoring.route_table_ids}' > "$directory/monitoring-route-intent.json"
   # Any peering change defers the dependent preview, even a modification that may
   # not replace it. Never guess a future peering ID or use the manual connection.
-  if [[ $(jq -r '.change_set_type' "$directory/customer-preview.json") == CREATE ]] ||
+  if [[ "$purpose" == preview ]] && { [[ $(jq -r '.change_set_type' "$directory/customer-preview.json") == CREATE ]] ||
     jq -e 'any(.Changes[]?; .ResourceChange.ResourceType == "AWS::EC2::VPCPeeringConnection")' \
-      "$directory/customer-change-set.json" >/dev/null; then
+      "$directory/customer-change-set.json" >/dev/null; }; then
     jq -n --arg side "$side" --arg stack "$stack" \
       '{side:$side, stack:$stack, status:"pending_customer_peering", network_changed:false,
         reason:"Central change set requires the resulting customer peering ID; see monitoring-route-intent.json."}' > "$result"
@@ -86,7 +94,7 @@ if ! timeout -k 5 60 "${aws_command[@]}" cloudformation create-change-set \
   --stack-name "$stack" --change-set-name "$name" --client-token "$name" \
   --change-set-type "$change_type" --template-body "file://$template" \
   --parameters "file://$directory/$side-preview-parameters.json" \
-  --description 'Monitoring network preview only; execution requires a separately reviewed operation' \
+  --description "Monitoring network $purpose proposal from this workflow run" \
   --no-include-nested-stacks > "$directory/$side-create-response.json"; then
   fail "CreateChangeSet failed or timed out; inspect $stack / $name before retrying"
 fi

@@ -9,28 +9,29 @@ on:
         required: true
         type: string
       ACTION:
-        description: "Inspect existing resources or create unexecuted change sets"
+        description: "Inspect, preview, or apply the approved connection"
         required: true
         type: choice
         default: preview
         options:
           - inspect
           - preview
+          - apply
 
 permissions:
   contents: read
 
-# Serialize proposals for the same shared connection; do not cancel an in-flight run.
+# Serialize operations for the same shared connection; do not cancel an in-flight run.
 concurrency:
   group: monitoring-network-${{ inputs.ACCOUNT_NAME }}
   cancel-in-progress: false
 
-# Preview creates CloudFormation metadata only. There is no execution path.
+# Apply runs customer then central; the two accounts are not an atomic transaction.
 jobs:
   configuration:
-    name: Inspect and preview connection
+    name: Inspect, preview or apply connection
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: monitoring-network
     permissions:
       contents: read
@@ -234,6 +235,96 @@ jobs:
             ${{ runner.temp }}/*-before-preview.json
             ${{ runner.temp }}/*-create-response.json
             ${{ runner.temp }}/*-change-set.json
+            ${{ runner.temp }}/monitoring-route-intent.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Authenticate customer Apply through OIDC
+        if: ${{ inputs.ACTION == 'apply' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.customer_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.customer_account }}
+          role-session-name: monitoring-apply-${{ github.run_id }}
+          role-duration-seconds: 3600
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Apply customer peering and routes
+        if: ${{ inputs.ACTION == 'apply' }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/apply.sh customer "$RUNNER_TEMP" \
+            "monitoring-apply-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Authenticate central Apply through OIDC
+        if: ${{ inputs.ACTION == 'apply' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: eu-west-1
+          role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
+          allowed-account-ids: ${{ steps.connection.outputs.monitoring_account }}
+          role-session-name: monitoring-apply-${{ github.run_id }}
+          role-duration-seconds: 3600
+          unset-current-credentials: true
+          retry-max-attempts: 3
+
+      - name: Apply central return routes
+        if: ${{ inputs.ACTION == 'apply' }}
+        run: |
+          bash .ci_cd/aws/monitoring-network/apply.sh monitoring "$RUNNER_TEMP" \
+            "monitoring-apply-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Verify completed connection
+        if: ${{ inputs.ACTION == 'apply' }}
+        run: |
+          jq -n --slurpfile config "$RUNNER_TEMP/monitoring-connection.json" \
+            --slurpfile customer "$RUNNER_TEMP/customer-after-apply.json" \
+            --slurpfile monitoring "$RUNNER_TEMP/monitoring-after-apply.json" \
+            -f .ci_cd/aws/monitoring-network/inspection-report.jq > "$RUNNER_TEMP/monitoring-applied-inspection.json"
+          jq -e '.status == "inspection_passed"' "$RUNNER_TEMP/monitoring-applied-inspection.json" >/dev/null
+
+      - name: Summarize Apply
+        if: ${{ !cancelled() && inputs.ACTION == 'apply' }}
+        run: |
+          echo '## Network Apply' >> "$GITHUB_STEP_SUMMARY"
+          for side in customer monitoring; do
+            result="$RUNNER_TEMP/$side-apply.json"
+            if [[ -f "$result" ]]; then
+              jq -r '
+                "\(.side): **\(.status)** — phase `\(.phase)`\n",
+                "Stack: `\(.stack)`\n",
+                "Execution attempted: \(.execution_attempted)\n",
+                (if .change_set_id != "" then "Change set: `\(.change_set_id)`\n" else empty end)
+              ' "$result" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$side: Apply not reached; see earlier inspection/authentication steps." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [[ -f "$RUNNER_TEMP/monitoring-applied-inspection.json" ]] &&
+            jq -e '.status == "inspection_passed"' "$RUNNER_TEMP/monitoring-applied-inspection.json" >/dev/null; then
+            echo 'Both stacks and the active peering/routes were verified. Packet delivery and telemetry were not tested.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Connection verification is incomplete. Inspect the stack events and artifacts before retrying. No cross-account undo was attempted.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Archive Apply evidence
+        if: ${{ !cancelled() && inputs.ACTION == 'apply' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitoring-apply-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/*-apply.json
+            ${{ runner.temp }}/*-applied-*.json
+            ${{ runner.temp }}/*-preview*.json
+            ${{ runner.temp }}/*-before-preview.json
+            ${{ runner.temp }}/*-before-execute*.json
+            ${{ runner.temp }}/*-create-response.json
+            ${{ runner.temp }}/*-change-set.json
+            ${{ runner.temp }}/*-execute-response.json
+            ${{ runner.temp }}/*-stack-status.json
+            ${{ runner.temp }}/*-stack-events.json
+            ${{ runner.temp }}/*-events-error.txt
             ${{ runner.temp }}/monitoring-route-intent.json
           if-no-files-found: warn
           retention-days: 7
