@@ -63,7 +63,7 @@ gradle.projectsEvaluated {
   def integrationTests = subprojects.findAll { it.path == ':test' }
   .collect { it.tasks.matching { t -> t.name == 'test' } }
 
-  def uiComponentTests = subprojects.findAll { it.path.startsWith(':ui:component') }
+  def uiComponentTests = subprojects.findAll { it.path.startsWith(':ui:component') || it.path.startsWith(':ui:widgets') }
   .collect { it.tasks.matching { t -> t.name == 'npmTest' } }
 
   def uiAppTests = subprojects.findAll { it.path.startsWith(':ui:app') }

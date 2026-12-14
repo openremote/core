@@ -9,6 +9,8 @@ bin-release/
 
 # Other files and folders
 deployment/manager/fcm.json
+# Widgets built into the deployment, see ui/widgets/example
+deployment/manager/app/widgets/
 .settings/
 .gradle/
 .vagrant/

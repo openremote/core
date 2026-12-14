@@ -30,6 +30,7 @@ org.openremote.manager.mqtt.MQTTBrokerService
 org.openremote.manager.asset.AssetModelService
 org.openremote.manager.provisioning.ProvisioningService
 org.openremote.manager.dashboard.DashboardStorageService
+org.openremote.manager.dashboard.WidgetService
 org.openremote.manager.security.AuthorisationService
 org.openremote.manager.app.ConfigurationService
 org.openremote.manager.asset.ForecastService
