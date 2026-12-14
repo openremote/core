@@ -103,6 +103,11 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     then:
     mapId() == GatewayConnector.mapAssetId(gateway.id, "b" * 22, false, 2)
     !storage.find(gateway.id, true).attributes.has("assetIdMappingVersion")
+
+    cleanup:
+    if (gateway != null && gateways.isLocallyRegisteredGateway(gateway.id)) {
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
   }
 
   def "gateways created before the upgrade retain V1 across updates and service restarts"() {
@@ -110,10 +115,12 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     def storage = container.getService(AssetStorageService)
     def persistence = container.getService(PersistenceService)
     def versions = container.getService(ApplicationVersionService)
+    def gateways = container.getService(GatewayService)
     def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
     def gateway = storage.merge(new GatewayAsset("Legacy fixture").setRealm(realm))
+    def edgeId = UniqueIdentifierGenerator.generateId()
     new PollingConditions(timeout: 15).eventually {
-      assert container.getService(GatewayService).gatewayConnectorMap[gateway.id.toLowerCase(Locale.ROOT)] != null
+      assert gateways.gatewayConnectorMap[gateway.id.toLowerCase(Locale.ROOT)] != null
     }
     def cutoff = versions.getFirstActivationAtOrAfter(ASSET_ID_MAPPING_V2_VERSION).orElseThrow()
     // Simulate a registration that already existed before the migration.
@@ -127,17 +134,21 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     when:
     gateway = storage.merge(gateway.setName("Updated legacy gateway"))
     def version = GatewayConnector.getAssetIdMappingVersion(gateway.createdOn, cutoff)
-    def centralId = GatewayConnector.mapAssetId(gateway.id, "b" * 22, false, version)
+    def centralId = GatewayConnector.mapAssetId(gateway.id, edgeId, false, version)
     def child = storage.merge(new ThingAsset("Legacy child").setId(centralId).setParentId(gateway.id).setRealm(realm), true, gateway, null)
-    def gateways = container.getService(GatewayService)
     gateways.stop(container)
     gateways.start(container)
 
     then:
     version == 1
-    child.id == GatewayConnector.mapAssetId(gateway.id, "b" * 22, false, 1)
-    gateways.gatewayConnectorMap[gateway.id.toLowerCase(Locale.ROOT)].mapAssetId("b" * 22, false) == child.id
+    child.id == GatewayConnector.mapAssetId(gateway.id, edgeId, false, 1)
+    gateways.gatewayConnectorMap[gateway.id.toLowerCase(Locale.ROOT)].mapAssetId(edgeId, false) == child.id
     !gateway.attributes.has("assetIdMappingVersion")
+
+    cleanup:
+    if (gateway != null && gateways.isLocallyRegisteredGateway(gateway.id)) {
+      gateways.deleteGatewayUntilFinished(gateway.id).completion().join()
+    }
   }
 
   def "gateway deletions accept absent and pending targets while checking persisted ownership"() {
@@ -619,9 +630,9 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     def persistence = container.getService(PersistenceService)
     def versions = container.getService(ApplicationVersionService)
     def realm = container.getService(SetupService).getTaskOfType(ManagerTestSetup).realmBuildingName
+    def gatewayService = container.getService(GatewayService)
     def owner = storage.merge(new GatewayAsset("Owner").setRealm(realm))
     def attacker = storage.merge(new GatewayAsset("Attacker").setRealm(realm))
-    def gatewayService = container.getService(GatewayService)
     new PollingConditions(timeout: 15).eventually {
       assert gatewayService.gatewayConnectorMap[owner.id.toLowerCase(Locale.ROOT)] != null
       assert gatewayService.gatewayConnectorMap[attacker.id.toLowerCase(Locale.ROOT)] != null
@@ -635,7 +646,9 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
       }
       owner = storage.find(owner.id, true) as GatewayAsset
     }
-    def targetId = GatewayConnector.mapAssetId(owner.id, "b" * 22, false, otherVersion)
+    // V1 only remaps the first two characters, so a fixed edge ID would collide with assets of
+    // other gateways whose IDs start with the same two characters.
+    def targetId = GatewayConnector.mapAssetId(owner.id, UniqueIdentifierGenerator.generateId(), false, otherVersion)
     def target = storage.merge(new ThingAsset("Owned").setId(targetId).setParentId(owner.id).setRealm(realm)
             .addAttributes(new Attribute<>("test", ValueType.TEXT, "original")), true, owner, null)
     def maliciousEdgeId = GatewayConnector.mapAssetId(attacker.id, target.id, true, 2)
@@ -740,8 +753,13 @@ class GatewayOwnershipTest extends Specification implements ManagerContainerTrai
     if (wrongConnector != null) {
       wrongConnector.@sessionId.set(null)
     }
-    if (gatewayService != null && target != null && owner != null) {
+    if (target != null && owner != null) {
       gatewayService.assetIdGatewayIdMap.put(target.id, owner.id)
+    }
+    [owner, attacker].findAll {
+      it != null && gatewayService.isLocallyRegisteredGateway(it.id)
+    }.each {
+      gatewayService.deleteGatewayUntilFinished(it.id).completion().join()
     }
 
     where:
