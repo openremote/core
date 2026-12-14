@@ -55,7 +55,6 @@ import org.openremote.model.asset.AssetDescriptor;
 import org.openremote.model.asset.AssetTypeInfo;
 import org.openremote.model.attribute.MetaMap;
 import org.openremote.model.syslog.SyslogCategory;
-import org.openremote.model.util.TextUtil;
 import org.openremote.model.util.ValueUtil;
 import org.openremote.model.util.ValueUtil.SchemaResult;
 import org.openremote.model.value.AttributeDescriptor;
@@ -365,8 +364,7 @@ public class AssetModelService extends RouteBuilder
 
   public AssetTypeInfo[] getAssetInfos(String parentId, String parentType) {
 
-    if (!TextUtil.isNullOrEmpty(parentId)
-        && gatewayService.getLocallyRegisteredGatewayId(parentId, null) != null) {
+    if (gatewayService.isGatewayAssetOrDescendant(parentId)) {
       // TODO: Asset is on a gateway so need to get model info from the gateway instance
       return new AssetTypeInfo[0];
     }
@@ -376,8 +374,7 @@ public class AssetModelService extends RouteBuilder
 
   public AssetTypeInfo getAssetInfo(String parentId, String assetType) {
 
-    if (!TextUtil.isNullOrEmpty(parentId)
-        && gatewayService.getLocallyRegisteredGatewayId(parentId, null) != null) {
+    if (gatewayService.isGatewayAssetOrDescendant(parentId)) {
       // TODO: Asset is on a gateway so need to get model info from the gateway instance
       return null;
     }
@@ -387,8 +384,7 @@ public class AssetModelService extends RouteBuilder
 
   public AssetDescriptor<?>[] getAssetDescriptors(String parentId, String parentType) {
 
-    if (!TextUtil.isNullOrEmpty(parentId)
-        && gatewayService.getLocallyRegisteredGatewayId(parentId, null) != null) {
+    if (gatewayService.isGatewayAssetOrDescendant(parentId)) {
       // TODO: Asset is on a gateway so need to get model info from the gateway instance
       return new AssetDescriptor[0];
     }
@@ -398,8 +394,7 @@ public class AssetModelService extends RouteBuilder
 
   public Map<String, ValueDescriptor<?>> getValueDescriptors(String parentId) {
 
-    if (!TextUtil.isNullOrEmpty(parentId)
-        && gatewayService.getLocallyRegisteredGatewayId(parentId, null) != null) {
+    if (gatewayService.isGatewayAssetOrDescendant(parentId)) {
       // TODO: Asset is on a gateway so need to get model info from the gateway instance
       return null;
     }
@@ -409,8 +404,7 @@ public class AssetModelService extends RouteBuilder
 
   public Map<String, MetaItemDescriptor<?>> getMetaItemDescriptors(String parentId) {
 
-    if (!TextUtil.isNullOrEmpty(parentId)
-        && gatewayService.getLocallyRegisteredGatewayId(parentId, null) != null) {
+    if (gatewayService.isGatewayAssetOrDescendant(parentId)) {
       // TODO: Asset is on a gateway so need to get model info from the gateway instance
       return null;
     }

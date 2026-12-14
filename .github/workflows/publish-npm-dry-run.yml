@@ -39,4 +39,4 @@ jobs:
 
       - name: Run NPM publish dry run
         timeout-minutes: 20
-        run: yarn workspaces foreach --all --no-private --topological npm publish --dry-run
+        run: yarn workspaces foreach --all --no-private --topological npm publish --dry-run --no-provenance

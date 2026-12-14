@@ -1,0 +1,12 @@
+-- Stop autoanalyze re-analyzing the asset table on almost every autovacuum cycle.
+--
+-- Every attribute event updates the asset row, and each update counts towards autoanalyze, which runs once
+-- autovacuum_analyze_threshold (default 50) + autovacuum_analyze_scale_factor (default 10%) of the rows have changed.
+-- On a table of a few hundred assets with a couple of attribute updates a second that is roughly every autovacuum
+-- cycle (1 minute), and each run rewrites the table's pg_statistic rows (including a large entry for the attributes
+-- jsonb column), which was measured at ~9% of all WAL written on a production instance.
+--
+-- Attribute value updates do not change anything the planner uses (asset count, ids, types, parents), so analyzing
+-- after 50000 changes (plus 10% of the rows) is enough to keep the statistics current when assets are added or
+-- removed. Autovacuum is left at its defaults as it prunes the dead row versions that keep updates HOT.
+ALTER TABLE ${schemaName}.asset SET (autovacuum_analyze_threshold = 50000);

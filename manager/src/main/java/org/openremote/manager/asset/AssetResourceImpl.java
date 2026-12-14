@@ -24,6 +24,11 @@ import static org.openremote.model.query.AssetQuery.Access;
 import static org.openremote.model.value.MetaItemType.*;
 
 import com.fasterxml.jackson.databind.node.NullNode;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.context.Scope;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.ws.rs.BadRequestException;
@@ -64,6 +69,7 @@ import org.openremote.model.util.ValueUtil;
 public class AssetResourceImpl extends ManagerWebResource implements AssetResource {
 
   private static final Logger LOG = Logger.getLogger(AssetResourceImpl.class.getName());
+  private static final Tracer TRACER = GlobalOpenTelemetry.getTracer("org.openremote.manager");
 
   protected final AssetStorageService assetStorageService;
   protected final MessageBrokerService messageBrokerService;
@@ -268,7 +274,12 @@ public class AssetResourceImpl extends ManagerWebResource implements AssetResour
 
   @Override
   public Asset<?> get(RequestParams requestParams, String assetId) {
-    return get(requestParams, assetId, true);
+    Span span = TRACER.spanBuilder("manager.asset.get").setSpanKind(SpanKind.INTERNAL).startSpan();
+    try (Scope ignored = span.makeCurrent()) {
+      return get(requestParams, assetId, true);
+    } finally {
+      span.end();
+    }
   }
 
   public Asset<?> get(RequestParams requestParams, String assetId, boolean loadComplete) {
