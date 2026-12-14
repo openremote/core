@@ -67,6 +67,7 @@ dependencies {
 
   implementation libs.sshdNetty
 
+  implementation libs.opentelemetryApi
   otelJavaAgent libs.opentelemetryJavaagent
 
   testImplementation libs.groovyAll
@@ -79,7 +80,7 @@ dependencies {
 
 sourceSets {
   test {
-    groovy.srcDirs = ['test/src/groovy']
+    groovy.srcDirs = ['src/test/groovy', 'test/src/groovy']
   }
 }
 

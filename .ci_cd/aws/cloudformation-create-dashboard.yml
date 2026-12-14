@@ -384,7 +384,9 @@ Resources:
                     "view": "gauge",
                     "metrics": [
                         [ "CWAgent-Prometheus", "pg_cache_hit_percentage", "InstanceName", "a", { "id": "m1", "yAxis": "left", "label": "Cache Hit Percentage" } ],
-                        [ "CWAgent-Prometheus", "pg_datapoint_uncompressed_cache_hit_ratio", "InstanceName", "a", { "id": "m2", "yAxis": "left", "label": "Uncompressed Cache Hit Ratio" } ]
+                        [ { "expression": "IF((m2 + m3) > 0, 100 * m2 / (m2 + m3))", "label": "Uncompressed Cache Hit Ratio", "id": "e1" } ],
+                        [ "CWAgent-Prometheus", "pg_datapoint_uncompressed_blks_hit_total", "InstanceName", "a", { "id": "m2", "stat": "Sum", "visible": false } ],
+                        [ "CWAgent-Prometheus", "pg_datapoint_uncompressed_blks_read_total", "InstanceName", "a", { "id": "m3", "stat": "Sum", "visible": false } ]
                     ],
                     "region": "eu-west-1",
                     "stat": "Average",
@@ -453,6 +455,56 @@ Resources:
                     "title": "Dead Tuple",
                     "yAxis": {
                         "left": {
+                            "showUnits": false,
+                            "label": "Percent",
+                            "min": 0
+                        }
+                    }
+                }
+            },
+            {
+                "type": "metric",
+                "x": 0,
+                "y": 30,
+                "width": 4,
+                "height": 6,
+                "properties": {
+                    "sparkline": true,
+                    "view": "singleValue",
+                    "metrics": [
+                        [ "CWAgent-Prometheus", "pg_datapoint_compressed_rowstore_size", "InstanceName", "a", { "id": "m1", "label": "Compressed Chunk Rowstore (MB)" } ]
+                    ],
+                    "region": "${AWS::Region}",
+                    "stat": "Maximum",
+                    "period": 86400,
+                    "title": "Compressed Chunk Rowstore"
+                }
+            },
+            {
+                "type": "metric",
+                "x": 4,
+                "y": 30,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                    "view": "timeSeries",
+                    "metrics": [
+                        [ "CWAgent-Prometheus", "pg_wal_total", "InstanceName", "a", { "id": "m1", "yAxis": "left", "label": "WAL Written (MB)" } ],
+                        [ "CWAgent-Prometheus", "pg_wal_records_total", "InstanceName", "a", { "id": "m2", "visible": false } ],
+                        [ "CWAgent-Prometheus", "pg_wal_fpi_total", "InstanceName", "a", { "id": "m3", "visible": false } ],
+                        [ { "expression": "IF(m2 > 0, 100 * m3 / m2)", "label": "Full Page Image Records %", "id": "e1", "yAxis": "right" } ]
+                    ],
+                    "region": "${AWS::Region}",
+                    "stat": "Sum",
+                    "period": 3600,
+                    "title": "PostgreSQL WAL",
+                    "yAxis": {
+                        "left": {
+                            "showUnits": false,
+                            "label": "MB per hour",
+                            "min": 0
+                        },
+                        "right": {
                             "showUnits": false,
                             "label": "Percent",
                             "min": 0

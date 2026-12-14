@@ -27,7 +27,6 @@ import { OrAssetAttributePickerPickedEvent, OrAssetAttributePicker } from "@open
 import { type AttributeRef, DatapointExportFormat } from "@openremote/model";
 import moment from "moment";
 import { buttonStyle } from "@openremote/or-rules";
-import { createSelector } from "reselect";
 import { isAxiosError } from "@openremote/rest";
 import { showSnackbar } from "@openremote/or-mwc-components/or-mwc-snackbar";
 import { showDialog } from "@openremote/or-mwc-components/or-mwc-dialog";
@@ -201,12 +200,6 @@ export class PageExport extends Page<AppStateKeyed> {
           display: flex;
           justify-content: space-between;
         }
-
-        .export-btn-wrapper .button {
-          padding: 0;
-          margin-right: 0;
-          margin-bottom: 0;
-        }
       `,
     ];
   }
@@ -240,11 +233,6 @@ export class PageExport extends Page<AppStateKeyed> {
   private tableRows: TableRow[] = [];
 
   protected _realmSelector = (state: AppStateKeyed) => state.app.realm || manager.displayRealm;
-
-  protected getRealmState = createSelector([this._realmSelector], async (realm) => {
-    this.realm = realm;
-    this.loadConfig();
-  });
 
   get name(): string {
     return "export";
@@ -336,19 +324,10 @@ export class PageExport extends Page<AppStateKeyed> {
             </or-vaadin-select>
           </div>
           <div class="export-btn-wrapper">
-            <or-vaadin-button
-              class="button"
-              ?disabled=${this.isClearExportBtnDisabled}
-              @click=${() => this.clearSelection()}
-            >
+            <or-vaadin-button ?disabled=${this.isClearExportBtnDisabled} @click=${() => this.clearSelection()}>
               <or-translate value="clearTable"></or-translate>
             </or-vaadin-button>
-            <or-vaadin-button
-              class="button"
-              theme="primary"
-              ?disabled=${this.isExportBtnDisabled}
-              @click=${() => this.export()}
-            >
+            <or-vaadin-button theme="primary" ?disabled=${this.isExportBtnDisabled} @click=${() => this.export()}>
               <or-translate value="export"></or-translate>
             </or-vaadin-button>
           </div>
@@ -538,6 +517,10 @@ export class PageExport extends Page<AppStateKeyed> {
   };
 
   public stateChanged(state: AppStateKeyed) {
-    this.getRealmState(state);
+    const realm = this._realmSelector(state);
+    if (realm !== this.realm) {
+      this.realm = realm;
+      this.loadConfig();
+    }
   }
 }

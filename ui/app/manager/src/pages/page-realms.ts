@@ -17,7 +17,6 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { css, html, type PropertyValues, type TemplateResult, unsafeCSS } from "lit";
-import { createSelector } from "reselect";
 import { createRef, type Ref, ref } from "lit/directives/ref.js";
 import { customElement, property, state } from "lit/decorators.js";
 import manager, { DefaultColor3 } from "@openremote/core";
@@ -28,8 +27,11 @@ import { type AppStateKeyed, Page, type PageProvider } from "@openremote/or-app"
 import { ClientRole, type Realm } from "@openremote/model";
 import { i18next } from "@openremote/or-translate";
 import type { OrIcon } from "@openremote/or-icon";
-import { InputType } from "@openremote/or-mwc-components/or-mwc-input";
-import { type DialogAction, OrMwcDialog, showDialog } from "@openremote/or-mwc-components/or-mwc-dialog";
+import {
+  getConfirmDialogContent,
+  type OrVaadinConfirmDialog,
+  showConfirmDialog,
+} from "@openremote/or-vaadin-components/or-vaadin-confirm-dialog";
 import { showSnackbar } from "@openremote/or-mwc-components/or-mwc-snackbar";
 import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaadin-text-field";
 import type { OrVaadinButton } from "@openremote/or-vaadin-components/or-vaadin-button";
@@ -271,9 +273,7 @@ export class PageRealms extends Page<AppStateKeyed> {
     this.requestUpdate();
   }
 
-  protected getRealmState = createSelector([this._realmSelector], async (realm) => {
-    this.requestUpdate();
-  });
+  protected _realm?: string;
 
   constructor(store: Store<AppStateKeyed>) {
     super(store);
@@ -488,7 +488,11 @@ export class PageRealms extends Page<AppStateKeyed> {
   }
 
   public stateChanged(state: AppStateKeyed) {
-    this.getRealmState(state);
+    const realm = this._realmSelector(state);
+    if (realm !== this._realm) {
+      this._realm = realm;
+      this.requestUpdate();
+    }
   }
 
   protected async _getRealms() {
@@ -522,8 +526,8 @@ export class PageRealms extends Page<AppStateKeyed> {
     let confirmedName = "";
     const okBtnRef: Ref<OrVaadinButton> = createRef();
 
-    const doDelete = async (dialog: OrMwcDialog) => {
-      if (okBtnRef.value.disabled) return;
+    const doDelete = async (dialog?: OrVaadinConfirmDialog) => {
+      if (okBtnRef.value!.disabled) return;
       try {
         await manager.rest.api.RealmResource.delete(realm.name);
         this._realms = this._realms.filter((r) => r !== realm);
@@ -531,6 +535,8 @@ export class PageRealms extends Page<AppStateKeyed> {
       } catch (e) {
         const snackbarKey = (e as any)?.response?.status === 409 ? "realmDeleteFailedHasAssets" : "realmDeleteFailed";
         showSnackbar(undefined, snackbarKey, "dismiss");
+      } finally {
+        dialog?.close();
       }
     };
 
@@ -550,45 +556,23 @@ export class PageRealms extends Page<AppStateKeyed> {
       </or-vaadin-text-field>
     </div>`;
 
-    const dialogActions: DialogAction[] = [
-      {
-        actionName: "ok",
-        content: html`<or-mwc-input .type="${InputType.BUTTON}" ${ref(okBtnRef)} disabled label="ok"></or-mwc-input>`,
-        action: doDelete,
-      },
-      {
-        default: true,
-        actionName: "cancel",
-        content: "cancel",
-      },
-    ];
-
-    const dialog = showDialog(
-      new OrMwcDialog()
-        .setContent(dialogContent)
-        .setActions(dialogActions)
-        .setStyles(html`
-          <style>
-            .mdc-dialog__surface {
-              display: flex;
-              width: 400px;
-              max-width: 100%;
-              overflow: visible;
-              overflow-x: visible !important;
-              overflow-y: visible !important;
-            }
-            #dialog-content {
-              text-align: center;
-              flex: 1;
-              overflow: visible;
-              min-height: 0;
-            }
-            or-asset-tree {
-              height: 100%;
-            }
-          </style>
-        `)
-        .setDismissAction(null)
+    const dialog = showConfirmDialog(
+      this.shadowRoot!,
+      html`
+        <or-vaadin-confirm-dialog theme="no-header" @confirm=${() => doDelete(dialog)}>
+          ${getConfirmDialogContent(
+            "error",
+            undefined,
+            dialogContent,
+            html`
+              <or-vaadin-button theme="primary error" ${ref(okBtnRef)} disabled slot="confirm-button">
+                <or-translate value="delete"></or-translate>
+              </or-vaadin-button>
+            `,
+            "cancel"
+          )}
+        </or-vaadin-confirm-dialog>
+      `
     );
   }
 

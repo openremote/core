@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::LanguageExtensions
+Description: Shared customer monitoring peering and explicit customer routes
+
+Parameters:
+  CustomerVpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Existing customer requester VPC in this account and region
+  CustomerRouteTableIds:
+    Type: CommaDelimitedList
+    AllowedPattern: "rtb-([0-9a-f]{8}|[0-9a-f]{17})"
+    Description: Unique existing customer route tables approved by the provisioning role
+  MonitoringAccountId:
+    Type: String
+    AllowedPattern: "[0-9]{12}"
+    Description: Account owning the monitoring VPC and acceptance role
+  MonitoringVpcId:
+    Type: String
+    AllowedPattern: "vpc-([0-9a-f]{8}|[0-9a-f]{17})"
+    Description: Existing monitoring accepter VPC in the same region
+  MonitoringVpcCidr:
+    Type: String
+    AllowedPattern: '((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(1[6-9]|2[0-8])'
+    Description: Exact canonical IPv4 VPC CIDR for monitoring, /16 through /28; verify against AWS before applying
+  AcceptanceRoleArn:
+    Type: String
+    AllowedPattern: "arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+"
+    Description: Approved central acceptance role for this customer role and VPC pair
+
+Resources:
+  MonitoringPeering:
+    Type: AWS::EC2::VPCPeeringConnection
+    Properties:
+      VpcId: !Ref CustomerVpcId
+      PeerOwnerId: !Ref MonitoringAccountId
+      PeerVpcId: !Ref MonitoringVpcId
+      PeerRegion: !Ref AWS::Region
+      PeerRoleArn: !Ref AcceptanceRoleArn
+      Tags:
+        # Must match NetworkStackName in the customer provisioning role.
+        - Key: openremote:monitoring-network
+          Value: !Ref AWS::StackName
+        - Key: Name
+          Value: !Ref AWS::StackName
+
+  # Table-derived logical IDs keep routes stable when the list is reordered.
+  # &{} allows the hyphen in EC2 route-table IDs.
+  "Fn::ForEach::CustomerRoutes":
+    - RouteTableId
+    - !Ref CustomerRouteTableIds
+    - "MonitoringRoute&{RouteTableId}":
+        Type: AWS::EC2::Route
+        Properties:
+          RouteTableId: "${RouteTableId}"
+          DestinationCidrBlock: !Ref MonitoringVpcCidr
+          VpcPeeringConnectionId: !Ref MonitoringPeering
+
+Outputs:
+  PeeringConnectionId:
+    Description: Connection ID for the separate central return-routes stack
+    Value: !Ref MonitoringPeering
+  CustomerVpcId:
+    Value: !Ref CustomerVpcId
+  CustomerRouteTableIds:
+    Value:
+      Fn::Join: [",", !Ref CustomerRouteTableIds]
+  MonitoringVpcId:
+    Value: !Ref MonitoringVpcId
+  MonitoringVpcCidr:
+    Value: !Ref MonitoringVpcCidr

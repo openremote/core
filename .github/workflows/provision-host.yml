@@ -64,7 +64,7 @@ jobs:
 
     steps:
       - name: Check CI/CD team membership
-        uses: tspascoal/get-user-teams-membership@b2546c5affc730fd8e3d8483ae9ad3621938c2f9 # v4.0.2
+        uses: tspascoal/get-user-teams-membership@239f45b779d25e70c2e669134c6ed90826f008a1 # v4.0.3
         id: checkUserMember
         with:
           username: ${{ github.actor }}
@@ -74,6 +74,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: bf6ea01acd63552bfc9eaae07d44d10dd4000424 # The EC2 template after this commit exceeds the 50kb size limit, which will break the script.
 
       - name: Provision Host
         if: ${{ steps.checkUserMember.outputs.isTeamMember == 'true' }}

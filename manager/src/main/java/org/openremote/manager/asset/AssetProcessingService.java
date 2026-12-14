@@ -24,6 +24,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
+import jakarta.persistence.LockModeType;
 import jakarta.validation.ConstraintViolation;
 import java.time.Instant;
 import java.util.*;
@@ -31,8 +32,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import org.apache.camel.Exchange;
+import org.apache.camel.FluentProducerTemplate;
+import org.apache.camel.ServiceStatus;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.builder.RouteConfigurationBuilder;
+import org.hibernate.jpa.AvailableHints;
 import org.openremote.container.message.MessageBrokerService;
 import org.openremote.container.persistence.PersistenceService;
 import org.openremote.container.timer.TimerService;
@@ -41,6 +45,7 @@ import org.openremote.manager.datapoint.AssetDatapointService;
 import org.openremote.manager.event.AttributeEventInterceptor;
 import org.openremote.manager.event.ClientEventService;
 import org.openremote.manager.event.EventSubscriptionAuthorizer;
+import org.openremote.manager.gateway.GatewayConnector;
 import org.openremote.manager.gateway.GatewayService;
 import org.openremote.manager.rules.RulesService;
 import org.openremote.manager.security.ManagerIdentityService;
@@ -91,6 +96,9 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
   public static final String ATTRIBUTE_EVENT_ROUTE_CONFIG_ID = "attributeEvent";
   public static final int PRIORITY = AssetStorageService.PRIORITY + 1000;
   public static final String ATTRIBUTE_EVENT_PROCESSOR = "direct://AttributeEventProcessor";
+  private static final String ATTRIBUTE_EVENT_ROUTE_ID = "AttributeEvent-Processor";
+  private static final String ATTRIBUTE_EVENT_SEND_ENDPOINT =
+      ATTRIBUTE_EVENT_PROCESSOR + "?block=false";
   private static final System.Logger LOG = System.getLogger(AssetProcessingService.class.getName());
   protected final List<AttributeEventInterceptor> eventInterceptors = new ArrayList<>();
   protected TimerService timerService;
@@ -110,6 +118,12 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
   protected MeterRegistry meterRegistry;
   protected Timer eventTimer;
   protected Map<String, Counter> eventCounters;
+
+  public static class AttributeEventProcessorUnavailableException extends IllegalStateException {
+    private AttributeEventProcessorUnavailableException() {
+      super("Attribute event processor is not ready");
+    }
+  }
 
   @Override
   public int getPriority() {
@@ -327,9 +341,9 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
   @Override
   public void configure() throws Exception {
 
-    // All user authorisation checks MUST have been carried out before events reach this queue
+    // All user authorization checks MUST have been carried out before events reach this queue
     from(ATTRIBUTE_EVENT_PROCESSOR)
-        .routeId("AttributeEvent-Processor")
+        .routeId(ATTRIBUTE_EVENT_ROUTE_ID)
         .routeConfigurationId(ATTRIBUTE_EVENT_ROUTE_CONFIG_ID)
         .threads()
         .executorService(executorService)
@@ -371,9 +385,13 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
     if (eventCounters == null) {
       return null;
     }
-    String sourceStr = source == null ? "none" : source;
+    String sourceTag = source == null ? "none" : source;
+    if (sourceTag.startsWith(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX)) {
+      // Keep one metric series for all gateway events.
+      sourceTag = GatewayConnector.EVENT_SOURCE;
+    }
     return eventCounters.computeIfAbsent(
-        sourceStr,
+        sourceTag,
         eventSource -> meterRegistry.counter("or.attributes", Tags.of("source", eventSource)));
   }
 
@@ -382,30 +400,73 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
     eventInterceptors.sort(Comparator.comparingInt(AttributeEventInterceptor::getPriority));
   }
 
-  /** Send internal attribute change events into the {@link #ATTRIBUTE_EVENT_PROCESSOR}. */
+  /**
+   * Send an internal attribute change event for asynchronous processing.
+   *
+   * @throws AttributeEventProcessorUnavailableException if attribute event processing is
+   *     unavailable
+   */
   public void sendAttributeEvent(AttributeEvent attributeEvent) {
     sendAttributeEvent(attributeEvent, null);
   }
 
-  /** Send internal attribute change events into the {@link #ATTRIBUTE_EVENT_PROCESSOR}. */
+  /**
+   * Send an internal attribute change event for asynchronous processing.
+   *
+   * @throws AttributeEventProcessorUnavailableException if attribute event processing is
+   *     unavailable
+   */
   public void sendAttributeEvent(AttributeEvent attributeEvent, String source) {
-    attributeEvent.setSource(source);
-
-    // Set event source time if not already set
-    if (attributeEvent.getTimestamp() <= 0) {
-      attributeEvent.setTimestamp(timerService.getCurrentTimeMillis());
-    }
-    messageBrokerService
-        .getFluentProducerTemplate()
-        .withBody(attributeEvent)
-        .to(ATTRIBUTE_EVENT_PROCESSOR)
-        .asyncSend();
+    prepareAttributeEvent(attributeEvent, source).asyncSend();
   }
 
   /**
-   * The {@link AttributeEvent} is passed to each registered {@link AttributeEventInterceptor} and
-   * if no interceptor handles the event then the {@link Attribute} value is updated in the DB with
-   * the new event value and timestamp.
+   * Process an internal attribute change before continuing startup work that depends on the value.
+   *
+   * @throws AttributeEventProcessorUnavailableException if attribute event processing is
+   *     unavailable
+   * @throws AssetProcessingException if the attribute event cannot be processed
+   */
+  public void sendAttributeEventAndWait(AttributeEvent attributeEvent, String source) {
+    Object result = prepareAttributeEvent(attributeEvent, source).request();
+    if (result instanceof RuntimeException failure) {
+      throw failure;
+    }
+  }
+
+  private FluentProducerTemplate prepareAttributeEvent(
+      AttributeEvent attributeEvent, String source) {
+    if (messageBrokerService == null
+        || !messageBrokerService.isStarted()
+        || messageBrokerService
+                .getContext()
+                .getRouteController()
+                .getRouteStatus(ATTRIBUTE_EVENT_ROUTE_ID)
+            != ServiceStatus.Started) {
+      throw new AttributeEventProcessorUnavailableException();
+    }
+
+    attributeEvent.setSource(source);
+    if (attributeEvent.getTimestamp() <= 0) {
+      attributeEvent.setTimestamp(timerService.getCurrentTimeMillis());
+    }
+
+    // Fail promptly if the consumer stops between the readiness check and the send.
+    return messageBrokerService
+        .getFluentProducerTemplate()
+        .withBody(attributeEvent)
+        .to(ATTRIBUTE_EVENT_SEND_ENDPOINT);
+  }
+
+  /**
+   * Processes an attribute event under the per-asset lock. Inbound gateway events also hold a
+   * database write lock through ownership validation and the update. Interceptors may consume the
+   * event before it reaches storage.
+   *
+   * @param event the incoming attribute event, including its source
+   * @return {@code true} if an update or outdated event was published, or {@code false} if an
+   *     interceptor consumed the event
+   * @throws AssetProcessingException if the asset or attribute is unavailable or processing fails
    */
   protected boolean processAttributeEvent(AttributeEvent event) throws AssetProcessingException {
 
@@ -421,10 +482,26 @@ public class AssetProcessingService extends RouteBuilder implements ContainerSer
           Event result =
               persistenceService.doReturningTransaction(
                   em -> {
-                    // TODO: Retrieve optimised DTO rather than whole asset
-                    Asset<?> asset = assetStorageService.find(em, event.getId(), true);
+                    // Hold the row lock for inbound gateway writes through the ancestry check
+                    // and update. Ordinary writes acquire a database lock when they update the row.
+                    String source = event.getSource();
+                    LockModeType lockMode =
+                        source != null
+                                && source.startsWith(GatewayConnector.REMOTE_EVENT_SOURCE_PREFIX)
+                            ? LockModeType.PESSIMISTIC_WRITE
+                            : LockModeType.NONE;
+                    // TODO: Retrieve optimized DTO rather than whole asset
+                    // Interceptors can mutate the asset or event in memory. Persist the value
+                    // separately through updateAttributeValue.
+                    Asset<?> asset =
+                        em.find(
+                            Asset.class,
+                            event.getId(),
+                            lockMode,
+                            Map.of(AvailableHints.HINT_READ_ONLY, true));
 
-                    if (asset == null) {
+                    // Treat pending deletion as missing so queued events cannot modify the asset.
+                    if (asset == null || asset.isDeletePending()) {
                       throw new AssetProcessingException(ASSET_NOT_FOUND, event.getId());
                     }
 

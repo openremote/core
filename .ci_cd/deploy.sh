@@ -3,7 +3,7 @@
 #                    !!!!!!!!! MUST BE RUN FROM THE REPO ROOT DIR !!!!!!!!!
 #
 # Script that handles packaging deployment files and executing stack down/up via SCP/SSH; between stack down/up the
-# host init script is executed (see .ci_cd/host_init/init.sh) this initialises the host and configures any standard
+# host init script is executed (see .ci_cd/host_init/init.sh) this initializes the host and configures any standard
 # deployment maintenance tasks (daily restart, daily backups, etc.).
 #
 # If AWS CLI authentication variables are configured then this script can use the AWS CLI to perform AWS specific
@@ -218,6 +218,14 @@ if [ -f "temp/deployment.tar.gz" ]; then
   echo "Loading deployment docker image"
   docker load < temp/deployment.tar.gz
 fi
+
+# Calculate DB memory settings
+. ./temp/host_init/memory.sh
+
+# Calculate host RAM
+export OR_RAM="$(( $(free -m | awk '/^Mem:/{print $2}') * 40 / 100 ))"
+export OR_KC_RAM="$(( $(free -m | awk '/^Mem:/{print $2}') * 20 / 100 ))"
+export OR_DB_RAM="$(( $(free -m | awk '/^Mem:/{print $2}') * 25 / 100 ))"
 
 # Login to Private ECR Registry to download restricted images
 if [ -n "$OR_AWS_ECR_ACCOUNT_ID" ] && [ -n "$OR_AWS_ECR_REGION" ]; then

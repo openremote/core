@@ -28,15 +28,15 @@ metrics:
 
   pg_connections_used:
     type: gauge
-    description: Count of connections in use
+    description: Count of client connections in use (excludes background processes)
 
   pg_connections_free:
     type: gauge
-    description: Count of connections available
+    description: Count of client connections available before max_connections is reached
 
   pg_connections_stuck:
     type: gauge
-    description: Count of connections with state of idle in transaction
+    description: Count of connections that have been idle in transaction for more than 1 minute
 
   pg_long_running_queries_count:
     type: gauge
@@ -54,21 +54,29 @@ metrics:
   pg_dead_tuple_percent:
     type: gauge
     labels: [table_name]
-    description: Table ratio of dead tuples to live ones a ratio > 10-20% indicates not aggressive enough autovacuum
+    description: Percentage of dead tuples in tables with at least 10,000 dead tuples (0 otherwise); a sustained value > 20-30% indicates autovacuum is not keeping up
 
   pg_last_autovacuum_hours:
     type: gauge
     labels: [table_name]
-    description: Table hours since last auto vacuum run successfully
+    description: Table hours since last vacuum (auto or manual) run successfully (-1 if never vacuumed)
 
   pg_last_autoanalyze_hours:
     type: gauge
     labels: [table_name]
-    description: Asset table hours since last auto analyze run successfully
+    description: Table hours since last analyze (auto or manual) run successfully (-1 if never analyzed)
 
   pg_db_disk_size:
     type: gauge
     description: DB size in MB
+
+  pg_asset_raw_data_size:
+    type: gauge
+    description: Asset table heap size in MB (steady growth without a matching asset count increase indicates bloat)
+
+  pg_asset_disk_size:
+    type: gauge
+    description: Asset table total size including TOAST and indexes in MB
 
   pg_datapoint_raw_data_size:
     type: gauge
@@ -100,7 +108,7 @@ metrics:
 
   pg_datapoint_chunks_needing_compression:
     type: gauge
-    description: Asset datapoint table hypertable chunks needing compression count
+    description: Asset datapoint table hypertable chunks the columnstore policy should already have compressed (over 0 indicates the policy is failing or behind)
 
   pg_datapoint_chunk_start_weeks:
     type: gauge
@@ -108,7 +116,27 @@ metrics:
 
   pg_datapoint_chunk_end_weeks:
     type: gauge
-    description: Asset datapoint table newest hypertable chunk in weeks
+    description: Asset datapoint table weeks since the newest hypertable chunk ends (normally negative, as the chunk being written ends in the future)
+
+  pg_datapoint_chunk_interval_days:
+    type: gauge
+    description: Asset datapoint table hypertable chunk interval in days used for new chunks (set with OR_DATA_POINTS_CHUNK_INTERVAL_DAYS)
+
+  pg_datapoint_compressed_rowstore_size:
+    type: gauge
+    description: Asset datapoint size in MB still held in the rowstore (heap, TOAST and indexes) of compressed chunks; should be ~0, growth indicates late data or space not released after compression
+
+  pg_datapoint_write_rate_per_day:
+    type: gauge
+    description: Asset datapoint data written per day in MB (including indexes), estimated from the current chunk
+
+  pg_datapoint_projected_chunk_size:
+    type: gauge
+    description: Asset datapoint projected size in MB of the current chunk once full (including indexes)
+
+  pg_datapoint_chunk_memory_ratio:
+    type: gauge
+    description: Asset datapoint projected current chunk size to shared_buffers ratio (over 1 indicates the chunk interval should be reduced)
 
   pg_datapoint_chunks_not_analyzed:
     type: gauge
@@ -118,13 +146,13 @@ metrics:
     type: gauge
     description: Asset datapoint table largest uncompressed hypertable chunk in MB
 
-  pg_datapoint_uncompressed_cache_hit_ratio:
-    type: gauge
-    description: Asset datapoint table cache hit ratio for uncompressed chunks (Aim for 99%+)
+  pg_datapoint_uncompressed_blks_hit_total:
+    type: counter
+    description: Asset datapoint total blocks served from shared_buffers for uncompressed (rowstore) chunk data; cache hit ratio = rate(hit) / (rate(hit) + rate(read)), aim for 99%+
 
   pg_datapoint_uncompressed_blks_read_total:
     type: counter
-    description: Asset datapoint total physical disk blocks read for uncompressed chunks (Monitor rate with spikes indicate RAM spillover)
+    description: Asset datapoint total blocks read from outside shared_buffers (OS cache or disk) for uncompressed (rowstore) chunk data (Monitor rate with spikes indicate RAM spillover)
 
   pg_datapoint_compression_ratio:
     type: gauge
@@ -136,7 +164,7 @@ metrics:
 
   pg_background_errors:
     type: counter
-    description: Count of errors in background worker processes
+    description: Count of failed TimescaleDB background job runs (excludes policy_telemetry, which fails when the instance has no internet access)
 
   pg_timescale_job_total_runs:
     type: counter
@@ -166,6 +194,14 @@ metrics:
   pg_wal_total:
     type: counter
     description: Total WAL written since statistics reset in MB
+
+  pg_wal_records_total:
+    type: counter
+    description: Total WAL records generated since statistics reset
+
+  pg_wal_fpi_total:
+    type: counter
+    description: Total WAL full page images generated since statistics reset (a high share of records means checkpoints are too frequent or wal_compression is off)
 
   pg_bgwriter_checkpoints_timed_total:
     type: counter
@@ -237,8 +273,13 @@ queries:
         idle_xact.idle_in_xact_count as pg_connections_stuck
         FROM
         (SELECT current_setting('max_connections')::int AS max_limit) max_conn,
-        (SELECT count(*) AS total_used FROM pg_stat_activity) active,
-        (SELECT count(*) AS idle_in_xact_count FROM pg_stat_activity WHERE state = 'idle in transaction') idle_xact;
+        -- Only client backends count towards max_connections; pg_stat_activity also lists background processes
+        -- (checkpointer, WAL writer, autovacuum, TimescaleDB workers, etc.) which have their own reserved slots
+        (SELECT count(*) AS total_used FROM pg_stat_activity WHERE backend_type = 'client backend') active,
+        -- Ignore transactions that are only briefly idle between statements
+        (SELECT count(*) AS idle_in_xact_count FROM pg_stat_activity
+          WHERE state = 'idle in transaction'
+          AND now() - state_change > interval '1 minute') idle_xact;
 
   long_running_queries:
     interval: 60 # 1 minute
@@ -265,12 +306,18 @@ queries:
         THEN ROUND((n_tup_hot_upd::numeric / n_tup_upd) * 100, 2)
         ELSE 0.00
         END AS pg_hot_update_percent,
-        -- Calculate the percentage of the table that is dead space
-        ROUND((n_dead_tup::numeric / NULLIF(n_live_tup + n_dead_tup, 0)) * 100, 2) AS pg_dead_tuple_percent,
-        -- Calculate hours since last autovacuum
-        ROUND((EXTRACT(EPOCH FROM (now() - last_autovacuum)) / 3600.0)::numeric, 1) AS pg_last_autovacuum_hours,
-        -- Calculate hours since last autoanalyze
-        ROUND((EXTRACT(EPOCH FROM (now() - last_autoanalyze)) / 3600.0)::numeric, 1) AS pg_last_autoanalyze_hours
+        -- Calculate the percentage of the table that is dead space; report 0 for tables with fewer than 10,000 dead
+        -- tuples, as small tables naturally sit at a high percentage (autovacuum waits for 50 + 20% of live tuples)
+        CASE
+        WHEN n_dead_tup < 10000
+        THEN 0.00
+        ELSE ROUND((n_dead_tup::numeric / NULLIF(n_live_tup + n_dead_tup, 0)) * 100, 2)
+        END AS pg_dead_tuple_percent,
+        -- Calculate hours since last vacuum (auto or manual, GREATEST ignores NULLs); -1 if never vacuumed, as NULL
+        -- would otherwise be exported as 0 and look like a vacuum just ran
+        COALESCE(ROUND((EXTRACT(EPOCH FROM (now() - GREATEST(last_autovacuum, last_vacuum))) / 3600.0)::numeric, 1), -1) AS pg_last_autovacuum_hours,
+        -- Calculate hours since last analyze (auto or manual); -1 if never analyzed
+        COALESCE(ROUND((EXTRACT(EPOCH FROM (now() - GREATEST(last_autoanalyze, last_analyze))) / 3600.0)::numeric, 1), -1) AS pg_last_autoanalyze_hours
         FROM pg_stat_user_tables
         WHERE schemaname = 'openremote';
 
@@ -280,6 +327,15 @@ queries:
     metrics: [pg_db_disk_size]
     sql: |
       SELECT ROUND(pg_database_size(current_database()) / 1048576.0, 0) as pg_db_disk_size;
+
+  asset_table_size:
+    interval: 3600 # Hourly
+    databases: [openremote]
+    metrics: [pg_asset_raw_data_size, pg_asset_disk_size]
+    sql: |
+      SELECT
+        ROUND(pg_relation_size('openremote.asset') / 1048576.0, 1) AS pg_asset_raw_data_size,
+        ROUND(pg_total_relation_size('openremote.asset') / 1048576.0, 1) AS pg_asset_disk_size;
 
   datapoint_table_size:
     interval: 3600 # Hourly
@@ -311,22 +367,71 @@ queries:
         pg_datapoint_chunks_needing_compression,
         pg_datapoint_chunk_start_weeks,
         pg_datapoint_chunk_end_weeks,
+        pg_datapoint_chunk_interval_days,
+        pg_datapoint_compressed_rowstore_size,
       ]
     sql: |
       SELECT
         count(*) AS pg_datapoint_chunk_count,
-        -- Count chunks that are NOT compressed
-        count(*) FILTER (WHERE is_compressed = false) AS pg_datapoint_uncompressed_chunk_count,
-        -- Count chunks older than 7 days (604800 seconds) that are NOT compressed
+        -- Count chunks that are NOT compressed (the chunk being written and, for up to compress_after + the policy
+        -- schedule after each chunk boundary, the previous chunk; so more than one is normal)
+        count(*) FILTER (WHERE NOT c.is_compressed) AS pg_datapoint_uncompressed_chunk_count,
+        -- Count chunks that the columnstore policy should already have compressed: NOT compressed and ended more
+        -- than compress_after + schedule_interval ago (taken from the policy job so it follows any policy change)
         count(*) FILTER (
-        WHERE is_compressed = false
-        AND range_end < (now() - INTERVAL '7 days')
+          WHERE NOT c.is_compressed
+          AND c.range_end < now() - p.compress_after - p.schedule_interval
         ) AS pg_datapoint_chunks_needing_compression,
-        ROUND((EXTRACT(EPOCH FROM (now() - min(range_start::timestamptz))) / 604800.0)::numeric, 1) AS pg_datapoint_chunk_start_weeks,
-        ROUND((EXTRACT(EPOCH FROM (now() - max(range_end::timestamptz))) / 604800.0)::numeric, 1) AS pg_datapoint_chunk_end_weeks
-      FROM timescaledb_information.chunks
-      WHERE hypertable_name = 'asset_datapoint'
-      GROUP BY hypertable_name;
+        ROUND((EXTRACT(EPOCH FROM (now() - min(c.range_start::timestamptz))) / 604800.0)::numeric, 1) AS pg_datapoint_chunk_start_weeks,
+        ROUND((EXTRACT(EPOCH FROM (now() - max(c.range_end::timestamptz))) / 604800.0)::numeric, 1) AS pg_datapoint_chunk_end_weeks,
+        -- Interval used for new chunks (existing chunks keep the interval they were created with)
+        (
+          SELECT ROUND((EXTRACT(EPOCH FROM d.time_interval) / 86400.0)::numeric, 2)
+          FROM timescaledb_information.dimensions d
+          WHERE d.hypertable_name = 'asset_datapoint' AND d.dimension_type = 'Time'
+        ) AS pg_datapoint_chunk_interval_days,
+        -- A compressed chunk's own table only holds data written to it after compression (moved into the columnstore by
+        -- the next policy run); a TRUNCATE on compression leaves it at a few kB, but rows removed by DELETE leave the
+        -- index files at full size (vacuum never shrinks them; fix with REINDEX TABLE on the chunk)
+        ROUND(COALESCE(sum(pg_total_relation_size(format('%I.%I', c.chunk_schema, c.chunk_name)::regclass))
+          FILTER (WHERE c.is_compressed), 0) / 1048576.0, 1) AS pg_datapoint_compressed_rowstore_size
+      FROM timescaledb_information.chunks c
+      LEFT JOIN (
+        SELECT hypertable_schema, hypertable_name, (config->>'compress_after')::interval AS compress_after, schedule_interval
+        FROM timescaledb_information.jobs
+        WHERE proc_name = 'policy_compression'
+      ) p ON p.hypertable_schema = c.hypertable_schema AND p.hypertable_name = c.hypertable_name
+      WHERE c.hypertable_name = 'asset_datapoint'
+      GROUP BY c.hypertable_name;
+
+  # Projects the size of the chunk currently being written from how much it holds so far. If the projected size is
+  # bigger than shared_buffers (pg_datapoint_chunk_memory_ratio > 1) the chunk will not stay cached while it is written
+  # and queried, so reduce OR_DATA_POINTS_CHUNK_INTERVAL_DAYS (or add memory). Returns no row until the chunk is 6 hours
+  # old, as the projection is too noisy before then. Runs every 12 hours rather than daily: query intervals are relative
+  # to the exporter start, so a daily run could always land in the first 6 hours of a 1 day chunk and never report.
+  datapoint_chunk_sizing:
+    interval: 43200 # Every 12 hours
+    databases: [openremote]
+    metrics: [pg_datapoint_write_rate_per_day, pg_datapoint_projected_chunk_size, pg_datapoint_chunk_memory_ratio]
+    sql: |
+      WITH current_chunk AS (
+        SELECT
+          s.total_bytes::numeric AS total_bytes,
+          EXTRACT(EPOCH FROM (now() - c.range_start)) AS elapsed_seconds,
+          EXTRACT(EPOCH FROM (c.range_end - c.range_start)) AS range_seconds
+        FROM timescaledb_information.chunks c
+        JOIN chunks_detailed_size('asset_datapoint') s
+          ON s.chunk_schema = c.chunk_schema AND s.chunk_name = c.chunk_name
+        WHERE c.hypertable_name = 'asset_datapoint'
+          AND NOT c.is_compressed
+          AND c.range_start <= now() AND c.range_end > now()
+      )
+      SELECT
+        ROUND(total_bytes / elapsed_seconds * 86400 / 1048576.0, 0) AS pg_datapoint_write_rate_per_day,
+        ROUND(total_bytes / elapsed_seconds * range_seconds / 1048576.0, 0) AS pg_datapoint_projected_chunk_size,
+        ROUND(total_bytes / elapsed_seconds * range_seconds / pg_size_bytes(current_setting('shared_buffers')), 2) AS pg_datapoint_chunk_memory_ratio
+      FROM current_chunk
+      WHERE elapsed_seconds > 21600;
 
   datapoint_largest_uncompressed_chunk:
     interval: 86400 # Daily
@@ -366,30 +471,18 @@ queries:
   uncompressed_memory_pressure:
     interval: 3600 # Hourly
     databases: [openremote]
-    metrics: [pg_datapoint_uncompressed_cache_hit_ratio, pg_datapoint_uncompressed_blks_read_total]
+    metrics: [pg_datapoint_uncompressed_blks_hit_total, pg_datapoint_uncompressed_blks_read_total]
     sql: |
-      WITH uncompressed_chunks AS (
-        SELECT chunk_name
-        FROM timescaledb_information.chunks
-        WHERE hypertable_name = 'asset_datapoint'
-          AND is_compressed = false
-      )
+      -- Sums over ALL chunks, not just the uncompressed ones: when a chunk is compressed its rows move to a separate
+      -- compress_hyper_* table, but the (now empty) chunk table and its statistics remain, so these totals still only
+      -- count uncompressed data while never decreasing (filtering to uncompressed chunks made the totals drop each time a
+      -- chunk was compressed, which Prometheus treats as a counter reset). Totals only drop if chunks are dropped.
       SELECT
-        -- Calculate the percentage of data served directly from RAM
-        ROUND(
-          COALESCE(
-            (sum(s.heap_blks_hit) + sum(s.idx_blks_hit) + sum(s.toast_blks_hit))::numeric / 
-            NULLIF(
-              sum(s.heap_blks_hit) + sum(s.idx_blks_hit) + sum(s.toast_blks_hit) + 
-              sum(s.heap_blks_read) + sum(s.idx_blks_read) + sum(s.toast_blks_read), 
-            0) * 100, 
-          0), 
-        2) AS pg_datapoint_uncompressed_cache_hit_ratio,
-
-        -- Track the raw number of times Postgres had to go to the physical disk
-        COALESCE(sum(s.heap_blks_read) + sum(s.idx_blks_read) + sum(s.toast_blks_read), 0) AS pg_datapoint_uncompressed_blks_read_total
+        COALESCE(sum(s.heap_blks_hit) + sum(s.idx_blks_hit) + COALESCE(sum(s.toast_blks_hit), 0), 0) AS pg_datapoint_uncompressed_blks_hit_total,
+        COALESCE(sum(s.heap_blks_read) + sum(s.idx_blks_read) + COALESCE(sum(s.toast_blks_read), 0), 0) AS pg_datapoint_uncompressed_blks_read_total
       FROM pg_statio_user_tables s
-      JOIN uncompressed_chunks c ON s.relname = c.chunk_name;
+      JOIN timescaledb_information.chunks c ON s.schemaname = c.chunk_schema AND s.relname = c.chunk_name
+      WHERE c.hypertable_name = 'asset_datapoint';
 
   compression_stats:
     interval: 86400 # Daily
@@ -409,8 +502,11 @@ queries:
     metrics: [pg_background_errors]
     sql: |
       SELECT
-        SUM(total_failures) AS pg_background_errors
-        FROM timescaledb_information.job_stats;
+        COALESCE(SUM(s.total_failures), 0) AS pg_background_errors
+        FROM timescaledb_information.job_stats s
+        JOIN timescaledb_information.jobs j ON j.job_id = s.job_id
+        -- Telemetry reporting fails on instances without internet access, which would hold this above 0 permanently
+        WHERE j.proc_name <> 'policy_telemetry';
 
   timescale_job_stats:
     interval: 3600 # Hourly
@@ -443,6 +539,8 @@ queries:
     metrics:
       [
         pg_wal_total,
+        pg_wal_records_total,
+        pg_wal_fpi_total,
         pg_bgwriter_checkpoints_timed_total,
         pg_bgwriter_checkpoints_req_total,
         pg_bgwriter_checkpoint_write_time_seconds_total,
@@ -451,6 +549,8 @@ queries:
     sql: |
       SELECT
         (w.wal_bytes / 1048576.0) AS pg_wal_total,
+        w.wal_records AS pg_wal_records_total,
+        w.wal_fpi AS pg_wal_fpi_total,
         c.num_timed AS pg_bgwriter_checkpoints_timed_total,
         c.num_requested AS pg_bgwriter_checkpoints_req_total,
         ROUND((c.write_time / 1000.0)::numeric, 0) AS pg_bgwriter_checkpoint_write_time_seconds_total,
