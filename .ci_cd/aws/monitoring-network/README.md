@@ -42,7 +42,7 @@ The standalone core workflow exposes:
 | ----------------------------------- | ----------------------------------------------------------------- |
 | GitHub's workflow revision selector | Reviewed core revision                                            |
 | Account/connection                  | Approved customer connection, normally identified by account name |
-| Action                              | `inspect`, `preview` (default) or `apply`                                    |
+| Action                              | `inspect`, `preview` (default) or `apply`                         |
 
 There is no staging/production selector, free-form AWS resource form or teardown action.
 Normal account provisioning already knows the customer account and should pass it to
@@ -381,12 +381,12 @@ it. Coordinate changes to the same VPC pair with other operators.
 Download `monitoring-apply-<run-id>-<attempt>` from the GitHub run's **Artifacts**.
 The per-side results are `customer-apply.json` and `monitoring-apply.json`:
 
-| Result | Operator meaning |
-| --- | --- |
-| `applied` | This side completed execution and its expected resources were verified. |
-| `unchanged` | No execution was needed; the expected existing resources were verified. |
+| Result             | Operator meaning                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `applied`          | This side completed execution and its expected resources were verified.               |
+| `unchanged`        | No execution was needed; the expected existing resources were verified.               |
 | `apply_incomplete` | Read `phase`, `execution_attempted`, the change set and stack events before retrying. |
-| Apply not reached | An earlier step failed; this side was not attempted by this run. |
+| Apply not reached  | An earlier step failed; this side was not attempted by this run.                      |
 
 When customer succeeds and central fails, keep the customer stack and peering. Inspect
 both actual stacks in AWS. A new workflow run can continue when stacks are absent or
