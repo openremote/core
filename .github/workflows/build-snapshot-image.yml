@@ -43,7 +43,7 @@ jobs:
 
       - name: Login to private ECR
         if: ${{ inputs.PUSH }}
-        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - name: Resolve snapshot image tag
         id: meta
