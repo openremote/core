@@ -106,7 +106,7 @@ from a trusted checkout. The installer is outside the installed release director
 | `Action`          | `plan` (default) or explicitly requested `deploy`.                                                 |
 | `ReleaseId`       | 1–100 letters/digits/underscore/hyphen, starting with a letter/digit; no path.                     |
 | `VersionId`       | Exact non-null S3 object version returned by upload.                                               |
-| `SHA256`          | Lowercase SHA-256 of the bundle.                                                                  |
+| `SHA256`          | Lowercase SHA-256 of the bundle.                                                                   |
 | `CreateState`     | `false` by default; `true` only for an explicitly reviewed fresh installation, including its plan. |
 | `EnableTraces`    | `false` by default; select `true` consistently for plan/deploy when trace settings are reviewed.   |
 
