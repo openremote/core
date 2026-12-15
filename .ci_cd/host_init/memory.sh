@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Retrieve total memory on host
-OR_RAM=$(free -m | awk '/^Mem:/{print $2}')
+HOST_RAM=$(free -m | awk '/^Mem:/{print $2}')
 
 PG_WRITE_RATE_PER_DAY=$(curl -fsS http://localhost:8406/metrics 2>/dev/null \| awk '/^pg_datapoint_write_rate_per_day/ {printf "%.0f\n", $NF; found=1} END {if (!found) exit 1}') || PG_WRITE_RATE_PER_DAY=7 # Fallback to 7 days if the value cannot be retrieved
 OR_DATA_POINTS_CHUNK_INTERVAL_DAYS=${OR_DATA_POINTS_CHUNK_INTERVAL_DAYS:-7} # 7 days is the default
@@ -12,7 +12,7 @@ if [[ -n "$PG_WRITE_RATE_PER_DAY" ]] && (( PG_WRITE_RATE_PER_DAY > 0 )); then
 
   # Each value below is only calculated if it wasn't already set in the environment
 
-  if (( 4 * CHUNK_SIZE <= OR_RAM )); then
+  if (( 4 * CHUNK_SIZE <= HOST_RAM )); then
     # Calculate minimum RAM size and round up to the next whole GB (1.2 GB becomes 2 GB)
     MINIMUM_RAM_SIZE="$((((4 * CHUNK_SIZE + 1024 - 1) / 1024) * 1024))"
 
