@@ -112,9 +112,11 @@ tasks.register("knip", Exec) {
   group = 'verification'
   description = 'Checks UI dependencies'
   dependsOn getYarnInstallTask()
-  // Knip 6 also reads emitted declarations, so it waits for scheduled compilers to finish writing them.
-  // mustRunAfter keeps a standalone check from turning into a build.
-  mustRunAfter generatedUiSources
+  // Knip also checks the declarations published packages expose, so it builds them first.
+  dependsOn uiManifests.findAll { !it.value.private }.keySet().collect {
+    it.tasks.matching { t -> t.name == 'npmBuild' }
+  }
+  // Other compilers rewrite the same declarations, so Knip waits for them too.
   mustRunAfter subprojects.collect { it.tasks.matching { t -> t.name in ['npmBuild', 'npmTest'] } }
   workingDir project.rootDir
   commandLine npmCommand("yarn"), "run", "knip"

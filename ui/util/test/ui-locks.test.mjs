@@ -138,7 +138,10 @@ writeFileSync('browser-checked', 'checked');
     "ui/app/manager/build.gradle",
     "tasks.register('npmBuild')\ntasks.register('installDist') { dependsOn 'npmBuild' }\ntasks.register('npmTest')\n"
   );
-  for (const [name, { references = [], script = "" }] of Object.entries(projects)) {
+  for (const [name, { references = [], script = "", manifest }] of Object.entries(projects)) {
+    if (manifest) {
+      write(root, `ui/component/${name}/package.json`, JSON.stringify({ name: `@openremote/${name}`, ...manifest }));
+    }
     write(
       root,
       `ui/component/${name}/tsconfig.json`,
@@ -316,11 +319,26 @@ test("should track the artifact reuse property with the configuration cache enab
   assert.doesNotMatch(cachedOutput, /:(installDist|npmBuild|generateTypeScript|prepareFonts)\b/);
 });
 
-test("should run standalone Knip without generating sources or compiling projects", (t) => {
-  const project = fixture(t, { model: { script: compiler("npmBuild") } }, []);
+test("should build the declarations of published packages before Knip", (t) => {
+  const project = fixture(
+    t,
+    {
+      model: { manifest: {}, script: compiler("npmBuild") },
+      demo: {
+        manifest: { private: true },
+        script: "tasks.register('npmBuild') { doLast { throw new GradleException('Private package built') } }",
+      },
+    },
+    [],
+    { expectDeclaration: true }
+  );
   const output = project.run(":ui:knip");
+  const generation = output.indexOf("> Task :ui:component:model:generateTypeScript");
+  const build = output.indexOf("> Task :ui:component:model:npmBuild");
+  // Standalone Knip previously checked whichever declarations an earlier build had left behind.
+  assert.ok(generation !== -1 && build > generation, output);
+  assert.ok(output.indexOf("> Task :ui:knip") > build, output);
   assert.equal(existsSync(join(project.root, "knip-ran")), true);
-  assert.doesNotMatch(output, /:(npmBuild|npmTest|generateTypeScript)/);
 });
 
 test("should update compiler locks when TypeScript references change with the configuration cache enabled", (t) => {

@@ -24,13 +24,13 @@ Three outputs stay outside `build/` on purpose. `ui/app/shared/fonts` is package
 
 Gradle uses one exclusive build-service resource per referenced `tsconfig.json`, including transitive references to projects without an `npmBuild` task. Tasks with overlapping graphs therefore run separately, while independent graphs and `npmAnalyze` remain parallel. The resources are held for the entire `npmBuild` or `npmTest` task, including the browser phase of tests. Reference files are tracked as configuration inputs so changing a graph updates the locks when using the configuration cache.
 
-Knip 6 also reads published declarations, and can read incomplete ones while a compiler is still writing them. Knip therefore uses `mustRunAfter` for source generation, `npmBuild`, and `npmTest`. This orders tasks that are already scheduled without adding them as dependencies, so standalone Knip checks still work with existing CI artifacts or before a build.
+Knip 6 also checks the declarations that packages without `private` expose, and only those already on disk. `knip` therefore depends on the `npmBuild` of every such package, so it gives the same result locally and in CI. It also runs after any other scheduled `npmBuild` or `npmTest`, since those compilers can rewrite the declarations while Knip reads them. Run it through `./gradlew :ui:knip`. `tsc -b` keeps the output of deleted sources, so clean a package when Knip reports a file under `build/lib` that no longer has a source.
 
-Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` for regression tests covering shared-output exclusion, independent parallel builds, Knip ordering, standalone checks, and configuration-cache reuse. They run temporary Gradle projects and require no backend services or browser. Both `check` and `build` include these tests.
+Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` for regression tests covering shared-output exclusion, independent parallel builds, Knip prerequisites and ordering, and configuration-cache reuse. They run temporary Gradle projects and require no backend services or browser. Both `check` and `build` include these tests.
 
 ### Public types
 
-Give public/protected members and exported values an explicit type when their inferred type comes from a package the source does not import, such as the reducer of a Redux slice. Otherwise the emitted declarations import that package, so it must be declared as a dependency, and Knip reports it as unused before a build and as unlisted after one.
+Give public/protected members and exported values an explicit type when their inferred type comes from a package the source does not import, such as the reducer of a Redux slice. Otherwise the emitted declarations import that package, so it must be declared as a dependency, or Knip reports it as unlisted.
 
 ## Generated model
 
