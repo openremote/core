@@ -196,7 +196,8 @@ production/releases/<release-id>/bundle.tar.gz
 ```
 
 A release contains non-secret Compose/Alloy configuration and deployment files,
-including the resolved image override needed for exact image selection on rollback.
+with an optional resolved image override for exact reconstruction. Host rollback
+uses the digest saved locally in the retained release.
 The deployment request will identify the object key, S3 version ID and expected
 SHA-256 checksum. Keep that selection available outside the EC2 boot disk. S3
 versioning is not an immutability guarantee; do not reuse release IDs or select an

@@ -6,9 +6,9 @@ Tempo. The collector is independent of the application Compose network and lifec
 Application logging to CloudWatch and existing application-metric scrapes continue.
 
 The [host deployment script](deployment.md) adds mount/ownership checks, direct
-Secrets Manager retrieval, Compose deployment and explicit rollback. Local tests and
-the disposable staging Docker lifecycle check have passed. The [SSM deployment document](../aws/monitoring/deployment.md) packages this entry
-point for remote execution. The [reusable staging monitoring workflow](workflow.md)
+Secrets Manager retrieval, Compose deployment and explicit rollback. Run the [disposable lifecycle check](tests/lifecycle.md)
+before rollout. The [SSM deployment document](../aws/monitoring/deployment.md) verifies
+the bundle and runs the Bash installer. The [reusable staging monitoring workflow](workflow.md)
 defaults to planning and allows deployment only through explicit manual dispatch. Review the staging cutover together before replacing a live collector.
 
 ## Files and settings

@@ -55,8 +55,9 @@ in the provisioned document. Review those settings alongside the customer file.
 ## What a run does
 
 1. Validate settings, check out the caller's run SHA and the pinned core SHA.
-2. Copy only `deploy.py`, both Compose files, three Alloy fragments and the non-secret
+2. Copy only `deploy.sh`, both Compose files, three Alloy fragments and the non-secret
    customer environment file. Render Compose without pulling or starting containers.
+   Package those seven files as a [gzip-compressed USTAR archive](../aws/monitoring/deployment.md).
 3. Assume the dedicated role through OIDC and verify the account/role again with STS.
 4. Upload to `openremote-monitoring-<account>-<region>` under
    `staging/releases/<operation>-<run-id>-<attempt>/bundle.tar.gz`. Require an exact S3 version
@@ -77,7 +78,7 @@ changes the application stack or invokes rollback. S3 artifacts remain available
 The plan reads host state; it does not retrieve passwords, pull images or change
 containers. Bundle transfer still writes temporary host files, removed by the SSM
 wrapper on normal completion/failure. This remains a privileged trusted-code channel:
-`plan` is an operation in reviewed Python code, not an isolation boundary against a
+`plan` is an operation in reviewed Bash code, not an isolation boundary against a
 malicious replacement script. Package signing is a separate future improvement.
 
 An existing manually installed collector can legitimately block planning with
@@ -90,8 +91,8 @@ fresh logs and host metrics centrally before acceptance; traces may be a separat
 staging test. For an unchanged rerun, leave `create-state` false. This reuses the
 owned volume and release and starts a stopped/missing collector when requested.
 See [host deployment](deployment.md) for failure inspection and explicit rollback.
-The first installation has no managed previous release; preserve the old manual
-setup separately for the one-time migration fallback.
+For a first installation, preserve any earlier manual setup separately. For an
+existing managed installation, record the current release before the update.
 
 ## Validation
 
@@ -104,8 +105,10 @@ python3 -B .ci_cd/monitoring/tests/test_monitoring_workflow.py
 Tests execute the actual workflow shell with fake AWS/Docker commands. They cover
 manual-deploy gating, input rejection, allowlisted bundle contents, identity/version checks and success,
 blocked, unfinished or unavailable results without resending. They do not contact AWS.
-The plan transport was validated on staging through the expected unmanaged-collector
-block. Manual dispatch and actual deployment still require live acceptance.
+Before switching a caller, pin the workflow and bundle source to the same reviewed
+Bash revision and select its numeric SSM document version. Record the previous
+three pins as a set. Verify manual plan, deploy, central delivery, unchanged rerun
+and host rollback on the independent test project before updating customer staging.
 
 References: [Reusable workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows),
 [OIDC with reusable workflows](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-with-reusable-workflows).

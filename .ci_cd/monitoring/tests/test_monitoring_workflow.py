@@ -121,7 +121,7 @@ class MonitoringWorkflowTest(unittest.TestCase):
 
     def test_bundle_has_only_required_files(self):
         script = next(step['run'] for step in STEPS if step.get('id') == 'bundle')
-        required = {'deploy.py', 'compose.yaml', 'compose.traces.yaml', 'customer.env',
+        required = {'deploy.sh', 'compose.yaml', 'compose.traces.yaml', 'customer.env',
                     'config/logs.alloy', 'config/host-metrics.alloy', 'config/traces.alloy'}
         for traces in ('false', 'true'):
             with tempfile.TemporaryDirectory() as temporary:
@@ -146,13 +146,16 @@ class MonitoringWorkflowTest(unittest.TestCase):
                 env = dict(os.environ, PATH=str(binary) + ':' + os.environ['PATH'], RUNNER_TEMP=str(work),
                            GITHUB_SHA=REVISION, CORE_REVISION=REVISION, ENABLE_TRACES=traces,
                            COMPOSE_PROJECT='alloy-customer-staging', CONFIGURATION_FILE='.ci_cd/monitoring/staging.env', GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1',
-                           GITHUB_OUTPUT=str(work / 'output'), GITHUB_STEP_SUMMARY=str(work / 'summary'), COPYFILE_DISABLE='1')
+                           GITHUB_OUTPUT=str(work / 'output'), GITHUB_STEP_SUMMARY=str(work / 'summary'))
                 result = subprocess.run(['/bin/bash'], input=script, cwd=work, env=env, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 bundle = work / 'monitoring-123-1/bundle.tar.gz'
-                with tarfile.open(bundle) as archive:
-                    self.assertEqual(set(archive.getnames()), required)
-                    self.assertEqual(archive.extractfile('customer.env').read(), (config / 'staging.env').read_bytes())
+                with tarfile.open(bundle, "r:gz") as archive:
+                    self.assertCountEqual(archive.getnames(), required)
+                    for member in archive:
+                        self.assertTrue(member.isfile())
+                        expected = config / 'staging.env' if member.name == 'customer.env' else source / member.name
+                        self.assertEqual(archive.extractfile(member).read(), expected.read_bytes())
                 self.assertIn(hashlib.sha256(bundle.read_bytes()).hexdigest(), (work / 'output').read_text())
 
     def test_transfer_and_result_handling(self):

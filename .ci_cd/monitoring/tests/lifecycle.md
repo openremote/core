@@ -1,9 +1,11 @@
-# Disposable staging lifecycle check
+# Disposable Linux host lifecycle check
 
 Run this after reviewing the deployment script, before replacing the existing collector.
-It uses real Docker/Compose with the cached `grafana/alloy:v1.18.0` image. AWS secret
-retrieval alone is replaced with dummy credentials; instance-role secret access was
-validated separately. The child process rejects AWS CLI calls and image pulls.
+It uses real Docker/Compose with the cached `grafana/alloy:v1.18.0` image. Run on the independent
+test host with the [Bash prerequisites](../deployment.md) and Python 3.9+.
+The probe puts disposable commands first on PATH to simulate STS and Secrets Manager,
+block image pulls and temporarily fail HTTP health checks. It needs an executable
+temporary filesystem. It contacts no AWS services.
 
 The check creates one random Compose project, a labeled disposable state volume,
 private temporary release files and unused loopback listeners. It selects no
@@ -20,22 +22,31 @@ From the core repository root (include working files, not only committed files):
 ```sh
 tar -czf /tmp/alloy-deployment-check.tar.gz \
   -C .ci_cd/monitoring \
-  deploy.py compose.yaml compose.traces.yaml customer.env.example config tests/probe_deploy.py
+  deploy.sh compose.yaml compose.traces.yaml customer.env.example config tests/probe_deploy.py
 ```
 
-Copy with your usual staging SSH key and address, replacing the placeholders:
+For the transition check, export the trusted Python installer from the recorded
+baseline SHA. Compare the baseline Compose and Alloy files with the candidate.
+The probe uses the same candidate configuration and cached digest for both runs.
 
 ```sh
-scp -i "<private-key-file>" /tmp/alloy-deployment-check.tar.gz \
-  ec2-user@<staging-ssh-address>:alloy-deployment-check.tar.gz
+git show "<python-baseline-sha>:.ci_cd/monitoring/deploy.py" > /tmp/alloy-baseline.py
 ```
 
-## 2. Extract on staging and check the existing collector
+Copy with your usual test host SSH key and address, replacing the placeholders:
+
+```sh
+scp -i "<private-key-file>" /tmp/alloy-deployment-check.tar.gz /tmp/alloy-baseline.py \
+  ec2-user@<test-ssh-address>:
+```
+
+## 2. Extract on the test host and check the existing collector
 
 ```sh
 CHECK_DIR=$(mktemp -d "$HOME/alloy-deployment-check.XXXXXX")
 tar -xzf "$HOME/alloy-deployment-check.tar.gz" -C "$CHECK_DIR"
 cd "$CHECK_DIR"
+# Only when there is an existing collector on this port
 curl --max-time 5 -fsS http://127.0.0.1:12345/-/ready
 printf '\n'
 free -h
@@ -43,7 +54,7 @@ sudo -n df -hT / /var/lib/docker/volumes
 sudo -n findmnt -T /var/lib/docker/volumes -o TARGET,SOURCE,FSTYPE,UUID
 ```
 
-The existing collector must be ready. Check `available` memory; the runner requires
+If present, the existing collector must be ready. Check `available` memory; the runner requires
 at least 1 GiB MemAvailable, 1 GiB free on the temporary filesystem and 256 MiB free
 on the retained data filesystem. Use the independently recorded data filesystem UUID,
 not a newly discovered value without comparison. Avoid concurrent deployments during
@@ -61,7 +72,17 @@ printf 'Exit code: %s\n' "$?"
 
 Root is needed for Docker, listener ownership inspection and private release files.
 No secret ARN, password or AWS credentials need to be supplied. Allow several minutes.
-The expected result is nine `PASS` messages and exit code 0:
+After a successful run, repeat with a new fixture. This time the Python installer
+creates the initial release. Bash performs status, plan, identical deploy, update,
+rollback and recovery. Confirm the baseline file came from the recorded SHA before
+running it as root.
+
+```sh
+sudo -n python3 -E -s -B tests/probe_deploy.py \
+  --data-uuid <verified-data-filesystem-uuid> --python-baseline "$HOME/alloy-baseline.py"
+```
+
+Expect ten `PASS` messages and exit code 0 per run:
 
 1. Plan creates no installed configuration or volume.
 2. Fresh install is healthy, credentials private, state writable.
@@ -70,8 +91,9 @@ The expected result is nine `PASS` messages and exit code 0:
 5. Configuration/credential update enables an isolated trace receiver and retains the previous release.
 6. Explicit rollback restores old configuration/credentials with the same volume.
 7. Invalid Alloy configuration and wrong data UUID leave the running collector unchanged.
-8. A fresh configuration directory reuses retained labeled state without initialization.
-9. Disposable resources are removed and original container lifecycle is unchanged.
+8. Failed health after replacement preserves both pointers. Explicit rollback to `current` restores the last healthy release.
+9. A fresh configuration directory reuses retained labeled state without initialization.
+10. Disposable resources are removed and original container lifecycle is unchanged.
 
 The fresh-directory case simulates loss of boot-disk configuration; it does not replace
 an EC2 instance or detach a disk. Trace acceptance verifies the local HTTP receiver,
@@ -80,6 +102,7 @@ not Tempo delivery. Central logs/metrics/traces delivery remains a rollout check
 ## 4. Confirm the existing collector is still ready
 
 ```sh
+# Only when there is an existing collector on this port
 curl --max-time 5 -fsS http://127.0.0.1:12345/-/ready
 printf '\n'
 ```

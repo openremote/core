@@ -113,7 +113,7 @@ jobs:
           mkdir "$work"
           mkdir -p "$work/input/config"
           source=core/.ci_cd/monitoring
-          for name in deploy.py compose.yaml compose.traces.yaml; do
+          for name in deploy.sh compose.yaml compose.traces.yaml; do
             cp "$source/$name" "$work/input/$name"
           done
           for name in logs.alloy host-metrics.alloy traces.alloy; do
@@ -126,8 +126,8 @@ jobs:
             compose+=(-f "$work/input/compose.traces.yaml")
           fi
           "${compose[@]}" -p "$COMPOSE_PROJECT" config --quiet
-          tar -czf "$work/bundle.tar.gz" -C "$work/input" \
-            deploy.py compose.yaml compose.traces.yaml customer.env \
+          tar --format=ustar -czf "$work/bundle.tar.gz" -C "$work/input" \
+            deploy.sh compose.yaml compose.traces.yaml customer.env \
             config/logs.alloy config/host-metrics.alloy config/traces.alloy
           checksum=$(sha256sum "$work/bundle.tar.gz" | cut -d ' ' -f 1)
           printf 'path=%s\nsha256=%s\n' "$work/bundle.tar.gz" "$checksum" >> "$GITHUB_OUTPUT"
