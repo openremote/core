@@ -19,8 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { getUserData } from "playwright/lib/transform/compilationCache";
-import { resolveHook } from "playwright/lib/transform/transform";
+import { cc, transform } from "playwright/lib/common";
 
 import type { PlaywrightTestConfig as BasePlaywrightTestConfig } from "playwright/types/test";
 import type { FullConfig } from "playwright/types/testReporter";
@@ -78,7 +77,7 @@ export async function populateComponentsFromTests(
   componentRegistry: Map<string, ImportInfo>,
   componentsByImportingFile?: Map<string, string[]>
 ) {
-  const importInfos: Map<string, ImportInfo[]> = await getUserData("playwright-ct-core");
+  const importInfos: Map<string, ImportInfo[]> = await cc.getUserData("playwright-ct-core");
   for (const [file, importList] of importInfos) {
     for (const importInfo of importList) {
       componentRegistry.set(importInfo.id, importInfo);
@@ -86,7 +85,7 @@ export async function populateComponentsFromTests(
     if (componentsByImportingFile) {
       componentsByImportingFile.set(
         file,
-        importList.map((i) => resolveHook(i.filename, i.importSource)).filter(Boolean) as string[]
+        importList.map((i) => transform.resolveHook(i.filename, i.importSource)).filter(Boolean) as string[]
       );
     }
   }
@@ -100,7 +99,7 @@ export function transformIndexFile(
   const lines = [content, "", registerSource];
 
   for (const value of importInfos.values()) {
-    const importPath = resolveHook(value.filename, value.importSource) || value.importSource;
+    const importPath = transform.resolveHook(value.filename, value.importSource) || value.importSource;
     lines.push(
       `const ${value.id} = () => import('${importPath?.replaceAll(path.sep, "/")}').then(mod => mod.${
         value.remoteName || "default"

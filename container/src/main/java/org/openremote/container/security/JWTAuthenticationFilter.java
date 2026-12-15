@@ -21,6 +21,11 @@ package org.openremote.container.security;
 import static org.openremote.model.http.RequestParams.BEARER_AUTH_PREFIX;
 import static org.openremote.model.http.RequestParams.getBearerAuth;
 
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.context.Scope;
 import jakarta.security.enterprise.AuthenticationException;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,6 +42,7 @@ public class JWTAuthenticationFilter implements Filter {
 
   public static final String NAME = "JWTAuthFilter";
   public static final String AUTH_TYPE = "JWT";
+  private static final Tracer TRACER = GlobalOpenTelemetry.getTracer("org.openremote.container");
   protected final TokenVerifier tokenVerifier;
 
   public JWTAuthenticationFilter(TokenVerifier tokenVerifier) {
@@ -70,7 +76,17 @@ public class JWTAuthenticationFilter implements Filter {
     String token = getBearerAuth(authHeader);
 
     try {
-      final TokenPrincipal principal = tokenVerifier.verify(realm, token);
+      final TokenPrincipal principal;
+      Span span =
+          TRACER
+              .spanBuilder("manager.auth.verify_token")
+              .setSpanKind(SpanKind.INTERNAL)
+              .startSpan();
+      try (Scope ignored = span.makeCurrent()) {
+        principal = tokenVerifier.verify(realm, token);
+      } finally {
+        span.end();
+      }
 
       // Wrap the request to provide security context
       HttpServletRequestWrapper authenticatedRequest =

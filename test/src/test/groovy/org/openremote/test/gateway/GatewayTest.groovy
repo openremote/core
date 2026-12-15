@@ -76,7 +76,6 @@ import java.util.function.Consumer
 import java.util.stream.Collectors
 import java.util.stream.IntStream
 
-import static org.openremote.manager.gateway.GatewayConnector.mapAssetId
 import static org.openremote.manager.gateway.GatewayService.getGatewayClientId
 import static org.openremote.manager.security.ManagerIdentityProvider.OR_ADMIN_PASSWORD
 import static org.openremote.manager.security.ManagerIdentityProvider.OR_ADMIN_PASSWORD_DEFAULT
@@ -87,6 +86,10 @@ import static org.openremote.model.value.MetaItemType.*
 import static org.openremote.model.value.ValueType.*
 
 class GatewayTest extends Specification implements ManagerContainerTrait {
+
+  private static String mapAssetId(String gatewayId, String assetId, boolean outbound) {
+    GatewayConnector.mapAssetId(gatewayId, assetId, outbound, 2)
+  }
 
   @Shared
   Map<String, GatewayDisconnectEvent.Reason> gatewayDisconnectReasons = new ConcurrentHashMap<>()
@@ -780,7 +783,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     then: "an error should occur"
     thrown(IllegalStateException)
 
-    when: "gateway assets are modified whilst the gateway is disconnected (building1Room5 re-added, building5 and descendants removed and building1 modified and building1Room1 attribute updated)"
+    when: "gateway assets are modified while the gateway is disconnected (building1Room5 re-added, building5 and descendants removed and building1 modified and building1Room1 attribute updated)"
     assets[4].setName("Test Building 1 Updated")
     assets[4].setVersion(2L)
     assets[0].getAttribute("temp").ifPresent { it.setValue(10) }
@@ -1307,7 +1310,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     def oldConnector = gatewayClientService.connectionRealmMap.get(gatewayConnection.getLocalRealm())
     gatewayClientResource.setConnection(null, managerTestSetup.realmCityName, gatewayConnection)
 
-    then: "the gateway connection IO client should have been replaced and synchronisation should be complete"
+    then: "the gateway connection IO client should have been replaced and synchronization should be complete"
     conditions.eventually {
       assert gatewayClientService.connectionRealmMap.get(gatewayConnection.getLocalRealm()) != null
       assert gatewayClientService.connectionRealmMap.get(gatewayConnection.getLocalRealm()) != oldConnector

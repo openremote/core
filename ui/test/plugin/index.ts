@@ -24,7 +24,7 @@ import HtmlWebpackPlugin from "html-webpack-plugin";
 
 // @ts-ignore No declaration file available
 import { getStandardModuleRules } from "@openremote/util";
-import { isURLAvailable } from "playwright-core/lib/utils";
+import { utils } from "playwright-core/lib/coreBundle";
 
 import type { FullConfig } from "playwright/types/testReporter";
 
@@ -132,7 +132,7 @@ async function buildBundle(ctConfig: FullConfig, configDir: string): Promise<Con
 
   const protocol = endpoint.https ? "https:" : "http:";
   const url = new URL(`${protocol}//${endpoint.host}:${endpoint.port}`);
-  if (await isURLAvailable(url, true)) {
+  if (await utils.isURLAvailable(url, true)) {
     console.log(`Dev Server already running at ${url.toString()}`);
     process.env.PLAYWRIGHT_TEST_BASE_URL = url.toString();
     return null;

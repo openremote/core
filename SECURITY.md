@@ -56,7 +56,13 @@ Reports showing any of the following are still in scope:
 - The version, release tag or commit hash you tested against. A floating tag such as `develop` does not identify a build, so we cannot tell what you were running.
 - Steps to reproduce, and what you observed that shows the issue is real rather than theoretical.
 - The affected endpoint, class or file.
+- What an attacker can achieve, and what the attack requires, such as a role, a setting or another user's action.
 - The full CVSS vector rather than only a number, so the score can be checked. We prefer 4.0 over 3.1.
+- A suggested fix, if you have one.
+
+State each fact once, where it fits best, and refer back to it from the rest of the report, so a correction only has to be made once.
+
+Leave out what only applies to your own test setup, such as cleanup steps, generated IDs and hostnames.
 
 ### Where To Send It
 

@@ -24,6 +24,11 @@ import static org.openremote.model.query.AssetQuery.Access;
 import static org.openremote.model.value.MetaItemType.*;
 
 import com.fasterxml.jackson.databind.node.NullNode;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.context.Scope;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.ws.rs.BadRequestException;
@@ -47,18 +52,24 @@ import org.openremote.model.Constants;
 import org.openremote.model.asset.Asset;
 import org.openremote.model.asset.AssetResource;
 import org.openremote.model.asset.AssetTree;
+import org.openremote.model.asset.ConfigurationTemplate;
+import org.openremote.model.asset.ConfigurationTemplateImportFailure;
+import org.openremote.model.asset.ConfigurationTemplateImportPreview;
+import org.openremote.model.asset.ConfigurationTemplateImportRequest;
 import org.openremote.model.asset.UserAssetLink;
 import org.openremote.model.attribute.*;
 import org.openremote.model.http.RequestParams;
 import org.openremote.model.query.AssetQuery;
 import org.openremote.model.query.filter.RealmPredicate;
 import org.openremote.model.security.ClientRole;
+import org.openremote.model.util.ConfigurationTemplateUtil;
 import org.openremote.model.util.TextUtil;
 import org.openremote.model.util.ValueUtil;
 
 public class AssetResourceImpl extends ManagerWebResource implements AssetResource {
 
   private static final Logger LOG = Logger.getLogger(AssetResourceImpl.class.getName());
+  private static final Tracer TRACER = GlobalOpenTelemetry.getTracer("org.openremote.manager");
 
   protected final AssetStorageService assetStorageService;
   protected final MessageBrokerService messageBrokerService;
@@ -263,7 +274,12 @@ public class AssetResourceImpl extends ManagerWebResource implements AssetResour
 
   @Override
   public Asset<?> get(RequestParams requestParams, String assetId) {
-    return get(requestParams, assetId, true);
+    Span span = TRACER.spanBuilder("manager.asset.get").setSpanKind(SpanKind.INTERNAL).startSpan();
+    try (Scope ignored = span.makeCurrent()) {
+      return get(requestParams, assetId, true);
+    } finally {
+      span.end();
+    }
   }
 
   public Asset<?> get(RequestParams requestParams, String assetId, boolean loadComplete) {
@@ -467,6 +483,75 @@ public class AssetResourceImpl extends ManagerWebResource implements AssetResour
   }
 
   @Override
+  public ConfigurationTemplate exportConfigurationTemplate(
+      RequestParams requestParams, String assetId, List<String> attributeNames) {
+    // Reuses the read access rules of #get, including the protected view for a restricted user
+    ConfigurationTemplate document =
+        ConfigurationTemplateUtil.export(get(requestParams, assetId), attributeNames);
+
+    if (document.getAttributes() == null || document.getAttributes().isEmpty()) {
+      throw new WebApplicationException("No configuration items to export", BAD_REQUEST);
+    }
+    return document;
+  }
+
+  @Override
+  public ConfigurationTemplateImportPreview previewConfigurationTemplateImport(
+      RequestParams requestParams, String assetId, ConfigurationTemplateImportRequest request) {
+
+    Asset<?> storageAsset = assetStorageService.find(assetId, true);
+
+    if (storageAsset == null) {
+      LOG.fine("Asset not found: assetID=" + assetId);
+      throw new WebApplicationException(NOT_FOUND);
+    }
+
+    throwIfNotRealmActiveAndAccessible(storageAsset.getRealm());
+
+    if (isRestrictedUser() && !assetStorageService.isUserAsset(getUserId(), assetId)) {
+      LOG.fine(
+          "Forbidden access for restricted user: username="
+              + getUsername()
+              + ", assetID="
+              + assetId);
+      throw new WebApplicationException(FORBIDDEN);
+    }
+
+    if (request == null || request.getDraft() == null) {
+      throw new WebApplicationException("An asset draft is required", BAD_REQUEST);
+    }
+
+    Asset<?> draft = request.getDraft();
+
+    if (!Objects.equals(assetId, draft.getId())
+        || !Objects.equals(storageAsset.getRealm(), draft.getRealm())
+        || !Objects.equals(storageAsset.getType(), draft.getType())) {
+      throw importFailure(
+          ConfigurationTemplateImportPreview.failed(
+              ConfigurationTemplateImportFailure.DRAFT_MISMATCH));
+    }
+
+    ConfigurationTemplateImportPreview preview =
+        ConfigurationTemplateUtil.preview(draft, request.getDocument());
+
+    if (preview.getFailure() != null) {
+      throw importFailure(preview);
+    }
+
+    return preview;
+  }
+
+  protected WebApplicationException importFailure(ConfigurationTemplateImportPreview preview) {
+    Response.Status status =
+        preview.getFailure() == ConfigurationTemplateImportFailure.DRAFT_MISMATCH
+            ? CONFLICT
+            : BAD_REQUEST;
+
+    return new WebApplicationException(
+        Response.status(status).entity(preview).type(MediaType.APPLICATION_JSON_TYPE).build());
+  }
+
+  @Override
   public AttributeWriteResult writeAttributeValue(
       RequestParams requestParams, String assetId, String attributeName, Object value) {
     return writeAttributeValue(requestParams, assetId, attributeName, null, value);
@@ -485,7 +570,7 @@ public class AssetResourceImpl extends ManagerWebResource implements AssetResour
 
     AttributeEvent event = new AttributeEvent(assetId, attributeName, value, timestamp);
 
-    // Check authorisation
+    // Check authorization
     if (!clientEventService.authorizeEventWrite(getRequestRealmName(), getAuthContext(), event)) {
       throw new ForbiddenException("Cannot write specified attribute: " + event);
     }
