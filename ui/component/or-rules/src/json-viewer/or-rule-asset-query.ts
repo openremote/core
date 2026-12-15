@@ -50,6 +50,7 @@ import { ifDefined } from "lit/directives/if-defined.js";
 import { when } from "lit/directives/when.js";
 import moment from "moment";
 import type {
+  ComboBoxDataProvider,
   ComboBoxDataProviderCallback,
   ComboBoxDataProviderParams,
   OrVaadinComboBox,
@@ -554,7 +555,7 @@ export class OrRuleAssetQuery extends translate(i18next)(OrElement) {
     }
   }
 
-  protected _assetDataProvider = debounce(
+  protected _assetDataProvider: ComboBoxDataProvider<{ value: any; label: string }> = debounce(
     (params: ComboBoxDataProviderParams, callback: ComboBoxDataProviderCallback<{ value: any; label: string }>) => {
       const assetType = getAssetTypeFromQuery(this.query);
       const ids = getAssetIdsFromQuery(this.query);

@@ -16,10 +16,13 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
 import type { KnipConfig } from "knip";
+
+const uiWorkspace = {
+  paths: {
+    "@openremote/util": ["../../util/rspack.util.js"],
+  },
+};
 
 const config: KnipConfig = {
   ignore: ["**/*.stories.ts"],
@@ -65,10 +68,12 @@ const config: KnipConfig = {
     files: "off",
   },
   workspaces: {
-    "ui/{app,component,demo}/*": {
-      paths: {
-        "@openremote/util": ["../../util/rspack.util.js"],
-      },
+    "ui/{app,component,demo}/*": uiWorkspace,
+    "ui/component/rest": {
+      ...uiWorkspace,
+      ignoreDependencies: [
+        "@openremote/model", // Imported by the generated restclient.ts
+      ],
     },
     "ui/util": {},
     "ui/test": {},
@@ -90,33 +95,5 @@ const config: KnipConfig = {
   // installed indirectly throught the @openremote/storybook app
   // "storybook": true
 };
-
-// These dependencies are exposed by inferred public declaration types, not source imports.
-// Before declarations exist, Knip cannot see that usage and reports them as unused.
-// Once built, keep the declaration checks active so missing dependencies are still detected.
-const declarationDependencies: Record<string, string[]> = {
-  "ui/app/manager": ["i18next", "redux", "redux-thunk"],
-  "ui/component/or-app": ["i18next", "redux"],
-  "ui/component/or-attribute-history": ["i18next"],
-  "ui/component/or-attribute-input": ["i18next"],
-  "ui/component/or-chart": ["i18next"],
-  "ui/component/or-dashboard-builder": ["i18next"],
-  "ui/component/or-json-forms": ["i18next"],
-  "ui/component/or-log-viewer": ["i18next"],
-  "ui/component/or-rules": ["@types/lodash", "axios", "i18next"],
-  "ui/component/or-scheduler": ["i18next"],
-  "ui/component/rest": ["@openremote/model"],
-};
-
-const rootDir = fileURLToPath(new URL("../", import.meta.url));
-const workspaces = config.workspaces!;
-for (const [workspace, dependencies] of Object.entries(declarationDependencies)) {
-  if (!existsSync(resolve(rootDir, workspace, "build/lib"))) {
-    workspaces[workspace] = {
-      ...workspaces["ui/{app,component,demo}/*"],
-      ignoreDependencies: dependencies,
-    };
-  }
-}
 
 export default config;

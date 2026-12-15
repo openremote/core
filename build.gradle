@@ -32,7 +32,7 @@ plugins {
 //     │   ├── testBackend (testBackendUnit, testBackendIntegration)
 //     │   └── testUi (testUiComponent, testUiApp)
 //     ├── spotlessCheck (spotlessJavaCheck, spotlessGroovyCheck, etc.)
-//     └── Subproject checks (knip, testKnip, testUiLocks, checkTranslations, etc.)
+//     └── Subproject checks (knip, testUiLocks, checkTranslations, etc.)
 //
 // :deployment:installDist (Docker build context)
 // └── Subproject installDist tasks (manager, setup, UI) and license

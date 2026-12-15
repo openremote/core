@@ -112,23 +112,12 @@ tasks.register("knip", Exec) {
   group = 'verification'
   description = 'Checks UI dependencies'
   dependsOn getYarnInstallTask()
-  // Knip 6 reads emitted declarations; ui/knip.ts stops ignoring declaration-only
-  // dependencies as soon as build/lib exists. That directory can appear before its
-  // files are complete, so wait for scheduled source generation and compiler tasks.
-  // mustRunAfter preserves standalone checks with existing or absent artifacts;
-  // dependsOn would unnecessarily turn a dependency check into a build/test run.
+  // Knip 6 also reads emitted declarations, so it waits for scheduled compilers to finish writing them.
+  // mustRunAfter keeps a standalone check from turning into a build.
   mustRunAfter generatedUiSources
   mustRunAfter subprojects.collect { it.tasks.matching { t -> t.name in ['npmBuild', 'npmTest'] } }
   workingDir project.rootDir
   commandLine npmCommand("yarn"), "run", "knip"
-}
-
-tasks.register('testKnip', Exec) {
-  group = 'verification'
-  description = 'Tests Knip configuration with source-only and built workspaces'
-  dependsOn getYarnInstallTask()
-  workingDir project.rootDir
-  commandLine npmCommand("yarn"), "run", "test:knip"
 }
 
 tasks.register('testUiLocks', Exec) {
@@ -164,5 +153,5 @@ tasks.register('checkTsconfigReferences') {
 }
 
 tasks.named('check') {
-  dependsOn tasks.named('knip'), tasks.named('testKnip'), tasks.named('testUiLocks'), tasks.named('checkTsconfigReferences')
+  dependsOn tasks.named('knip'), tasks.named('testUiLocks'), tasks.named('checkTsconfigReferences')
 }

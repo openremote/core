@@ -18,7 +18,7 @@
  */
 import { css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { createSelector, createSlice, type Store, type PayloadAction } from "@reduxjs/toolkit";
+import { createSelector, createSlice, type Store, type PayloadAction, type Reducer } from "@reduxjs/toolkit";
 import "@openremote/or-map";
 import {
   type MapAssetCardConfig,
@@ -139,7 +139,7 @@ const pageMapSlice = createSlice({
 });
 
 const { assetEventReceived, attributeEventReceived, setAssets } = pageMapSlice.actions;
-export const pageMapReducer = pageMapSlice.reducer;
+export const pageMapReducer: Reducer<MapState> = pageMapSlice.reducer;
 
 export interface PageMapConfig {
   legend?: {
