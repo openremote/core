@@ -32,10 +32,7 @@ fileTree(
         dir: rootDir,
         include: "**/build.gradle",
         excludes: [
-          ".git/**",
-          "**/.git/**",
-          ".gradle/**",
-          "**/.gradle/**",
+          "**/.*/**",
           "**/build/**",
           "**/node_modules/**",
           "**/generic_app/**",
