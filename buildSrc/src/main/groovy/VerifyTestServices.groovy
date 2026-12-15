@@ -28,60 +28,32 @@ class VerifyTestServices extends DefaultTask {
 
   @TaskAction
   void verifyServices() {
-    def timeoutSeconds = 30L
-    def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
-    def postgresReady = false
-    def keycloakReady = false
-    while ((!postgresReady || !keycloakReady) && System.nanoTime() <deadline) {
-      if (!postgresReady) {
-        postgresReady = isPostgresReady()
+    // Keycloak only starts once PostgreSQL is healthy, so this covers both services.
+    def host = System.getenv('OR_KEYCLOAK_HOST') ?: '127.0.0.1'
+    def port = System.getenv('OR_KEYCLOAK_PORT') ?: '8081'
+    def path = System.getenv('OR_KEYCLOAK_PATH') ?: '/auth'
+    def url = URI.create("http://${host}:${port}${path}/realms/master/.well-known/openid-configuration").toURL()
+    def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+    while (!isUp(url)) {
+      if (System.nanoTime() > deadline) {
+        throw new GradleException("Timed out after 30 seconds waiting for Keycloak at ${url}. Start the test services with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.")
       }
-      if (!keycloakReady) {
-        keycloakReady = isKeycloakReady()
-      }
-      if (!postgresReady || !keycloakReady) {
-        Thread.sleep(500)
-      }
-    }
-
-    def unavailable = []
-    if (!postgresReady) {
-      unavailable << 'PostgreSQL on 127.0.0.1:5432'
-    }
-    if (!keycloakReady) {
-      unavailable << 'Keycloak at http://127.0.0.1:8081/auth'
-    }
-    if (unavailable) {
-      throw new GradleException("Timed out after ${timeoutSeconds} seconds waiting for ${unavailable.join(' and ')}. Start the test services with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.")
+      sleep(500)
     }
   }
 
-  private static boolean isPostgresReady() {
-    def socket = new Socket()
+  private static boolean isUp(URL url) {
     try {
-      socket.connect(new InetSocketAddress('127.0.0.1', 5432), 500)
-      return true
-    } catch (IOException ignored) {
-      return false
-    } finally {
-      try {
-        socket.close()
-      } catch (IOException ignored) {
-      }
-    }
-  }
-
-  private static boolean isKeycloakReady() {
-    HttpURLConnection connection = null
-    try {
-      connection = (HttpURLConnection) new URL('http://127.0.0.1:8081/auth/realms/master/.well-known/openid-configuration').openConnection()
+      def connection = (HttpURLConnection) url.openConnection()
       connection.connectTimeout = 500
       connection.readTimeout = 500
-      return connection.responseCode == HttpURLConnection.HTTP_OK
+      try {
+        return connection.responseCode == HttpURLConnection.HTTP_OK
+      } finally {
+        connection.disconnect()
+      }
     } catch (IOException ignored) {
       return false
-    } finally {
-      connection?.disconnect()
     }
   }
 }
