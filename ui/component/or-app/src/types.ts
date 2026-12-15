@@ -22,10 +22,28 @@ import type { TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { i18next, translate } from "@openremote/or-translate";
 import type { AnyAction, Store, Unsubscribe } from "@reduxjs/toolkit";
-import Navigo from "navigo";
+import Navigo, { type NavigateOptions } from "navigo";
 
 // Configure routing
 export const router = new Navigo("/", { hash: true });
+
+// Navigo adds a history entry on every navigate, also for the route it already shows
+const navigate = router.navigate.bind(router);
+router.navigate = (to: string, options?: NavigateOptions) => {
+  if (!options?.force && isCurrentRoute(to)) {
+    return;
+  }
+  navigate(to, options);
+};
+
+function isCurrentRoute(to: string): boolean {
+  const current = router.lastResolved()?.[0];
+  if (!current) {
+    return false;
+  }
+  const [path, queryString = ""] = to.split("?");
+  return current.url === path.replace(/^\/+|\/+$/g, "") && current.queryString === queryString;
+}
 
 export interface RealmAppConfig {
   appTitle?: string;
