@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { createSelector, createSlice, type Store, type PayloadAction, type Reducer } from "@reduxjs/toolkit";
 import "@openremote/or-map";
@@ -225,8 +225,9 @@ export class PageMap extends Page<MapStateKeyed> {
   protected _realmSelector = (state: MapStateKeyed) => state.app.realm || manager.displayRealm;
   protected _realm?: string;
 
-  protected _activeFiltersSelector = createSelector([this._realmSelector], (realm) =>
-    this.config?.filters?.filter((f) => !f.realms?.length || f.realms.includes(realm))
+  protected _activeFiltersSelector: (state: MapStateKeyed) => MapFilter[] = createSelector(
+    [this._realmSelector],
+    (realm) => this.config?.filters?.filter((f) => !f.realms?.length || f.realms.includes(realm))
   );
 
   protected _assetSubscriptionId: string;
@@ -376,15 +377,18 @@ export class PageMap extends Page<MapStateKeyed> {
     this._map?.removeAllAssets();
   };
 
-  protected _getCurrentAsset = createSelector([this._locatedAssetSelector, this._paramsSelector], (assets, params) => {
-    const currentId = params ? params.id : undefined;
+  protected _getCurrentAsset: (state: MapStateKeyed) => AssetWithLocation = createSelector(
+    [this._locatedAssetSelector, this._paramsSelector],
+    (assets, params) => {
+      const currentId = params ? params.id : undefined;
 
-    if (!currentId) {
-      return null;
+      if (!currentId) {
+        return null;
+      }
+
+      return assets.find((asset) => asset.id === currentId);
     }
-
-    return assets.find((asset) => asset.id === currentId);
-  });
+  );
 
   protected _setCenter(geocode: any) {
     this._map!.center = [geocode.geometry.coordinates[0], geocode.geometry.coordinates[1]];
@@ -400,7 +404,7 @@ export class PageMap extends Page<MapStateKeyed> {
     this.addEventListener(OrMapAssetCardCloseEvent.NAME, this._onCloseAssetCardEvent);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     const filters = this._activeFiltersSelector(this.getState());
     this.style.setProperty("--card-top", filters?.length ? "56px" : "10px");
 

@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import type { RuleActionAlarm, Alarm, User } from "@openremote/model";
@@ -54,7 +54,7 @@ export class OrRuleFormAlarm extends OrElement implements OrRuleForm {
     return isFormValid(this.renderRoot);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     const alarm: Alarm | undefined = this.action.alarm as Alarm;
     const options: { value: string | undefined; label: string | undefined }[] = this.users
       .filter((u) => u.username !== "manager-keycloak")

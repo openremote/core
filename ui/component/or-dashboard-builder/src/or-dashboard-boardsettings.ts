@@ -23,7 +23,7 @@ import {
   DashboardScalingPreset,
   type DashboardScreenPreset,
 } from "@openremote/model";
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import { style } from "./style";
@@ -78,7 +78,7 @@ export class OrDashboardBoardsettings extends translate(i18next)(OrElement) {
     this.forceParentUpdate(false);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (this.dashboard.template?.screenPresets != null) {
       const screenPresets = sortScreenPresets(this.dashboard.template.screenPresets, true);
       const accessOptions: SelectItem[] = [DashboardAccess.PRIVATE, DashboardAccess.SHARED, DashboardAccess.PUBLIC].map(

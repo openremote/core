@@ -18,7 +18,7 @@
  */
 import { translate } from "./translate-mixin";
 import i18next, { type TOptions } from "i18next";
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 
@@ -44,7 +44,7 @@ export class OrTranslate extends translate(i18next)(OrElement) {
   @property({ type: Object })
   public options?: TOptions;
 
-  protected render() {
+  protected render(): TemplateResult {
     return html` ${this._getTranslatedValue()} `;
   }
 
