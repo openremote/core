@@ -25,7 +25,8 @@ import { buttonStyle } from "../style";
 import { OrRulesJsonRuleChangedEvent } from "./or-rule-json-viewer";
 import { TimeTriggerType } from "../index";
 import { Util } from "@openremote/core";
-import { type OrMap, OrMapClickedEvent } from "@openremote/or-map";
+import type { OrMapClickedEvent } from "@openremote/or-map";
+import "@openremote/or-map";
 import { i18next } from "@openremote/or-translate";
 import type { OrVaadinSelect } from "@openremote/or-vaadin-components/or-vaadin-select";
 import { when } from "lit/directives/when.js";
@@ -118,30 +119,25 @@ export class OrRuleTriggerQuery extends OrElement {
 
   /* ---------------------- */
 
-  initMap() {
-    if (!this._mapDialogElem) {
-      console.warn("Could not find map dialog element!");
-      return;
-    }
-    const map = this._mapDialogElem.querySelector(".or-map") as OrMap;
-    if (!map) {
-      console.warn("Could not find map within dialog element!");
-      return;
-    }
-    map.addEventListener(OrMapClickedEvent.NAME, (evt: CustomEvent) => {
-      const lngLat: any = evt.detail.lngLat;
-      this.setLocation({ type: "Point", coordinates: [lngLat.lat, lngLat.lng] });
-      const latElement = this._mapDialogElem!.querySelector(".location-lat") as HTMLInputElement;
-      const lngElement = this._mapDialogElem!.querySelector(".location-lng") as HTMLInputElement;
-      latElement.value = lngLat.lat;
-      lngElement.value = lngLat.lng;
-    });
+  protected _onMapClicked(evt: OrMapClickedEvent) {
+    const { lat, lng } = evt.detail.lngLat;
+    this.setLocation({ type: "Point", coordinates: [lat, lng] });
+    const latElement = this._mapDialogElem!.querySelector(".location-lat") as HTMLInputElement;
+    const lngElement = this._mapDialogElem!.querySelector(".location-lng") as HTMLInputElement;
+    latElement.value = String(lat);
+    lngElement.value = String(lng);
   }
 
   renderDialogHTML(point: GeoJSONPoint | undefined): TemplateResult {
     return html`
       <div style="display:grid">
-        <or-map class="or-map" type="VECTOR" zoom="12" style="border: 1px solid #d5d5d5; aspect-ratio: 1/1;">
+        <or-map
+          class="or-map"
+          type="VECTOR"
+          zoom="12"
+          style="border: 1px solid #d5d5d5; aspect-ratio: 1/1;"
+          @or-map-clicked=${(evt: OrMapClickedEvent) => this._onMapClicked(evt)}
+        >
           ${
             point && point.coordinates
               ? html`
@@ -182,11 +178,6 @@ export class OrRuleTriggerQuery extends OrElement {
   /* ----------------------------- */
 
   render() {
-    const openModal = () => {
-      this._mapDialogElem?.open();
-      this.initMap();
-    };
-
     return html`
       <div class="trigger-group">
         <or-vaadin-select
@@ -227,7 +218,7 @@ export class OrRuleTriggerQuery extends OrElement {
                     >
                       <or-translate slot="label" value="offsetInMinutes"></or-translate>
                     </or-vaadin-number-field>
-                    <or-vaadin-button class="min-width" @click=${() => openModal()}>
+                    <or-vaadin-button class="min-width" @click=${() => this._mapDialogElem?.open()}>
                       <or-translate value="location"></or-translate>
                     </or-vaadin-button>
                     <or-vaadin-dialog id="map-modal" width="512px">
