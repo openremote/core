@@ -54,6 +54,8 @@ Avoid negative margins that cancel a container's padding. They repeat a value th
 
 New packages under `ui/component/` are picked up automatically by the yarn workspace and by Gradle (any dir with a `build.gradle`). The rsbuild apps are not automatic: add the package to the `@openremote/*` alias maps in `ui/app/manager/rsbuild.config.ts` and `ui/app/storybook/rsbuild.config.ts`, which resolve workspace packages to their `src` dirs. A missing entry fails the build with "Module not found" for any file importing the package.
 
+List the workspace packages a package depends on under `references` in its `tsconfig.json`, directly or through another reference, and update them with its dependencies. Package dependencies are only built by `tsc -b` if defined as reference, so after a `clean` an unlisted dependency may not have its declarations yet. `checkTsconfigReferences` fails on a dependency the references miss, and Knip on an import missing from the dependencies.
+
 ## Adding a new Vaadin component
 
 Vaadin-based components live in `ui/component/or-vaadin-components/src/` as thin wrappers that extend a Vaadin class and re-register it under an `or-vaadin-<name>` tag, e.g. `export class OrVaadinX extends (X as new () => X & LitElement)` with `@customElement("or-vaadin-x")`. Keep all `@vaadin/*` dependency versions aligned.
