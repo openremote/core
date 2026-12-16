@@ -264,6 +264,83 @@ class ConfigurationTemplateUtilTest extends Specification {
     !preview.patchedAttributes.has("humidity")
   }
 
+  def "an optional attribute that the asset lacks is added with the imported metadata"() {
+    given: "a weather asset without its optional atmospheric pressure"
+    def asset = weatherAsset([temperature: attribute("temperature", ValueType.NUMBER, [(MetaItemType.LABEL.name): "Temperature"])])
+
+    when: "a document holding the temperature and the atmospheric pressure is previewed"
+    def preview = ConfigurationTemplateUtil.preview(asset, document(WeatherAsset.DESCRIPTOR.name, [
+      temperature : '{"type": "number", "meta": {"label": "Imported"}}',
+      atmosphericPressure: '{"type": "positiveNumber", "meta": {"label": "Pressure", "accessPublicWrite": true}}'
+    ]))
+
+    then: "the atmospheric pressure is reported as optional rather than missing"
+    preview.failure == null
+    preview.importableAttributes*.name == ["temperature"]
+    preview.optionalAttributes*.name == ["atmosphericPressure"]
+    !preview.missingAttributes
+
+    and: "it is added with the type of the asset type and no value"
+    def added = preview.patchedAttributes.get("atmosphericPressure").get()
+    added.type == ValueType.POSITIVE_NUMBER
+    added.value.isEmpty()
+
+    and: "the imported metadata replaces that of the asset type, without the access metadata of the document"
+    added.meta.keySet() == [MetaItemType.LABEL.name] as Set
+
+    and: "the asset itself is not modified"
+    !asset.hasAttribute("atmosphericPressure")
+  }
+
+  def "a document holding only optional attributes that the asset lacks can be imported"() {
+    given: "an asset without its optional model"
+    def asset = weatherAsset()
+
+    when: "a document holding the model is previewed"
+    def preview = ConfigurationTemplateUtil.preview(asset, document(WeatherAsset.DESCRIPTOR.name, [
+      model: '{"type": "text", "meta": {"label": "Model number"}}'
+    ]))
+
+    then: "the model is added, although no attribute of the asset matches"
+    preview.failure == null
+    !preview.importableAttributes
+    preview.optionalAttributes*.name == ["model"]
+    preview.patchedAttributes.get("model").get().getMetaValue(MetaItemType.LABEL).orElse(null) == "Model number"
+  }
+
+  def "an optional attribute of another type is skipped and reported as a type mismatch"() {
+    given: "a weather asset without its optional atmospheric pressure"
+    def asset = weatherAsset([temperature: attribute("temperature", ValueType.NUMBER, [(MetaItemType.LABEL.name): "Temperature"])])
+
+    when: "a document holding the atmospheric pressure as a number is previewed"
+    def preview = ConfigurationTemplateUtil.preview(asset, document(WeatherAsset.DESCRIPTOR.name, [
+      temperature : '{"type": "number", "meta": {"label": "Imported"}}',
+      atmosphericPressure: '{"type": "number", "meta": {"label": "Pressure"}}'
+    ]))
+
+    then: "the mismatch with the type of the asset type is reported and the attribute is not added"
+    preview.typeMismatches*.name == ["atmosphericPressure"]
+    preview.typeMismatches*.importedType == [ValueType.NUMBER.name]
+    preview.typeMismatches*.targetType == [ValueType.POSITIVE_NUMBER.name]
+    !preview.optionalAttributes
+    !preview.patchedAttributes.has("atmosphericPressure")
+  }
+
+  def "constraints that an added optional attribute without a value breaks reject the import"() {
+    given: "an asset without its optional model"
+    def asset = weatherAsset()
+
+    when: "a document requiring the model to hold text is previewed"
+    def preview = ConfigurationTemplateUtil.preview(asset, document(WeatherAsset.DESCRIPTOR.name, [
+      model: '{"type": "text", "meta": {"constraints": [{"type": "notBlank"}]}}'
+    ]))
+
+    then: "the import is rejected for that attribute, as saving the asset would fail"
+    preview.failure == VALUE_VIOLATES_CONSTRAINTS
+    preview.failureLocation.attribute == "model"
+    preview.patchedAttributes == null
+  }
+
   def "an attribute that the asset type does not define is skipped and reported as custom"() {
     given: "an asset holding an attribute of its type and one added to the asset alone"
     def asset = weatherAsset([
