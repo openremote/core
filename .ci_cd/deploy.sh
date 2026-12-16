@@ -188,7 +188,7 @@ if [ "$ROLLBACK_ON_ERROR" == 'true' ]; then
 fi
 
 echo "Running deployment on host"
-$sshCommandPrefix ${hostStr} << EOF
+$sshCommandPrefix ${hostStr} 'bash -s' << EOF
 
 if [ "$ROLLBACK_ON_ERROR" == 'true' ]; then
   echo "Moving old temp dir to temp_old"
@@ -454,7 +454,7 @@ exit 0
 
 if [ "$DO_ROLLBACK" == 'true' ]; then
   echo "Attempting rollback"
-  $sshCommandPrefix ${hostStr} << EOF
+  $sshCommandPrefix ${hostStr} 'bash -s' << EOF
 
 if [ ! -d "temp_old" ]; then
   echo "Previous deployment files not found so cannot rollback"
