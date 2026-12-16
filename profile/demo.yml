@@ -59,8 +59,8 @@ services:
     <<: *awslogs
 
   postgresql:
-    restart: always
     image: openremote/postgresql:${POSTGRESQL_VERSION:-latest-slim}
+    restart: always
     shm_size: 156m
     deploy:
       resources:
