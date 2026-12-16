@@ -28,60 +28,56 @@ class VerifyTestServices extends DefaultTask {
 
   @TaskAction
   void verifyServices() {
-    def timeoutSeconds = 30L
-    def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
-    def postgresReady = false
-    def keycloakReady = false
-    while ((!postgresReady || !keycloakReady) && System.nanoTime() <deadline) {
-      if (!postgresReady) {
-        postgresReady = isPostgresReady()
+    def dbHost = System.getenv('OR_DB_HOST') ?: '127.0.0.1'
+    def dbPort = (System.getenv('OR_DB_PORT') ?: '5432') as int
+    def keycloakHost = System.getenv('OR_KEYCLOAK_HOST') ?: '127.0.0.1'
+    def keycloakPort = System.getenv('OR_KEYCLOAK_PORT') ?: '8081'
+    def keycloakPath = (System.getenv('OR_KEYCLOAK_PATH') ?: '/auth').replaceFirst('^/*', '/')
+    def keycloakUrl = URI.create("http://${keycloakHost}:${keycloakPort}${keycloakPath}/realms/master/.well-known/openid-configuration").toURL()
+    def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+    def postgresUp = false
+    def keycloakUp = false
+    while (true) {
+      postgresUp = postgresUp || isListening(dbHost, dbPort)
+      keycloakUp = keycloakUp || isUp(keycloakUrl)
+      if (postgresUp && keycloakUp) {
+        return
       }
-      if (!keycloakReady) {
-        keycloakReady = isKeycloakReady()
+      if (System.nanoTime() > deadline) {
+        def unavailable = []
+        if (!postgresUp) {
+          unavailable << "PostgreSQL at ${dbHost}:${dbPort}"
+        }
+        if (!keycloakUp) {
+          unavailable << "Keycloak at ${keycloakUrl}"
+        }
+        throw new GradleException("Timed out after 30 seconds waiting for ${unavailable.join(' and ')}. Start the test services with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.")
       }
-      if (!postgresReady || !keycloakReady) {
-        Thread.sleep(500)
-      }
-    }
-
-    def unavailable = []
-    if (!postgresReady) {
-      unavailable << 'PostgreSQL on 127.0.0.1:5432'
-    }
-    if (!keycloakReady) {
-      unavailable << 'Keycloak at http://127.0.0.1:8081/auth'
-    }
-    if (unavailable) {
-      throw new GradleException("Timed out after ${timeoutSeconds} seconds waiting for ${unavailable.join(' and ')}. Start the test services with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.")
+      sleep(500)
     }
   }
 
-  private static boolean isPostgresReady() {
-    def socket = new Socket()
+  private static boolean isListening(String host, int port) {
     try {
-      socket.connect(new InetSocketAddress('127.0.0.1', 5432), 500)
+      new Socket().withCloseable { it.connect(new InetSocketAddress(host, port), 500) }
       return true
     } catch (IOException ignored) {
       return false
-    } finally {
-      try {
-        socket.close()
-      } catch (IOException ignored) {
-      }
     }
   }
 
-  private static boolean isKeycloakReady() {
-    HttpURLConnection connection = null
+  private static boolean isUp(URL url) {
     try {
-      connection = (HttpURLConnection) new URL('http://127.0.0.1:8081/auth/realms/master/.well-known/openid-configuration').openConnection()
+      def connection = (HttpURLConnection) url.openConnection()
       connection.connectTimeout = 500
       connection.readTimeout = 500
-      return connection.responseCode == HttpURLConnection.HTTP_OK
+      try {
+        return connection.responseCode == HttpURLConnection.HTTP_OK
+      } finally {
+        connection.disconnect()
+      }
     } catch (IOException ignored) {
       return false
-    } finally {
-      connection?.disconnect()
     }
   }
 }

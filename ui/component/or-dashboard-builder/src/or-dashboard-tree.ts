@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type PropertyValues } from "lit";
+import { css, html, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import "@openremote/or-icon";
@@ -231,7 +231,7 @@ export class OrDashboardTree extends translate(i18next)(OrElement) {
 
   // Element render method
   // TODO: Move dashboard filtering to separate method.
-  protected render() {
+  protected render(): TemplateResult {
     const dashboardItems =
       this.dashboards
         ?.sort((a, b) => (a.displayName ? a.displayName.localeCompare(b.displayName!) : 0))

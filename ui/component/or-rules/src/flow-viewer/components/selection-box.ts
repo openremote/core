@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import { Utilities } from "../utils";
@@ -59,7 +59,7 @@ export class SelectionBox extends OrElement {
     window.addEventListener("mouseup", this.workspaceMouseUp);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (!this.isSelecting) {
       return html``;
     }

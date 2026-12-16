@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import type { ContextMenuEntry, ContextMenuButton } from "../models/context-menu-button";
@@ -120,7 +120,7 @@ export class ContextMenu extends translate(i18next)(OrElement) {
     }
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     this.style.display = this.isOpen ? "unset" : "none";
     if (!this.isOpen) {
       return html``;

@@ -4,14 +4,6 @@ tasks.register('npmAnalyze', Exec) {
   commandLine npmCommand("yarn"), "run", "analyze"
 }
 
-tasks.register('prepareUi') {
-  dependsOn clean, npmPublish, npmPrepare
-}
-
-tasks.register('publishUi') {
-  dependsOn clean, npmPublish
-}
-
 tasks.register('npmBuild', Exec) {
   mustRunAfter npmClean
   dependsOn getYarnInstallTask()
@@ -21,4 +13,12 @@ tasks.register('npmBuild', Exec) {
 tasks.register('npmTest', Exec) {
   dependsOn getYarnInstallTask()
   commandLine npmCommand("yarn"), "run", "test"
+}
+
+tasks.register('prepareUi') {
+  dependsOn clean, npmAnalyze, npmPrepare
+}
+
+tasks.register('publishUi') {
+  dependsOn clean, npmPublish
 }

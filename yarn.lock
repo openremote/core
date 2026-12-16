@@ -1901,12 +1901,9 @@ __metadata:
     "@rsbuild/core": "npm:~1.7.5"
     "@rsdoctor/rspack-plugin": "npm:~1.5.13"
     "@rspack/core": "npm:~2.1.10"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
     maplibre-gl: "npm:~6.8.0"
     moment: "npm:^2.31.0"
-    redux: "npm:^5.0.1"
-    redux-thunk: "npm:^3.1.0"
   languageName: unknown
   linkType: soft
 
@@ -1933,11 +1930,9 @@ __metadata:
     "@openremote/util": "workspace:*"
     "@reduxjs/toolkit": "npm:^2.12.0"
     "@webcomponents/webcomponentsjs": "npm:^2.6.0"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
     navigo: "npm:^8.11.1"
     pwa-helpers: "npm:^0.9.0"
-    redux: "npm:^5.0.1"
   languageName: unknown
   linkType: soft
 
@@ -2044,7 +2039,6 @@ __metadata:
     "@openremote/util": "workspace:*"
     "@types/lodash.debounce": "npm:^4"
     echarts: "npm:~6.1.0"
-    i18next: "npm:^26.3.6"
     jsonpath-plus: "npm:^10.3.0"
     lit: "npm:^3.3.1"
     lodash.debounce: "npm:^4.0.8"
@@ -2068,7 +2062,6 @@ __metadata:
     "@openremote/or-translate": "workspace:*"
     "@openremote/or-vaadin-components": "workspace:*"
     "@openremote/util": "workspace:*"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
   languageName: unknown
   linkType: soft
@@ -2109,7 +2102,6 @@ __metadata:
     "@types/lodash.debounce": "npm:^4"
     "@types/offscreencanvas": "npm:^2019.6.4"
     echarts: "npm:~6.1.0"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
     lodash.debounce: "npm:^4.0.8"
     moment: "npm:^2.31.0"
@@ -2158,7 +2150,6 @@ __metadata:
     "@types/lodash.debounce": "npm:^4"
     "@types/lodash.throttle": "npm:^4"
     gridstack: "npm:~14.0.0"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
     lodash.debounce: "npm:^4.0.8"
     lodash.throttle: "npm:^4.1.1"
@@ -2217,7 +2208,6 @@ __metadata:
     "@openremote/or-vaadin-components": "workspace:*"
     "@openremote/util": "workspace:*"
     ajv: "npm:^8.20.0"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
   languageName: unknown
   linkType: soft
@@ -2238,7 +2228,6 @@ __metadata:
     "@types/http-link-header": "npm:1.0.7"
     axios: "npm:1.20.0"
     http-link-header: "npm:^1.1.4"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
     moment: "npm:^2.31.0"
   languageName: unknown
@@ -2336,11 +2325,8 @@ __metadata:
     "@openremote/or-vaadin-components": "workspace:*"
     "@openremote/rest": "workspace:*"
     "@openremote/util": "workspace:*"
-    "@types/lodash": "npm:4.17.23"
     "@types/shortid": "npm:^0.0.29"
     ace-builds: "npm:^1.44.0"
-    axios: "npm:1.20.0"
-    i18next: "npm:^26.3.6"
     iso-639-1: "npm:^3.1.6"
     linqts: "npm:^3.2.0"
     lit: "npm:^3.3.1"
@@ -2363,7 +2349,6 @@ __metadata:
     "@openremote/or-vaadin-components": "workspace:*"
     "@openremote/theme": "workspace:*"
     "@openremote/util": "workspace:*"
-    i18next: "npm:^26.3.6"
     lit: "npm:^3.3.1"
     moment: "npm:^2.31.0"
     rrule: "npm:^2.6.4"
@@ -4304,7 +4289,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/lodash@npm:*, @types/lodash@npm:4.17.23":
+"@types/lodash@npm:*":
   version: 4.17.23
   resolution: "@types/lodash@npm:4.17.23"
   checksum: 10c0/9d9cbfb684e064a2b78aab9e220d398c9c2a7d36bc51a07b184ff382fa043a99b3d00c16c7f109b4eb8614118f4869678dbae7d5c6700ed16fb9340e26cc0bf6
@@ -8029,7 +8014,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"i18next@npm:^26.3.6, i18next@npm:^26.7.1":
+"i18next@npm:^26.7.1":
   version: 26.7.1
   resolution: "i18next@npm:26.7.1"
   peerDependencies:

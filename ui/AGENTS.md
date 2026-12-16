@@ -6,7 +6,7 @@ Applies to everything under `ui/`. See the root `AGENTS.md` for build, test stac
 
 Every package writes its output to its own `build/` dir, so a single Gradle `clean` removes it and a single `**/build/**` pattern covers it in `.gitignore`, `ui/.prettierignore` and `ui/.eslintrc.json`. Do not introduce a new top-level dir for compiler output, bundles, generated manifests, reports, caches or auth state. Point the tool at `build/` instead: `outDir` and `tsBuildInfoFile` in the package `tsconfig.json`, `outdir` in the cem config, `outputDir` and the reporter's `outputFolder` in the Playwright configs, and `output.path` in `ui/util/rspack.util.js`. A package's `exports`, `module`, `types` and `files` must then point into `build/` too.
 
-The UI build applies the `base` plugin to all UI projects, supplying `clean`, `assemble`, `check`, and `build`. Do not register another `clean`. UI `npmBuild` and `npmAnalyze` tasks participate in `assemble`, and `npmTest` tasks participate in `check`. Use `installDist` only to copy application resources into the manager distribution.
+The UI build applies the `base` plugin to all UI projects, supplying `clean`, `assemble`, `check`, and `build`. Do not register another `clean`. Every UI component and app with a `tsconfig.json` has an `npmBuild` task that runs its `build` script, `tsc -b` for components. UI `npmBuild` and `npmAnalyze` tasks participate in `assemble`, and `npmTest` tasks participate in `check`. Use `installDist` only to copy application resources into the manager distribution.
 
 Run all UI tests with `./gradlew testUi`, component tests with `./gradlew testUiComponent`, or app end-to-end tests with `./gradlew testUiApp`. Individual module tasks retain `npmTest`, alongside `npmBuild`; for example, `./gradlew :ui:component:or-element:npmTest` runs one component package's tests.
 App test tasks automatically prepare the Manager, Manager UI, and shared UI distributions.
@@ -24,9 +24,13 @@ Three outputs stay outside `build/` on purpose. `ui/app/shared/fonts` is package
 
 Gradle uses one exclusive build-service resource per referenced `tsconfig.json`, including transitive references to projects without an `npmBuild` task. Tasks with overlapping graphs therefore run separately, while independent graphs and `npmAnalyze` remain parallel. The resources are held for the entire `npmBuild` or `npmTest` task, including the browser phase of tests. Reference files are tracked as configuration inputs so changing a graph updates the locks when using the configuration cache.
 
-Knip 6 also reads published declarations. Its configuration stops ignoring dependencies exposed only by public declaration types once `build/lib` exists, but that directory can exist while compilation is still writing its files. Reading incomplete declarations can then produce false dependency diagnostics. Knip therefore uses `mustRunAfter` for source generation, `npmBuild`, and `npmTest`. This orders tasks that are already scheduled without adding them as dependencies, so standalone Knip checks still work with existing CI artifacts or before a build.
+Knip 6 also checks the declarations that packages without `private` expose, and only those already on disk. `knip` therefore depends on the `npmBuild` of every such package, so it gives the same result locally and in CI. It also runs after any other scheduled `npmBuild` or `npmTest`, since those compilers can rewrite the declarations while Knip reads them. Run it through `./gradlew :ui:knip`. `tsc -b` keeps the output of deleted sources, so clean a package when Knip reports a file under `build/lib` that no longer has a source. `-PreuseUiTestArtifacts=true` only skips test preparation, so `check` still builds these packages for Knip.
 
-Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` for regression tests covering shared-output exclusion, independent parallel builds, Knip ordering, standalone checks, and configuration-cache reuse. They run temporary Gradle projects and require no backend services or browser. Both `check` and `build` include these tests.
+Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` for regression tests covering shared-output exclusion, independent parallel builds, Knip prerequisites and ordering, and configuration-cache reuse. They run temporary Gradle projects and require no backend services or browser. Both `check` and `build` include these tests.
+
+### Public types
+
+Give public/protected members and exported values an explicit type when their inferred type comes from a package the source does not import, such as the reducer of a Redux slice. Otherwise the emitted declarations import that package, so it must be declared as a dependency, or Knip reports it as unlisted.
 
 ## Generated model
 
@@ -53,6 +57,8 @@ Avoid negative margins that cancel a container's padding. They repeat a value th
 ## Adding a new component package
 
 New packages under `ui/component/` are picked up automatically by the yarn workspace and by Gradle (any dir with a `build.gradle`). The rsbuild apps are not automatic: add the package to the `@openremote/*` alias maps in `ui/app/manager/rsbuild.config.ts` and `ui/app/storybook/rsbuild.config.ts`, which resolve workspace packages to their `src` dirs. A missing entry fails the build with "Module not found" for any file importing the package.
+
+List the workspace packages a package depends on under `references` in its `tsconfig.json`, directly or through another reference, and update them with its dependencies. Package dependencies are only built by `tsc -b` if defined as reference, so after a `clean` an unlisted dependency may not have its declarations yet. `checkTsconfigReferences` fails on a dependency the references miss, and Knip on an import missing from the dependencies.
 
 ## Adding a new Vaadin component
 

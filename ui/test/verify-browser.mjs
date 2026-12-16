@@ -22,7 +22,7 @@ try {
   const browser = await chromium.launch();
   await browser.close();
 } catch (error) {
-  console.error("Playwright Chromium is not available. Install it with `./gradlew :ui:test:installBrowsers`.");
+  console.error("Playwright Chromium is not available.\n\nInstall it with `./gradlew :ui:test:installBrowsers`.");
   console.error(error.message ?? error);
   process.exitCode = 1;
 }

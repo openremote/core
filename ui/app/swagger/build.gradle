@@ -83,6 +83,8 @@ signing {
   }
 }
 
+gradle.startParameter.excludedTaskNames += ["${project.path}:test".toString()]
+
 tasks.register('generateSources', Copy) {
   // Copy Swagger UI resources from the WebJars dependency
   from zipTree(configurations.sources.singleFile).matching {
@@ -115,6 +117,6 @@ tasks.register('installDist', Copy) {
   into project(':manager').layout.buildDirectory.dir("install/manager/web/${project.name}")
 }
 
-jar.dependsOn(generateSources)
-
-gradle.startParameter.excludedTaskNames += ["${project.path}:test".toString()]
+tasks.named('jar') {
+  dependsOn generateSources
+}

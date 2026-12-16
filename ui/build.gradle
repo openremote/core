@@ -41,6 +41,11 @@ collectTypeScriptProjects = { File target ->
   typeScriptProjects[configFile]
 }
 
+// getText tracks the read, so package.json changes invalidate the configuration cache.
+def uiManifests = subprojects.findAll { it.file('package.json').exists() }.collectEntries {
+  [it, new JsonSlurper().parseText(it.file('package.json').getText('UTF-8'))]
+}
+
 rootProject.allprojects {
   tasks.matching {
     it.name in ['installDist', 'prepareUi', 'publishUi', 'npmBuild']
@@ -107,12 +112,11 @@ tasks.register("knip", Exec) {
   group = 'verification'
   description = 'Checks UI dependencies'
   dependsOn getYarnInstallTask()
-  // Knip 6 reads emitted declarations; ui/knip.ts stops ignoring declaration-only
-  // dependencies as soon as build/lib exists. That directory can appear before its
-  // files are complete, so wait for scheduled source generation and compiler tasks.
-  // mustRunAfter preserves standalone checks with existing or absent artifacts;
-  // dependsOn would unnecessarily turn a dependency check into a build/test run.
-  mustRunAfter generatedUiSources
+  // Knip also checks the declarations published packages expose, so it builds them first.
+  dependsOn uiManifests.findAll { !it.value.private }.keySet().collect {
+    it.tasks.matching { t -> t.name == 'npmBuild' }
+  }
+  // Other compilers rewrite the same declarations, so Knip waits for them too.
   mustRunAfter subprojects.collect { it.tasks.matching { t -> t.name in ['npmBuild', 'npmTest'] } }
   workingDir project.rootDir
   commandLine npmCommand("yarn"), "run", "knip"
@@ -134,6 +138,30 @@ tasks.register('testUiLocks', Exec) {
   commandLine npmCommand("yarn"), "run", "test:ui-locks"
 }
 
+// Checks references against the package.json dependencies, which Knip keeps in line with the imports.
+tasks.register('checkTsconfigReferences') {
+  group = 'verification'
+  description = 'Checks that tsconfig references reach every workspace package a UI package depends on'
+  def packages = uiManifests.keySet().findAll { it.file('tsconfig.json').exists() }
+  def packagesByName = packages.collectEntries { [uiManifests[it].name, it] }
+  def missing = packages.collectMany { uiProject ->
+    def reached = collectTypeScriptProjects(uiProject.projectDir)
+    def dependencies = ['dependencies', 'devDependencies', 'peerDependencies'].collectMany {
+      uiManifests[uiProject][it]?.keySet() ?: []
+    }
+    dependencies.findAll {
+      packagesByName[it] && !(packagesByName[it].file('tsconfig.json').canonicalFile in reached)
+    }.collect {
+      "${rootProject.relativePath(uiProject.file('tsconfig.json'))} misses ${it}".toString()
+    }
+  }
+  doLast {
+    if (missing) {
+      throw new GradleException("tsconfig references must reach every workspace package a UI package depends on:\n  ${missing.join('\n  ')}")
+    }
+  }
+}
+
 tasks.named('check') {
-  dependsOn tasks.named('knip'), tasks.named('testKnip'), tasks.named('testUiLocks')
+  dependsOn tasks.named('knip'), tasks.named('testKnip'), tasks.named('testUiLocks'), tasks.named('checkTsconfigReferences')
 }

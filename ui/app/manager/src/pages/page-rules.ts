@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { customElement, property, query } from "lit/decorators.js";
 import "@openremote/or-rules";
 import type { OrRules, RulesConfig } from "@openremote/or-rules";
@@ -109,7 +109,7 @@ export class PageRules extends Page<AppStateKeyed> {
     super(store);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       <or-rules
         id="rules"

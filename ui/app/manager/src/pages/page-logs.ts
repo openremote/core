@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import "@openremote/or-log-viewer";
 import type { ViewerConfig } from "@openremote/or-log-viewer";
@@ -69,7 +69,7 @@ export class PageLogs extends Page<AppStateKeyed> {
 
   public stateChanged(state: AppStateKeyed) {}
 
-  protected render() {
+  protected render(): TemplateResult {
     return html` <or-log-viewer .config="${this.config?.viewer}"></or-log-viewer> `;
   }
 }

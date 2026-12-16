@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { DefaultColor3, DefaultColor4, DefaultColor5 } from "@openremote/core";
-import { css, html, unsafeCSS } from "lit";
+import { css, html, unsafeCSS, type TemplateResult } from "lit";
 
 // language=CSS
 export const baseStyle = css`
@@ -129,7 +129,7 @@ export const panelStyle = css`
 `;
 
 // language=HTML
-export const addItemOrParameterDialogStyle = html`
+export const addItemOrParameterDialogStyle: TemplateResult = html`
   <style>
     .mdc-dialog__surface {
       width: 800px;

@@ -22,4 +22,4 @@ jobs:
           cache: "gradle"
       - name: Check UI dependencies
         timeout-minutes: 20
-        run: ./gradlew knip
+        run: ./gradlew knip checkTsconfigReferences

@@ -119,7 +119,7 @@ Component test tasks prepare generated TypeScript sources and shared icon fonts 
 CI jobs that already have build outputs pass `-PreuseUiTestArtifacts=true` to skip this preparation and reuse those outputs.
 Both `check` and `build` include the complete test sequence as well as the other verification checks.
 
-UI compiler tasks coordinate access to shared TypeScript outputs, and Knip waits for scheduled writers to finish. See [Parallel UI tasks](ui/AGENTS.md#parallel-ui-tasks) for the reasons and concurrency limits. Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` to verify this coordination without starting backend services or a browser.
+UI compiler tasks coordinate access to shared TypeScript outputs, and Knip builds the declarations it checks first. See [Parallel UI tasks](ui/AGENTS.md#parallel-ui-tasks) for the reasons and concurrency limits. Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` to verify this coordination without starting backend services or a browser.
 
 We follow the [GitHub Flow](https://docs.github.com/en/get-started/quickstart/github-flow) workflow with tags and releases for published versions of our components; when working on the codebase create descriptive branch names (e.g. `feature/cool_feature_x`, `hotfix/flux_capacitor`, `issue/123`, etc.).
 

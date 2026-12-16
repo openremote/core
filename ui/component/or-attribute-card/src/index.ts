@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type PropertyValues, unsafeCSS } from "lit";
+import { css, html, type PropertyValues, unsafeCSS, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state, query } from "lit/decorators.js";
 import { i18next } from "@openremote/or-translate";
@@ -385,7 +385,7 @@ export class OrAttributeCard extends OrElement {
     return this.showControls && this.showControls.toString() == "true";
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (!this._error && (!this.assets || !this.assetAttributes || this.assetAttributes.length === 0)) {
       return html`
         <div class="panel panel-empty">

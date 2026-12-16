@@ -18,7 +18,7 @@
  */
 import type { GeoJsonConfig } from "@openremote/model";
 import { type OrVaadinDialog, showDialog } from "@openremote/or-vaadin-components/or-vaadin-dialog";
-import { html } from "lit";
+import { html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import "@openremote/or-components/or-ace-editor";
@@ -40,7 +40,7 @@ export class OrConfMapGeoJson extends OrElement {
 
   /* -------------- */
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       <or-vaadin-button @click=${() => this._showDialog()}>
         <or-icon slot="prefix" icon="pencil"></or-icon>

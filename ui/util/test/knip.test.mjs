@@ -43,7 +43,6 @@ function fixture(t) {
       name: "@openremote/manager",
       version: "0.0.0",
       types: "build/lib/index.d.ts",
-      dependencies: { i18next: "^26.3.6" },
       devDependencies: { "@rsbuild/core": "~1.7.5" },
     })
   );
@@ -91,19 +90,20 @@ test("should validate public type dependencies after declarations are built", (t
     `import type { i18n } from 'i18next';\nexport declare const instance: i18n;\n`
   );
   let result = run();
-  assert.equal(result.status, 0, result.output);
+  assert.equal(result.status, 1, result.output);
+  // A package the declarations import must be a dependency, since consumers resolve it from them.
+  assert.match(result.output, /Unlisted dependencies/);
+  assert.match(result.output, /i18next/);
   write(
     "ui/app/manager/package.json",
     JSON.stringify({
       name: "@openremote/manager",
       version: "0.0.0",
       types: "build/lib/index.d.ts",
+      dependencies: { i18next: "^26.3.6" },
       devDependencies: { "@rsbuild/core": "~1.7.5" },
     })
   );
   result = run();
-  assert.equal(result.status, 1, result.output);
-  // Pre-build exceptions must not hide missing dependencies once declarations exist.
-  assert.match(result.output, /Unlisted dependencies/);
-  assert.match(result.output, /i18next/);
+  assert.equal(result.status, 0, result.output);
 });
