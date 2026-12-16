@@ -23,3 +23,6 @@ jobs:
       - name: Check UI dependencies
         timeout-minutes: 20
         run: ./gradlew knip checkTsconfigReferences
+      - name: Test Knip configuration and UI task coordination
+        timeout-minutes: 20
+        run: ./gradlew testKnip testUiLocks

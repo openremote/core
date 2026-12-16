@@ -196,7 +196,8 @@ tasks.register('checkTranslations', JavaCompile) {
     def generatedLocales = checkedTranslationsDir.get().dir('locales').asFile
     def outdated = localesDir.asFile.listFiles().findAll { locale ->
       def original = new File(locale, 'or.json')
-      original.isFile() && original.text != new File(generatedLocales, "${locale.name}/or.json").text
+      // The processor writes LF, while Git can check the originals out with CRLF on Windows.
+      original.isFile() && original.text.normalize() != new File(generatedLocales, "${locale.name}/or.json").text
     }
     if (!outdated.empty) {
       throw new GradleException('Translations are outdated. Run ./gradlew :ui:app:shared:processTranslations')

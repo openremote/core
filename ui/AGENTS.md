@@ -26,7 +26,7 @@ Gradle uses one exclusive build-service resource per referenced `tsconfig.json`,
 
 Knip 6 also checks the declarations that packages without `private` expose, and only those already on disk. `knip` therefore depends on the `npmBuild` of every such package, so it gives the same result locally and in CI. It also runs after any other scheduled `npmBuild` or `npmTest`, since those compilers can rewrite the declarations while Knip reads them. Run it through `./gradlew :ui:knip`. `tsc -b` keeps the output of deleted sources, so clean a package when Knip reports a file under `build/lib` that no longer has a source. `-PreuseUiTestArtifacts=true` only skips test preparation, so `check` still builds these packages for Knip.
 
-Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` for regression tests covering shared-output exclusion, independent parallel builds, Knip prerequisites and ordering, and configuration-cache reuse. They run temporary Gradle projects and require no backend services or browser. Both `check` and `build` include these tests.
+Run `./gradlew :ui:testUiLocks` or `yarn test:ui-locks` for regression tests covering shared-output exclusion, independent parallel builds, Knip prerequisites and ordering, and configuration-cache reuse. They run temporary Gradle projects and require no backend services or browser. Both `check` and `build` include these tests, and CI runs them together with `testKnip` in the UI dependency job.
 
 ### Public types
 
