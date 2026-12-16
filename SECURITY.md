@@ -55,6 +55,8 @@ Reports showing any of the following are still in scope:
 
 - The version, release tag or commit hash you tested against. A floating tag such as `develop` does not identify a build, so we cannot tell what you were running.
 - Steps to reproduce, and what you observed that shows the issue is real rather than theoretical.
+- Confirmation that you reproduced the issue yourself, and whether AI tools were used to find it or write the report.
+- Ideally, a test that fails because of the issue, written as described in the [Tests section of AGENTS.md](AGENTS.md#tests) and attached as a `git format-patch` file.
 - The affected endpoint, class or file.
 - What an attacker can achieve, and what the attack requires, such as a role, a setting or another user's action.
 - The full CVSS vector rather than only a number, so the score can be checked. We prefer 4.0 over 3.1.
@@ -75,6 +77,19 @@ pull request on GitHub as that may disclose sensitive details around the vulnera
 
 ### What Happens Next
 
+| Step | Target |
+|---|---|
+| Acknowledgement | Within one working day |
+| Triage outcome | Within 10 working days |
+| Fix available (Critical) | 10 working days from acceptance |
+| Fix available (High / Medium) | 30 working days from acceptance |
+| Fix available (Low) | 60 working days from acceptance |
+| Publication | When the fix is released, or at the end of the embargo, whichever comes first |
+
+The embargo ends 90 days after we accept the report, unless we agree a later date with you. If we ask for an extension and you do not respond, the original date stands. If a vulnerability is actively exploited or becomes public before a fix is released, we may publish the advisory early with mitigations.
+
+All communication happens in comments on the advisory, or by email if you reported by email. You are credited in the published advisory unless you ask not to be.
+
 Your report is reviewed and you are told the outcome, whatever it is.
 
 We reproduce the issue before writing a fix. If we cannot, we will come back to you rather than close it silently.
@@ -84,5 +99,7 @@ We agree the severity within the team and re-evaluate the vector you supplied. I
 If your report turns out to describe the same vulnerability as another one, the reports are merged and everyone who found it is credited on the advisory that is published.
 
 If a fix is planned, the advisory is published once a release containing it is publicly available. If we do not intend to fix the vulnerability, the advisory is published anyway, with the mitigations documented.
+
+If you would like to write the fix yourself, say so on the advisory and we will add you as a collaborator on its temporary private fork. Your fix must include a test that fails without it, and must not mention the vulnerability anywhere in the code, including GHSA or CVE IDs. We review it before it is merged.
 
 The process behind all of this is documented in section 6 of the OpenRemote handbook, [Vulnerability Management and Coordinated Disclosure](https://handbook.openremote.io/docs/vulnerability-management-and-coordinated-disclosure).
