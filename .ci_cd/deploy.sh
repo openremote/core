@@ -222,10 +222,67 @@ fi
 # Calculate DB memory settings
 . ./temp/host_init/memory.sh
 
-# Calculate host RAM
-export OR_RAM="\${OR_RAM:-\$(( \$(free -m | awk '/^Mem:/{print \$2}') * 40 / 100 ))}"
-export OR_KC_RAM="\${OR_KC_RAM:-\$(( \$(free -m | awk '/^Mem:/{print \$2}') * 20 / 100 ))}"
-export OR_DB_RAM="\${OR_DB_RAM:-\$(( \$(free -m | awk '/^Mem:/{print \$2}') * 25 / 100 ))}"
+# Calculate container memory limits; any of OR_RAM, OR_KC_RAM and OR_DB_RAM already set (e.g. in .env) is kept and
+# the memory left after an OS reserve and the limits of all other services is shared between the others
+toMb() {
+  echo "\$1" | awk '{
+    v = tolower(\$0)
+    if (v !~ /^[0-9]+(\.[0-9]+)?([bkmg]b?)?\$/) exit 1
+    n = v + 0; u = v; gsub(/[0-9.]/, "", u); u = substr(u, 1, 1)
+    if (u == "g") n *= 1024; else if (u == "k") n /= 1024; else if (u != "m") n /= 1048576
+    printf "%d\n", n
+  }'
+}
+for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
+  if [ -n "\${!var}" ] && ! toMb "\${!var}" > /dev/null; then
+    echo "\$var has an invalid memory value '\${!var}' (use e.g. 768M or 2G)"
+    exit 1
+  fi
+done
+mgrSet=\$(toMb "\$OR_RAM")
+kcSet=\$(toMb "\$OR_KC_RAM")
+dbSet=\$(toMb "\$OR_DB_RAM")
+# OS reserve of 512 MB + 5% of host memory, at most 1 GB
+hostRam=\$(free -m | awk '/^Mem:/{print \$2}')
+osRam=\$(( r = 512 + hostRam * 5 / 100, r > 1024 ? 1024 : r ))
+# Memory limits of all other services (128 MB for a service without one)
+otherRam=\$(docker-compose -f temp/docker-compose.yml config --format json | python3 -c '
+import json, sys
+total = 0
+for name, service in json.load(sys.stdin).get("services", {}).items():
+    if name in ("manager", "keycloak", "postgresql"):
+        continue
+    limit = ((service.get("deploy") or {}).get("resources") or {}).get("limits", {}).get("memory") or service.get("mem_limit")
+    if not limit:
+        print("WARNING: service %s has no memory limit, counting 128 MB for it" % name, file=sys.stderr)
+    total += int(limit) // 1048576 if limit else 128
+print(total)
+')
+if [ -z "\$otherRam" ]; then
+  echo "Failed to read service memory limits from temp/docker-compose.yml"
+  exit 1
+fi
+availableRam=\$(( hostRam - osRam - otherRam ))
+# Keycloak 15% (768 MB to 1 GB), manager 55% of the remainder (at least 768 MB) and PostgreSQL the rest; when the
+# manager or PostgreSQL limit is set the other gets what is left of the remainder
+kcRam=\${kcSet:-\$(( k = availableRam * 15 / 100, k < 768 ? 768 : (k > 1024 ? 1024 : k) ))}
+remainderRam=\$(( availableRam - kcRam ))
+if [ -n "\$mgrSet" ]; then
+  mgrRam=\$mgrSet
+elif [ -n "\$dbSet" ]; then
+  mgrRam=\$(( m = remainderRam - dbSet, m < 768 ? 768 : m ))
+else
+  mgrRam=\$(( m = remainderRam * 55 / 100, m < 768 ? 768 : m ))
+fi
+dbRam=\${dbSet:-\$(( d = remainderRam - mgrRam, d < 512 ? 512 : d ))}
+export OR_RAM="\${OR_RAM:-\${mgrRam}M}"
+export OR_KC_RAM="\${OR_KC_RAM:-\${kcRam}M}"
+export OR_DB_RAM="\${OR_DB_RAM:-\${dbRam}M}"
+echo "Host memory \${hostRam} MB, OS reserve \${osRam} MB, other services \${otherRam} MB, available \${availableRam} MB"
+echo "Memory limits: manager \$OR_RAM, Keycloak \$OR_KC_RAM, PostgreSQL \$OR_DB_RAM"
+if (( mgrRam + kcRam + dbRam > availableRam )); then
+  echo "WARNING: memory limits exceed the available memory by \$(( mgrRam + kcRam + dbRam - availableRam )) MB"
+fi
 
 # Login to Private ECR Registry to download restricted images
 if [ -n "$OR_AWS_ECR_ACCOUNT_ID" ] && [ -n "$OR_AWS_ECR_REGION" ]; then
