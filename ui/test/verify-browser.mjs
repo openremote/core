@@ -16,15 +16,13 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import coreBundle from "playwright-core/lib/coreBundle";
+import { chromium } from "playwright";
 
-const executable = coreBundle.registry.registry.findExecutable("chromium-headless-shell");
-// Same check Playwright runs before it launches headless Chromium
 try {
-  executable.executablePathOrDie("javascript");
-} catch {
-  console.error(
-    `Playwright Chromium is not installed at ${executable.executablePath()}.\n\nInstall it with \`./gradlew :ui:test:installBrowsers\`.`
-  );
+  const browser = await chromium.launch();
+  await browser.close();
+} catch (error) {
+  console.error("Playwright Chromium is not available.\n\nInstall it with `./gradlew :ui:test:installBrowsers`.");
+  console.error(error.message ?? error);
   process.exitCode = 1;
 }

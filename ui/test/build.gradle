@@ -13,7 +13,7 @@ tasks.register('installTestDeps') {
 
 def verifyBrowsersInstalled = tasks.register('verifyBrowsersInstalled', Exec) {
   group = 'verification'
-  description = 'Verifies that the Chromium headless shell used by Playwright is installed'
+  description = 'Verifies that Playwright can launch the installed Chromium browser'
   dependsOn getYarnInstallTask()
   mustRunAfter installBrowsers
   workingDir projectDir
