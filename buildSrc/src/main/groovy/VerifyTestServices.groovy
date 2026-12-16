@@ -28,17 +28,41 @@ class VerifyTestServices extends DefaultTask {
 
   @TaskAction
   void verifyServices() {
-    // Compose starts Keycloak once PostgreSQL is healthy, so this catches a stack that is not up, but not PostgreSQL stopped later.
-    def host = System.getenv('OR_KEYCLOAK_HOST') ?: '127.0.0.1'
-    def port = System.getenv('OR_KEYCLOAK_PORT') ?: '8081'
-    def path = (System.getenv('OR_KEYCLOAK_PATH') ?: '/auth').replaceFirst('^/*', '/')
-    def url = URI.create("http://${host}:${port}${path}/realms/master/.well-known/openid-configuration").toURL()
+    def dbHost = System.getenv('OR_DB_HOST') ?: '127.0.0.1'
+    def dbPort = (System.getenv('OR_DB_PORT') ?: '5432') as int
+    def keycloakHost = System.getenv('OR_KEYCLOAK_HOST') ?: '127.0.0.1'
+    def keycloakPort = System.getenv('OR_KEYCLOAK_PORT') ?: '8081'
+    def keycloakPath = (System.getenv('OR_KEYCLOAK_PATH') ?: '/auth').replaceFirst('^/*', '/')
+    def keycloakUrl = URI.create("http://${keycloakHost}:${keycloakPort}${keycloakPath}/realms/master/.well-known/openid-configuration").toURL()
     def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-    while (!isUp(url)) {
+    def postgresUp = false
+    def keycloakUp = false
+    while (true) {
+      postgresUp = postgresUp || isListening(dbHost, dbPort)
+      keycloakUp = keycloakUp || isUp(keycloakUrl)
+      if (postgresUp && keycloakUp) {
+        return
+      }
       if (System.nanoTime() > deadline) {
-        throw new GradleException("Timed out after 30 seconds waiting for Keycloak at ${url}. Start the test services with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.")
+        def unavailable = []
+        if (!postgresUp) {
+          unavailable << "PostgreSQL at ${dbHost}:${dbPort}"
+        }
+        if (!keycloakUp) {
+          unavailable << "Keycloak at ${keycloakUrl}"
+        }
+        throw new GradleException("Timed out after 30 seconds waiting for ${unavailable.join(' and ')}. Start the test services with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.")
       }
       sleep(500)
+    }
+  }
+
+  private static boolean isListening(String host, int port) {
+    try {
+      new Socket().withCloseable { it.connect(new InetSocketAddress(host, port), 500) }
+      return true
+    } catch (IOException ignored) {
+      return false
     }
   }
 
