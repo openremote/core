@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Can Otruş <canotrus@gmail.com>. Part of View Studio for OpenRemote, see LICENSE. */
+/* The slot takes all the space its container leaves (flex: 1 1 0); its content never pushes it (minimum size 0). */
+:host {
+  display: block;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The page runs in its own element inside this box and scrolls there; the layout does not scroll with it. */
+.vs-slot {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.vs-slot__placeholder {
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px;
+  border: 2px dashed var(--vs-border, var(--or-app-color5, #cccccc));
+  border-radius: var(--vs-radius, 4px);
+  color: var(--vs-text, var(--or-app-color3, #4c4c4c));
+  background: var(--vs-container-background, transparent);
+  font-family: var(--vs-font-family, inherit);
+  font-size: var(--vs-font-size, inherit);
+  text-align: center;
+}
+
+.vs-slot__title {
+  font-weight: 600;
+}
+
+.vs-slot__hint {
+  font-size: var(--vs-label-font-size, 12px);
+  opacity: 0.8;
+}

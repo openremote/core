@@ -1,0 +1,16 @@
+{
+  "name": "button",
+  "displayName": "Button",
+  "category": "Inputs",
+  "icon": "gesture-tap-button",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 120, "height": 40},
+  "properties": {
+    "Label": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "Button", "localizable": true, "editor": "text"},
+    "Disabled": {"baseType": "BOOLEAN", "isBindingTarget": true, "isBindingSource": false, "defaultValue": false, "editor": "toggle"},
+    "Variant": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "primary", "editor": "select", "options": ["primary", "outlined", "text"]}
+  },
+  "events": ["Clicked"],
+  "services": []
+}

@@ -1,0 +1,20 @@
+{
+  "name": "data-table",
+  "displayName": "Data Table",
+  "category": "Data",
+  "icon": "table",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 640, "height": 360},
+  "properties": {
+    "Data": {"baseType": "DATATABLE", "isBindingTarget": true, "isBindingSource": false, "defaultValue": []},
+    "Columns": {"baseType": "JSON", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null, "editor": "columns"},
+    "SelectedRow": {"baseType": "JSON", "isBindingTarget": false, "isBindingSource": true, "defaultValue": null},
+    "SelectedRows": {"baseType": "DATATABLE", "isBindingTarget": false, "isBindingSource": true, "defaultValue": []},
+    "MultiSelect": {"baseType": "BOOLEAN", "isBindingTarget": true, "isBindingSource": false, "defaultValue": false, "editor": "toggle"},
+    "RowKey": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "text"},
+    "PageSize": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": 50, "editor": "number"}
+  },
+  "events": ["RowSelected", "RowDoubleClicked"],
+  "services": ["ClearSelection", "SelectFirstRow"]
+}

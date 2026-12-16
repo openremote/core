@@ -1,0 +1,16 @@
+{
+  "name": "locale-select",
+  "displayName": "Language Select",
+  "category": "Inputs",
+  "icon": "translate",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 200, "height": 64},
+  "properties": {
+    "Label": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "localizable": true, "editor": "text"},
+    "Locales": {"baseType": "JSON", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null, "editor": "code"},
+    "Locale": {"baseType": "STRING", "isBindingTarget": false, "isBindingSource": true, "defaultValue": ""}
+  },
+  "events": ["Changed"],
+  "services": []
+}

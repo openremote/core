@@ -1,0 +1,210 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Can Otruş <canotrus@gmail.com>. Part of View Studio for OpenRemote, see LICENSE. */
+:host {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  font-family: var(--vs-font-family, inherit);
+  font-size: var(--vs-font-size, inherit);
+  color: var(--vs-text, var(--or-app-color3, #4c4c4c));
+}
+
+.vs-menu {
+  box-sizing: border-box;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--vs-surface, transparent);
+}
+
+/* Vertical: the full height of its place; the collapse button stays on top, the list scrolls below it. */
+.vs-menu[data-orientation="vertical"] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vs-menu[data-orientation="vertical"] > .vs-menu__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.vs-menu[data-orientation="horizontal"] {
+  display: flex;
+  align-items: stretch;
+}
+
+.vs-menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vs-menu[data-orientation="horizontal"] > .vs-menu__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.vs-menu__item {
+  position: relative;
+}
+
+.vs-menu__link {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--vs-menu-item-padding, 6px 12px);
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vs-menu[data-orientation="horizontal"] .vs-menu__list > .vs-menu__item > .vs-menu__link {
+  border-left: 0;
+  border-bottom: 3px solid transparent;
+}
+
+.vs-menu__sub .vs-menu__link {
+  padding-left: 28px;
+}
+
+.vs-menu__sub .vs-menu__sub .vs-menu__link {
+  padding-left: 44px;
+}
+
+.vs-menu__link:hover {
+  background: var(--vs-hover-background, rgba(0, 0, 0, 0.06));
+}
+
+.vs-menu__link:focus-visible,
+.vs-menu__collapse:focus-visible {
+  outline: 2px solid var(--vs-focus-color, var(--vs-accent, var(--or-app-color4, #4d9d2a)));
+  outline-offset: -2px;
+}
+
+.vs-menu__link[aria-current="page"] {
+  border-left-color: var(--vs-accent, var(--or-app-color4, #4d9d2a));
+  background: var(--vs-selected-background, rgba(77, 157, 42, 0.12));
+  font-weight: 600;
+}
+
+.vs-menu[data-orientation="horizontal"] .vs-menu__link[aria-current="page"] {
+  border-bottom-color: var(--vs-accent, var(--or-app-color4, #4d9d2a));
+}
+
+.vs-menu__link[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.vs-menu__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--vs-radius, 4px);
+  background: var(--vs-border, var(--or-app-color5, #e6e6e6));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A known icon name: the Material Design Icon itself instead of the letter badge. */
+.vs-menu__icon--svg {
+  background: none;
+}
+
+.vs-menu__icon--svg svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.vs-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Collapsed: icons only; the label stays for screen readers. */
+.vs-menu__label--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.vs-menu__caret {
+  flex: none;
+  font-size: 11px;
+}
+
+.vs-menu__link[aria-expanded="true"] .vs-menu__caret {
+  transform: rotate(180deg);
+}
+
+.vs-menu__collapse {
+  flex: none;
+  align-self: flex-end;
+  margin: 4px;
+  min-width: 28px;
+  min-height: 28px;
+  border: 1px solid var(--vs-border, var(--or-app-color5, #cccccc));
+  border-radius: var(--vs-radius, 4px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.vs-menu[data-collapsed] .vs-menu__sub .vs-menu__link {
+  padding-left: 12px;
+}
+
+/* Horizontal: sub menus as fly-outs below their item, kept inside the viewport (opened to the left if needed). */
+.vs-menu__flyout {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 180px;
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--vs-surface, var(--or-app-color1, #ffffff));
+  border: 1px solid var(--vs-border, var(--or-app-color5, #cccccc));
+  border-radius: var(--vs-radius, 4px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.vs-menu__flyout--left {
+  left: auto;
+  right: 0;
+}
+
+.vs-menu__flyout .vs-menu__link {
+  padding-left: 12px;
+}
+
+.vs-menu__note {
+  margin: 8px 12px;
+  font-size: var(--vs-label-font-size, 12px);
+  opacity: 0.8;
+}

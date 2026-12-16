@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Can Otruş <canotrus@gmail.com>. Part of View Studio for OpenRemote, see LICENSE. */
+/* Every colour comes from a theme token with a fallback; a state definition's tone picks the state tokens, and
+   its explicit colours (set inline as --pill-color and --pill-background) win over the tone. */
+:host { display: block; box-sizing: border-box; width: 100%; height: fit-content; min-width: 0; }
+
+.pill {
+  --tone-color: var(--vs-text, var(--or-app-color3, #4c4c4c));
+  --tone-background: var(--vs-surface, var(--or-app-color1, #ffffff));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 14px;
+  border: 1px solid var(--vs-border, var(--or-app-color5, #cccccc));
+  border-radius: 999px;
+  color: var(--pill-color, var(--tone-color));
+  background: var(--pill-background, var(--tone-background));
+  font-family: var(--vs-font-family, inherit);
+  font-size: var(--vs-font-size, inherit);
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 0.2s ease;
+}
+
+.pill[data-tone="good"] { --tone-color: var(--vs-state-good, #2e7d32); --tone-background: var(--vs-state-good-bg, #e8f5e9); }
+.pill[data-tone="warning"] { --tone-color: var(--vs-state-warning, #8a5300); --tone-background: var(--vs-state-warning-bg, #fff4e0); }
+.pill[data-tone="critical"] { --tone-color: var(--vs-state-critical, #b00020); --tone-background: var(--vs-state-critical-bg, #fdecea); }
+.pill[data-tone="info"] { --tone-color: var(--vs-state-info, #1f6fb2); --tone-background: var(--vs-state-info-bg, #e3f0fb); }
+.pill[data-tone="neutral"] { --tone-color: var(--vs-state-neutral, #555555); --tone-background: var(--vs-state-neutral-bg, #f0f0f0); }
+
+.pill__label {
+  color: var(--vs-text-muted, inherit);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pill__value {
+  margin-left: auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill:focus-visible {
+  outline: 2px solid var(--vs-focus-color, var(--vs-accent, var(--or-app-color4, #4d9d2a)));
+  outline-offset: 2px;
+}
+
+.pill--highlight {
+  box-shadow: 0 0 0 3px var(--vs-accent, var(--or-app-color4, #4d9d2a));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill { transition: none; }
+}

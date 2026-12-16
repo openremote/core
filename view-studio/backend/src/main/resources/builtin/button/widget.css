@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Can Otruş <canotrus@gmail.com>. Part of View Studio for OpenRemote, see LICENSE. */
+/* The natural height of the button: not "auto", so a flex row does not stretch it to the row's height (the
+   row's AlignItems still places it). An explicit Height (inline) wins and the button fills it; AlignSelf stretch
+   in a row stretches it (the runtime sets height auto then). */
+:host {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: fit-content;
+  min-width: 0;
+}
+
+.vs-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 32px;
+  padding: var(--vs-button-padding, 0 16px);
+  font: inherit;
+  font-family: var(--vs-font-family, inherit);
+  font-size: var(--vs-font-size, inherit);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-radius: var(--vs-radius, 4px);
+  border: 1px solid var(--vs-accent, var(--or-app-color4, #4d9d2a));
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vs-button[data-variant="primary"] {
+  color: var(--vs-on-accent-color, #ffffff);
+  background: var(--vs-accent, var(--or-app-color4, #4d9d2a));
+}
+
+.vs-button[data-variant="outlined"] {
+  color: var(--vs-accent, var(--or-app-color4, #4d9d2a));
+  background: transparent;
+}
+
+.vs-button[data-variant="text"] {
+  color: var(--vs-accent, var(--or-app-color4, #4d9d2a));
+  background: transparent;
+  border-color: transparent;
+}
+
+.vs-button:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.vs-button[data-variant="outlined"]:hover:not(:disabled),
+.vs-button[data-variant="text"]:hover:not(:disabled) {
+  filter: none;
+  background: var(--vs-hover-background, rgba(0, 0, 0, 0.06));
+}
+
+.vs-button:focus-visible {
+  outline: 2px solid var(--vs-focus-color, var(--vs-accent, var(--or-app-color4, #4d9d2a)));
+  outline-offset: 2px;
+}
+
+.vs-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.vs-button__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

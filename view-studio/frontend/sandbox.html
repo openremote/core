@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'unsafe-inline'; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:">
+<meta name="referrer" content="no-referrer">
+<title>Widget preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; }
+  body { font-family: 'Roboto', 'Helvetica Neue', Helvetica, Arial, sans-serif; color: var(--or-app-color3, #4c4c4c); overflow: hidden; }
+  body.fixed { overflow: auto; }
+  #stage { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  .vs-widget-host { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<!-- Preview frame document (docs/architecture.md, "Widget sandbox"). The frame runtime (src/sandbox/frame.ts) is bundled into one
+     classic script and inlined here by vite.config.ts, so this document loads nothing from the server and never
+     sees a token. -->
+<!-- view-studio:sandbox-runtime -->
+</body>
+</html>

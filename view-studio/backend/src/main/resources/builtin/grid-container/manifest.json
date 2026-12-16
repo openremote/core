@@ -1,0 +1,17 @@
+{
+  "name": "grid-container",
+  "displayName": "Grid Container",
+  "category": "Layout",
+  "icon": "view-grid",
+  "isContainer": true,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 480, "height": 320},
+  "properties": {
+    "Columns": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "2", "editor": "text"},
+    "Rows": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "text"},
+    "Gap": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": 8, "editor": "number"},
+    "Padding": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": 8, "editor": "number"}
+  },
+  "events": [],
+  "services": []
+}

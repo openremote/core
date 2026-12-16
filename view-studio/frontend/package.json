@@ -1,0 +1,26 @@
+{
+  "name": "@view-studio/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "View Studio for OpenRemote: Widget Studio, View Builder and runtime (browser part)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@mdi/js": "^7.4.47",
+    "lit": "^3.3.3",
+    "monaco-editor": "^0.58.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

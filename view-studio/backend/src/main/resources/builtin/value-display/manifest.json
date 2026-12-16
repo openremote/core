@@ -1,0 +1,23 @@
+{
+  "name": "value-display",
+  "displayName": "Value Display",
+  "category": "Display",
+  "icon": "numeric",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 200, "height": 96},
+  "properties": {
+    "Label": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "localizable": true, "editor": "text"},
+    "Value": {"baseType": "ANY", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null},
+    "Unit": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "text"},
+    "Decimals": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null, "editor": "number"},
+    "Thousands": {"baseType": "BOOLEAN", "isBindingTarget": true, "isBindingSource": false, "defaultValue": true, "editor": "toggle"},
+    "Format": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "number", "editor": "select", "options": ["number", "date", "time", "datetime", "relative"]},
+    "Icon": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "text"},
+    "State": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "state"},
+    "Display": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "value", "editor": "select", "options": ["value", "label", "both"]},
+    "StateLabel": {"baseType": "STRING", "isBindingTarget": false, "isBindingSource": true, "defaultValue": ""}
+  },
+  "events": [],
+  "services": []
+}

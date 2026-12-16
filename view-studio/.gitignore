@@ -1,0 +1,38 @@
+# Secrets and local settings: never commit them
+.env
+.env.*
+!.env.example
+tests/.fixtures.json
+deploy/deploy.local.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Build outputs and the Manager JARs the backend compiles against (scripts/fetch-manager-libs.sh)
+backend/build/
+backend/lib/
+frontend/node_modules/
+frontend/dist/
+*.class
+*.jar
+
+# Caches, logs, editor and OS files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vite/
+.vitest/
+coverage/
+*.tsbuildinfo
+*.log
+.idea/
+*.iml
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# The repository this folder lives in may ignore shell scripts; the ones here are part of the source.
+!*.sh

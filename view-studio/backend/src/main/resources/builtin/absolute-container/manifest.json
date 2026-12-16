@@ -1,0 +1,15 @@
+{
+  "name": "absolute-container",
+  "displayName": "Absolute Container",
+  "category": "Layout",
+  "icon": "cursor-move",
+  "isContainer": true,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 480, "height": 320},
+  "properties": {
+    "Padding": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": 0, "editor": "number"},
+    "Overflow": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "auto", "editor": "select", "options": ["auto", "hidden", "visible"]}
+  },
+  "events": [],
+  "services": []
+}

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>View Studio sign-in</title></head>
+<body>
+<script>
+  // Target of the silent sign-in frame (prompt=none). Hands the authorization response to the studio page of the
+  // same origin, which holds the PKCE verifier; nothing is stored here.
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: 'view-studio:silent-callback', url: location.href }, location.origin);
+  }
+</script>
+</body>
+</html>

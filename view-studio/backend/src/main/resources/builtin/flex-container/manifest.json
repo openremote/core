@@ -1,0 +1,19 @@
+{
+  "name": "flex-container",
+  "displayName": "Flex Container",
+  "category": "Layout",
+  "icon": "view-column",
+  "isContainer": true,
+  "isFlexContainer": true,
+  "defaultSize": {"width": 480, "height": 320},
+  "properties": {
+    "Direction": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "column", "editor": "select", "options": ["row", "column"]},
+    "Gap": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": 8, "editor": "number"},
+    "Padding": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": 8, "editor": "number"},
+    "Wrap": {"baseType": "BOOLEAN", "isBindingTarget": true, "isBindingSource": false, "defaultValue": false, "editor": "toggle"},
+    "AlignItems": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "stretch", "editor": "select", "options": ["stretch", "flex-start", "center", "flex-end", "baseline"]},
+    "JustifyContent": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "flex-start", "editor": "select", "options": ["flex-start", "center", "flex-end", "space-between", "space-around", "space-evenly"]}
+  },
+  "events": [],
+  "services": []
+}

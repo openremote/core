@@ -1,0 +1,22 @@
+{
+  "name": "echarts-chart",
+  "displayName": "ECharts Chart",
+  "category": "Charts",
+  "icon": "chart-line",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 480, "height": 300},
+  "properties": {
+    "Data": {"baseType": "DATATABLE", "isBindingTarget": true, "isBindingSource": false, "defaultValue": []},
+    "ChartType": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "line", "editor": "select", "options": ["line", "bar", "area", "scatter", "pie"]},
+    "XField": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "text"},
+    "YFields": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "text"},
+    "Title": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "localizable": true, "editor": "text"},
+    "YMin": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null, "editor": "number"},
+    "YMax": {"baseType": "NUMBER", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null, "editor": "number"},
+    "Option": {"baseType": "JSON", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null, "editor": "code"},
+    "SelectedPoint": {"baseType": "JSON", "isBindingTarget": false, "isBindingSource": true, "defaultValue": null}
+  },
+  "events": ["PointClicked", "RangeChanged"],
+  "services": ["Resize", "ResetZoom", "ExportPNG"]
+}

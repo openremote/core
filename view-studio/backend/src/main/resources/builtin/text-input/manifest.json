@@ -1,0 +1,18 @@
+{
+  "name": "text-input",
+  "displayName": "Text Input",
+  "category": "Inputs",
+  "icon": "form-textbox",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 240, "height": 64},
+  "properties": {
+    "Label": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "Text", "localizable": true, "editor": "text"},
+    "Text": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": true, "defaultValue": "", "editor": "text"},
+    "Placeholder": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "localizable": true, "editor": "text"},
+    "InputType": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "text", "editor": "select", "options": ["text", "number"]},
+    "Disabled": {"baseType": "BOOLEAN", "isBindingTarget": true, "isBindingSource": false, "defaultValue": false, "editor": "toggle"}
+  },
+  "events": ["Changed", "EnterPressed"],
+  "services": ["Clear"]
+}

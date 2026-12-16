@@ -1,0 +1,19 @@
+{
+  "name": "status-pill",
+  "displayName": "Status Pill",
+  "category": "Display",
+  "icon": "label",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 220, "height": 40},
+  "properties": {
+    "Label": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "Status", "localizable": true, "editor": "text"},
+    "Value": {"baseType": "ANY", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null},
+    "Unit": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "text"},
+    "State": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "state", "references": "state"},
+    "StateLabel": {"baseType": "STRING", "isBindingTarget": false, "isBindingSource": true, "defaultValue": ""}
+  },
+  "events": ["Clicked"],
+  "services": ["Highlight"],
+  "localizationKeys": ["statusPill.noValue"]
+}

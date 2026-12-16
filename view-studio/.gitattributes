@@ -1,0 +1,25 @@
+# Line endings: LF in the repository and in every working tree, on every OS (also with core.autocrlf=true).
+* text=auto eol=lf
+
+# Shell scripts must be LF to run in bash, also when checked out on Windows (explicit, covered above).
+*.sh  text eol=lf
+
+# Binary files: never converted, no text diff.
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
+*.webp   binary
+*.zip    binary
+*.jar    binary
+*.class  binary
+*.pyc    binary
+*.ttf    binary
+*.otf    binary
+*.woff   binary
+*.woff2  binary
+*.pdf    binary
+
+# Generated files: collapsed in GitHub diffs and excluded from language statistics.
+frontend/package-lock.json            linguist-generated=true

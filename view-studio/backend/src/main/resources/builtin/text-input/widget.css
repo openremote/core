@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Can Otruş <canotrus@gmail.com>. Part of View Studio for OpenRemote, see LICENSE. */
+:host {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.vs-field {
+  box-sizing: border-box;
+  /* Positioned: the visually hidden text stays inside the field (no phantom scroll range). */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  color: var(--vs-text, var(--or-app-color3, #4c4c4c));
+  font-family: var(--vs-font-family, inherit);
+  font-size: var(--vs-font-size, inherit);
+}
+
+.vs-field__label {
+  font-size: var(--vs-label-font-size, 0.85em);
+  opacity: 0.85;
+}
+
+.vs-field__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: var(--vs-input-padding, 4px 8px);
+  font: inherit;
+  color: inherit;
+  background: var(--vs-surface, var(--or-app-color1, #ffffff));
+  border: 1px solid var(--vs-border, var(--or-app-color5, #cccccc));
+  border-radius: var(--vs-radius, 4px);
+}
+
+.vs-field__input:focus-visible {
+  outline: 2px solid var(--vs-focus-color, var(--vs-accent, var(--or-app-color4, #4d9d2a)));
+  outline-offset: 0;
+  border-color: var(--vs-accent, var(--or-app-color4, #4d9d2a));
+}
+
+.vs-field__input:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.vs-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

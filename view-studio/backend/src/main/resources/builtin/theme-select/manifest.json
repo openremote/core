@@ -1,0 +1,16 @@
+{
+  "name": "theme-select",
+  "displayName": "Theme Select",
+  "category": "Inputs",
+  "icon": "palette",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 200, "height": 64},
+  "properties": {
+    "Label": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "localizable": true, "editor": "text"},
+    "Themes": {"baseType": "JSON", "isBindingTarget": true, "isBindingSource": false, "defaultValue": null, "editor": "code", "references": "theme"},
+    "Theme": {"baseType": "STRING", "isBindingTarget": false, "isBindingSource": true, "defaultValue": ""}
+  },
+  "events": ["Changed"],
+  "services": []
+}

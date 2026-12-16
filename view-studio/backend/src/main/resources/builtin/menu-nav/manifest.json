@@ -1,0 +1,18 @@
+{
+  "name": "menu-nav",
+  "displayName": "Menu",
+  "category": "Navigation",
+  "icon": "menu",
+  "isContainer": false,
+  "isFlexContainer": false,
+  "defaultSize": {"width": 220, "height": 320},
+  "properties": {
+    "Menu": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "", "editor": "menu"},
+    "Orientation": {"baseType": "STRING", "isBindingTarget": true, "isBindingSource": false, "defaultValue": "vertical", "editor": "select", "options": ["vertical", "horizontal"]},
+    "Collapsed": {"baseType": "BOOLEAN", "isBindingTarget": true, "isBindingSource": true, "defaultValue": false, "editor": "toggle"},
+    "ShowIcons": {"baseType": "BOOLEAN", "isBindingTarget": true, "isBindingSource": false, "defaultValue": true, "editor": "toggle"},
+    "ActiveItem": {"baseType": "JSON", "isBindingTarget": false, "isBindingSource": true, "defaultValue": null}
+  },
+  "events": ["ItemSelected"],
+  "services": []
+}
