@@ -16,7 +16,7 @@ tasks.register('npmTest', Exec) {
 }
 
 tasks.register('prepareUi') {
-  dependsOn clean, npmPublish, npmPrepare
+  dependsOn clean, npmAnalyze, npmPrepare
 }
 
 tasks.register('publishUi') {
