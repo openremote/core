@@ -41,7 +41,6 @@
     "i18next-http-backend": "^4.0.4",
     "playwright": "1.61.1",
     "playwright-core": "1.61.1",
-    "ts-loader": "~9.5.2",
     "typescript": "~5.9.3",
     "webpack": "^5.112.2"
   }

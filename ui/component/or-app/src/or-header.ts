@@ -41,7 +41,7 @@ import * as Model from "@openremote/model";
 import { i18next } from "@openremote/or-translate";
 import { when } from "lit/directives/when.js";
 
-export { DEFAULT_LANGUAGES, Languages };
+export { DEFAULT_LANGUAGES, type Languages };
 
 export interface HeaderConfig {
   mainMenu: HeaderItem[];

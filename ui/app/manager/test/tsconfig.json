@@ -8,7 +8,9 @@
     "sourceMap": false,
     "noEmit": true,
     "skipLibCheck": true,
-    "strict": false
+    "strict": false,
+    // Playwright transpiles the tests, and the model's const enums exist at runtime through preserveConstEnums
+    "isolatedModules": false
   },
   "include": ["."]
 }

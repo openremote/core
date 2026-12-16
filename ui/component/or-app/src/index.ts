@@ -61,7 +61,7 @@ export const DefaultLogo = require("@openremote/or-app/images/logo.svg");
 export const DefaultMobileLogo = require("@openremote/or-app/images/logo-mobile.svg");
 export const DefaultFavIcon = require("@openremote/or-app/images/favicon.ico");
 
-export { AnyAction };
+export type { AnyAction };
 export * from "./app";
 export * from "./or-header";
 export * from "./or-app-loading";
@@ -71,7 +71,7 @@ export * from "./types";
 declare const MANAGER_URL: string | undefined;
 declare const KEYCLOAK_URL: string | undefined;
 
-export { HeaderConfig, DEFAULT_LANGUAGES };
+export { type HeaderConfig, DEFAULT_LANGUAGES };
 
 export function getDefaultManagerConfig() {
   return normaliseConfig(DEFAULT_MANAGER_CONFIG);

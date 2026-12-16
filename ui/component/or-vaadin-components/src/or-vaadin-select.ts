@@ -21,7 +21,7 @@ import { customElement } from "lit/decorators.js";
 import type { OrVaadinComponent } from "./util";
 import type { LitElement } from "lit";
 
-export { SelectItem } from "@vaadin/select";
+export type { SelectItem } from "@vaadin/select";
 export { selectRenderer } from "@vaadin/select/lit.js";
 
 /**

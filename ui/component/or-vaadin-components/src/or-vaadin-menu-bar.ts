@@ -22,7 +22,7 @@ import { customElement } from "lit/decorators.js";
 import type { OrVaadinComponent } from "./util";
 import "@vaadin/menu-bar";
 
-export { MenuBarItem, SubMenuItem } from "@vaadin/menu-bar";
+export type { MenuBarItem, SubMenuItem } from "@vaadin/menu-bar";
 
 export function createMenuBarItem(content: TemplateResult) {
   const item = document.createElement("vaadin-menu-bar-item");

@@ -56,7 +56,6 @@ const config: KnipConfig = {
     "prettier",
     "shx",
     "source-map-loader",
-    "ts-loader",
   ],
   ignoreUnresolved: [
     "./restclient", // Generated file

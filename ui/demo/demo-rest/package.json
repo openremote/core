@@ -7,9 +7,9 @@
     "clean": "npx tsc -b --clean && npx shx rm -rf build",
     "modelBuild": "npx orutil build",
     "modelWatch": "npx orutil watch",
-    "build": "npx cross-env NODE_OPTIONS=--max_old_space_size=4096 rspack --mode production",
-    "serve": "npx tsc -b --clean && npx shx rm -rf build && npx orutil build && npx cross-env NODE_OPTIONS=--max_old_space_size=4096 rspack serve --mode development",
-    "serveNoModelBuild": "npx tsc -b --clean && npx cross-env NODE_OPTIONS=--max_old_space_size=4096 rspack serve --mode development",
+    "build": "npx tsc -b && npx cross-env NODE_OPTIONS=--max_old_space_size=4096 rspack --mode production",
+    "serve": "npx tsc -b --clean && npx shx rm -rf build && npx orutil build && npx tsc -b && npx cross-env NODE_OPTIONS=--max_old_space_size=4096 rspack serve --mode development",
+    "serveNoModelBuild": "npx tsc -b --clean && npx tsc -b && npx cross-env NODE_OPTIONS=--max_old_space_size=4096 rspack serve --mode development",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "author": "OpenRemote",

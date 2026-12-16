@@ -15,7 +15,7 @@ def reuseUiTestArtifacts = providers.gradleProperty('reuseUiTestArtifacts').map 
   it.toBoolean()
 }.getOrElse(false)
 
-// Each tsc -b or ts-loader process builds its own reference graph. For example,
+// Each tsc -b process builds its own reference graph. For example,
 // core can compile model while model's own npmBuild runs tsc -b --force.
 // Waiting for Java-to-TypeScript source generation does not coordinate these
 // later writes to JavaScript, declarations, and .tsbuildinfo files.

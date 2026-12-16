@@ -23,7 +23,7 @@
     "build": "npx tsc -b",
     "analyze": "npx cem analyze --config ../custom-elements-manifest.config.mjs",
     "test": "npx tsc -b && npx playwright test",
-    "prepack": "npx rspack"
+    "prepack": "npx tsc -b && npx rspack"
   },
   "author": "OpenRemote",
   "repository": "https://github.com/openremote/core",

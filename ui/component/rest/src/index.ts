@@ -22,7 +22,7 @@ import Qs from "qs";
 
 const isAxiosError = axios.isAxiosError;
 
-export { RestResponse, GenericAxiosResponse, AxiosError, isAxiosError };
+export { type RestResponse, type GenericAxiosResponse, AxiosError, isAxiosError };
 
 export class RestApi {
   get api() {

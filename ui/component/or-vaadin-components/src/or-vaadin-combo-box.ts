@@ -26,8 +26,8 @@ import type { PropertyValues, LitElement } from "lit";
  * https://lit.dev/docs/templates/custom-directives/
  * https://vaadin.com/docs/latest/components/combo-box/
  */
-export { comboBoxRenderer, ComboBoxLitRenderer } from "@vaadin/combo-box/lit";
-export { ComboBoxDataProvider, ComboBoxDataProviderCallback, ComboBoxDataProviderParams } from "@vaadin/combo-box";
+export { comboBoxRenderer, type ComboBoxLitRenderer } from "@vaadin/combo-box/lit";
+export type { ComboBoxDataProvider, ComboBoxDataProviderCallback, ComboBoxDataProviderParams } from "@vaadin/combo-box";
 
 @customElement("or-vaadin-combo-box")
 export class OrVaadinComboBox extends (ComboBox as new () => ComboBox & LitElement) implements OrVaadinComponent {

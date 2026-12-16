@@ -57,7 +57,7 @@ declare global {
   }
 }
 
-export { ErrorObject, StandardRenderers, getTemplateWrapper };
+export { type ErrorObject, StandardRenderers, getTemplateWrapper };
 
 export interface JsonFormsStateContext extends JsonFormsSubStates {
   dispatch: Dispatch<CoreActions>;

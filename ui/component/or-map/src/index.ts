@@ -50,11 +50,11 @@ import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaad
 import type { AssetWithLocation, ClusterConfig, ControlPosition, MapEventDetail, MapFilter } from "./types";
 
 // Re-exports
-export { Util, LngLatLike, LngLat };
+export { Util, type LngLatLike, LngLat };
 export * from "./markers/or-map-marker";
 export * from "./markers/or-map-marker-asset";
 export * from "./markers/or-cluster-marker";
-export { IControl } from "maplibre-gl";
+export type { IControl } from "maplibre-gl";
 export * from "./or-map-asset-card";
 export * from "./controls/legend";
 export * from "./controls/preset-filter";

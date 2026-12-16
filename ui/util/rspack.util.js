@@ -21,6 +21,7 @@ const path = require("path");
 const { rspack } = require("@rspack/core");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
 const MomentLocalesPlugin = require("moment-locales-webpack-plugin");
+const { TsCheckerRspackPlugin } = require("ts-checker-rspack-plugin");
 
 function getStandardModuleRules() {
   return {
@@ -58,11 +59,15 @@ function getStandardModuleRules() {
       {
         test: /\.tsx?$/,
         exclude: /node_modules/,
-        use: {
-          // TODO: Switch to builtin:swc-loader, and remove ts-loader / webpack dependency
-          loader: "ts-loader",
-          options: {
-            projectReferences: true,
+        // Only transpiles, so tsc -b type checks and emits the declarations
+        loader: "builtin:swc-loader",
+        options: {
+          // Same output as the compiler options in ui/tsconfig.json
+          jsc: {
+            parser: { syntax: "typescript", decorators: true },
+            transform: { legacyDecorator: true, useDefineForClassFields: false },
+            experimental: { keepImportAttributes: true },
+            target: "es2015",
           },
         },
       },
@@ -229,6 +234,11 @@ function getAppConfig(mode, isDevServer, dirname, managerUrl, keycloakUrl, port)
       patterns,
     })
   );
+
+  if (isDevServer) {
+    // Reports type errors and rebuilds changed referenced packages while serving
+    config.plugins.push(new TsCheckerRspackPlugin({ typescript: { build: true, mode: "write-references" } }));
+  }
 
   config.devtool = !isDevServer ? false : "inline-source-map";
   config.devServer = {

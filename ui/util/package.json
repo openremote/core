@@ -41,7 +41,7 @@
     "querystring-es3": "^0.2.1",
     "shx": "~0.4.0",
     "source-map-loader": "^5.0.0",
-    "ts-loader": "~9.5.2",
+    "ts-checker-rspack-plugin": "^1.7.1",
     "typescript": "~5.9.3",
     "webpack": "^5.112.2"
   },
