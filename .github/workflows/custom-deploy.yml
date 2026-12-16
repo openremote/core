@@ -17,8 +17,7 @@
 # - OR_HOSTNAME           - FQDN of host to deploy to (e.g. demo.openremote.app)
 # - OR_ADMIN_PASSWORD     - The admin password to set for clean installs
 #
-# The calling workflow must be on the default branch before it can be triggered from the GitHub UI, and must not use
-# the same concurrency group as this workflow, GitHub cancels the run as a deadlock.
+# The calling workflow must be on the default branch before it can be triggered from the GitHub UI.
 # ---------------------------------------------------------------------------------------------------------------------
 
 name: Custom deploy
@@ -30,7 +29,8 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # In a called workflow github.workflow is the caller's name, the prefix keeps this group apart from the caller's
+  group: custom-deploy-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
