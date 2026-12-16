@@ -10,12 +10,10 @@ tasks.register('npmAnalyze', Exec) {
   commandLine npmCommand("yarn"), "run", "analyze"
 }
 
-tasks.register('prepareUi') {
-  dependsOn clean, npmAnalyze, npmPrepare
-}
-
-tasks.register('publishUi') {
-  dependsOn clean, npmPublish
+tasks.register('npmBuild', Exec) {
+  mustRunAfter npmClean
+  dependsOn getYarnInstallTask()
+  commandLine npmCommand("yarn"), "run", "build"
 }
 
 tasks.register('prepareFonts', Copy) {
@@ -24,12 +22,14 @@ tasks.register('prepareFonts', Copy) {
   into "${project(':ui:app:shared').projectDir}/fonts/Material Design Icons"
 }
 
-tasks.named('assemble') {
-  dependsOn tasks.named('prepareFonts')
+tasks.register('prepareUi') {
+  dependsOn clean, npmAnalyze, npmPrepare
 }
 
-tasks.register('npmBuild', Exec) {
-  mustRunAfter npmClean
-  dependsOn getYarnInstallTask()
-  commandLine npmCommand("yarn"), "run", "build"
+tasks.register('publishUi') {
+  dependsOn clean, npmPublish
+}
+
+tasks.named('assemble') {
+  dependsOn tasks.named('prepareFonts')
 }

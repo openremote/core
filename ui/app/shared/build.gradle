@@ -83,6 +83,8 @@ def cacheDir = layout.projectDirectory.dir("cache").asFile
 def openMapTilesFontsVersion = "v2.0"
 def openMapTilesFontsZip = new File(cacheDir, "openmaptiles-fonts-${openMapTilesFontsVersion}.zip")
 def openMapTilesFontsZipSha256 = "3a7a6c2dcd940a840aa6ffac8f39758252a667a0b329945b071fb44bf00e7f47"
+def checkedTranslationsDir = layout.buildDirectory.dir('checked-translations')
+def localesDir = layout.projectDirectory.dir('locales')
 
 tasks.register('downloadOpenMapTilesFontsZip') {
   // Mark the downloaded file as the output (for Gradle caching)
@@ -177,9 +179,6 @@ tasks.register('installDist', Copy) {
   from layout.buildDirectory.dir("classes/main/org/openremote/web/${project.name}")
   into project(':manager').layout.buildDirectory.dir("install/manager/web/${project.name}")
 }
-
-def checkedTranslationsDir = layout.buildDirectory.dir('checked-translations')
-def localesDir = layout.projectDirectory.dir('locales')
 
 tasks.register('prepareTranslationsCheck', Sync) {
   from localesDir

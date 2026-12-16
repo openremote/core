@@ -24,10 +24,7 @@ dependencies {
 
 generateTypeScript createTSGeneratorConfigForModel("src/model.ts")
 
-tasks.named("generateTypeScript") {
-  // Work around typescript-generator exposing non-serializable configuration objects as Gradle task inputs.
-  doNotTrackState("typescript-generator uses non-serializable task input types")
-}
+gradle.startParameter.excludedTaskNames += ["${project.path}:test".toString()]
 
 tasks.register('npmBuild', Exec) {
   mustRunAfter npmClean
@@ -43,4 +40,7 @@ tasks.register('publishUi') {
   dependsOn clean, npmPublish
 }
 
-gradle.startParameter.excludedTaskNames += ["${project.path}:test".toString()]
+tasks.named("generateTypeScript") {
+  // Work around typescript-generator exposing non-serializable configuration objects as Gradle task inputs.
+  doNotTrackState("typescript-generator uses non-serializable task input types")
+}
