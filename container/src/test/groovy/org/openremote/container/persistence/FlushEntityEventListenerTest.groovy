@@ -37,6 +37,8 @@ class FlushEntityEventListenerTest extends Specification {
     description                                    | value                                                | loadedValue                                          || unchanged
     "is unchanged when only its key order differs" | [a: provisioningData("a"), b: provisioningData("b")] | [b: provisioningData("b"), a: provisioningData("a")] || true
     "is changed when its JSON differs"             | [provisioningData("a")]                              | [provisioningData("b")]                              || false
+    "is changed when it fills an empty column"     | provisioningData("a")                                | null                                                 || false
+    "is changed when it is cleared"                | null                                                 | provisioningData("a")                                || false
     // spotless:on
   }
 

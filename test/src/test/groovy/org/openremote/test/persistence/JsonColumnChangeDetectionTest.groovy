@@ -149,12 +149,13 @@ class JsonColumnChangeDetectionTest extends Specification implements ManagerCont
     entity.change.call(stored)
     def (saved, changeEvents) = persistenceService.doReturningTransaction { EntityManager em ->
       def merged = em.merge(stored)
-      [merged, flushedEventCauses(em)]
+      [merged, flushedEvents(em)]
     }
     def reread = persistenceService.doReturningTransaction { EntityManager em -> em.find(type, id) }
 
-    then: "the change is written"
-    changeEvents == [UPDATE]
+    then: "the change is written, and its update lists the JSON column"
+    changeEvents*.cause == [UPDATE]
+    changeEvents[0].hasPropertyChanged(entity.property)
     entity.isChanged.call(reread)
     versionOf(stored) == null || versionOf(saved) == versionOf(stored) + 1
 
@@ -163,6 +164,34 @@ class JsonColumnChangeDetectionTest extends Specification implements ManagerCont
 
     where: "datapoints are left out, as they are immutable"
     entity << jsonEntities().findAll { it.change != null }
+    name = entity.name
+  }
+
+  def "A change to another property of a #name lists only that property"() {
+    given: "a stored #name whose JSON column holds an array inside an untyped value"
+    def stored = entity.create.call()
+    def type = stored.getClass()
+    def id = identifierOf(stored)
+
+    and: "a copy of it that was read"
+    def read = persistenceService.doReturningTransaction { EntityManager em -> em.find(type, id) }
+
+    when: "another property of the copy is changed and saved"
+    entity.setOther.call(read)
+    def changeEvents = persistenceService.doReturningTransaction { EntityManager em ->
+      em.merge(read)
+      flushedEvents(em)
+    }
+
+    then: "its update lists that property and not the JSON column"
+    changeEvents*.cause == [UPDATE]
+    changeEvents[0].propertyNames == [entity.other]
+
+    cleanup: "the #name is removed"
+    remove(stored)
+
+    where: "datapoints are left out, as they are immutable"
+    entity << jsonEntities().findAll { it.setOther != null }
     name = entity.name
   }
 
@@ -185,50 +214,71 @@ class JsonColumnChangeDetectionTest extends Specification implements ManagerCont
     remove(stored)
   }
 
-  /** The entities with a JSON column, how to store one, and how to change an array in its JSON */
+  /**
+   * The entities with a JSON column and its property, how to store one, how to change an array in
+   * its JSON, and how to change another property
+   */
   protected List<Map<String, Object>> jsonEntities() {
     [
       [
         name     : "asset",
+        property : "attributes",
         create   : { createAsset() },
         change   : {
           it.getAttribute("json").get().setValue([list: ["a", "c"]], Instant.now().toEpochMilli())
         },
-        isChanged: { it.getAttribute("json").get().value.get().list[1] == "c" }
+        isChanged: { it.getAttribute("json").get().value.get().list[1] == "c" },
+        other    : "name",
+        setOther : { it.setName("Changed") }
       ],
       [
         name     : "dashboard",
+        property : "template",
         create   : { save(dashboard()) },
         change   : { it.template.widgets[0].widgetConfig.attributeRefs[1] = "c" },
-        isChanged: { it.template.widgets[0].widgetConfig.attributeRefs[1] == "c" }
+        isChanged: { it.template.widgets[0].widgetConfig.attributeRefs[1] == "c" },
+        other    : "displayName",
+        setOther : { it.setDisplayName("Changed") }
       ],
       [
         name     : "sent notification",
+        property : "message",
         create   : { save(sentNotification()) },
         change   : { it.message.data.list[1] = "c" },
-        isChanged: { it.message.data.list[1] == "c" }
+        isChanged: { it.message.data.list[1] == "c" },
+        other    : "name",
+        setOther : { it.setName("Changed") }
       ],
       [
         name     : "gateway connection",
+        property : "assetSyncRules",
         create   : { save(gatewayConnection()) },
         change   : {
           it.assetSyncRules["*"].addAttributeMeta["*"].get("custom").get().value.get()[1] = "c"
         },
         isChanged: {
           it.assetSyncRules["*"].addAttributeMeta["*"].get("custom").get().value.get()[1] == "c"
-        }
+        },
+        other    : "host",
+        setOther : { it.setHost("127.0.0.1") }
       ],
       [
         name     : "X.509 provisioning config",
+        property : "data",
         create   : { save(provisioningConfig()) },
         change   : { it.data.setCACertPEM("changed") },
-        isChanged: { it.data.CACertPEM == "changed" }
+        isChanged: { it.data.CACertPEM == "changed" },
+        other    : "name",
+        setOther : { it.setName("Changed") }
       ],
       [
         name     : "ruleset",
+        property : "meta",
         create   : { save(ruleset()) },
         change   : { it.meta.custom[1] = "c" },
-        isChanged: { it.meta.custom[1] == "c" }
+        isChanged: { it.meta.custom[1] == "c" },
+        other    : "name",
+        setOther : { it.setName("Changed") }
       ],
       [
         name  : "asset datapoint",
@@ -245,11 +295,19 @@ class JsonColumnChangeDetectionTest extends Specification implements ManagerCont
     ]
   }
 
-  /** Flushes the entity manager and returns the causes of the persistence events its session recorded */
-  protected static List<PersistenceEvent.Cause> flushedEventCauses(EntityManager em) {
+  /**
+   * Flushes the entity manager and returns a copy of the persistence events its session recorded,
+   * as they are cleared when the transaction completes
+   */
+  protected static List<PersistenceEvent<?>> flushedEvents(EntityManager em) {
     em.flush()
     def interceptor = em.unwrap(SharedSessionContractImplementor.class).interceptor as PersistenceEventInterceptor
-    interceptor.persistenceEvents.collect { it.cause }
+    new ArrayList<>(interceptor.persistenceEvents)
+  }
+
+  /** Flushes the entity manager and returns the causes of the persistence events its session recorded */
+  protected static List<PersistenceEvent.Cause> flushedEventCauses(EntityManager em) {
+    flushedEvents(em).collect { it.cause }
   }
 
   protected Object identifierOf(Object entity) {
