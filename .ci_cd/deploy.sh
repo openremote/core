@@ -188,7 +188,7 @@ if [ "$ROLLBACK_ON_ERROR" == 'true' ]; then
 fi
 
 echo "Running deployment on host"
-$sshCommandPrefix ${hostStr} 'bash -s' << EOF
+$sshCommandPrefix ${hostStr} 'bash -s' <<'EOF'
 
 if [ "$ROLLBACK_ON_ERROR" == 'true' ]; then
   echo "Moving old temp dir to temp_old"
@@ -244,8 +244,8 @@ toMb() {
 }
 
 for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
-  if [ -n "${!var}" ] && ! toMb "${!var}" > /dev/null; then
-    echo "$var has an invalid memory value '${!var}' (use e.g. 768M or 2G)"
+  if [ -n "\${!var}" ] && ! toMb "\${!var}" > /dev/null; then
+    echo "\$var has an invalid memory value '\${!var}' (use e.g. 768M or 2G)"
     exit 1
   fi
 done
@@ -454,7 +454,7 @@ exit 0
 
 if [ "$DO_ROLLBACK" == 'true' ]; then
   echo "Attempting rollback"
-  $sshCommandPrefix ${hostStr} 'bash -s' << EOF
+  $sshCommandPrefix ${hostStr} 'bash -s' <<'EOF'
 
 if [ ! -d "temp_old" ]; then
   echo "Previous deployment files not found so cannot rollback"
