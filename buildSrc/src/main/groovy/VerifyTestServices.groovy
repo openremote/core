@@ -28,10 +28,10 @@ class VerifyTestServices extends DefaultTask {
 
   @TaskAction
   void verifyServices() {
-    // Keycloak only starts once PostgreSQL is healthy, so this covers both services.
+    // Compose starts Keycloak once PostgreSQL is healthy, so this catches a stack that is not up, but not PostgreSQL stopped later.
     def host = System.getenv('OR_KEYCLOAK_HOST') ?: '127.0.0.1'
     def port = System.getenv('OR_KEYCLOAK_PORT') ?: '8081'
-    def path = System.getenv('OR_KEYCLOAK_PATH') ?: '/auth'
+    def path = (System.getenv('OR_KEYCLOAK_PATH') ?: '/auth').replaceFirst('^/*', '/')
     def url = URI.create("http://${host}:${port}${path}/realms/master/.well-known/openid-configuration").toURL()
     def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
     while (!isUp(url)) {

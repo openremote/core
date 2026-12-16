@@ -54,7 +54,7 @@ tasks.register('test') {
 
 tasks.register('verifyTestServices', VerifyTestServices) {
   group = 'verification'
-  description = 'Waits for PostgreSQL and Keycloak before service-backed tests'
+  description = 'Waits for Keycloak before service-backed tests'
 }
 
 gradle.projectsEvaluated {
