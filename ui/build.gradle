@@ -122,6 +122,14 @@ tasks.register("knip", Exec) {
   commandLine npmCommand("yarn"), "run", "knip"
 }
 
+tasks.register('testKnip', Exec) {
+  group = 'verification'
+  description = 'Tests Knip configuration with source-only and built workspaces'
+  dependsOn getYarnInstallTask()
+  workingDir project.rootDir
+  commandLine npmCommand("yarn"), "run", "test:knip"
+}
+
 tasks.register('testUiLocks', Exec) {
   group = 'verification'
   description = 'Tests UI compiler locking, Knip ordering, and configuration-cache reuse'
@@ -155,5 +163,5 @@ tasks.register('checkTsconfigReferences') {
 }
 
 tasks.named('check') {
-  dependsOn tasks.named('knip'), tasks.named('testUiLocks'), tasks.named('checkTsconfigReferences')
+  dependsOn tasks.named('knip'), tasks.named('testKnip'), tasks.named('testUiLocks'), tasks.named('checkTsconfigReferences')
 }
