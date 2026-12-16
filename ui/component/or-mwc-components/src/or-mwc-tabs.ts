@@ -21,7 +21,6 @@ import { css, type CSSResult, html, type TemplateResult, unsafeCSS } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import { DefaultColor4, DefaultColor8 } from "@openremote/core";
-import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 // Material Styling import
 const tabStyle = require("@material/tab/dist/mdc.tab.css");
@@ -226,8 +225,8 @@ export class OrMwcTabs extends OrElement {
         </div>
         <div>
           <div>
-            <!-- Content of menu Item. Using either unsafeHTML or HTML depending on input type -->
-            ${selectedItem != null && selectedItem.content != null ? (typeof selectedItem.content === "string" ? unsafeHTML(selectedItem.content as string) : html`${selectedItem.content}`) : undefined}
+            <!-- Content of the selected menu item; a string renders as text, a TemplateResult as markup -->
+            ${selectedItem?.content}
           </div>
         </div>
       </div>

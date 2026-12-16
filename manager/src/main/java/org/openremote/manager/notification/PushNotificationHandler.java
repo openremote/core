@@ -73,7 +73,6 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
   protected boolean valid;
   protected boolean devMode;
   protected Map<String, String> consoleFCMTokenMap = new ConcurrentHashMap<>();
-  protected Set<String> fcmTokenBlacklist = Collections.synchronizedSet(new HashSet<>());
 
   @Override
   public int getPriority() {
@@ -113,7 +112,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
       FirebaseApp.initializeApp(options);
       valid = true;
     } catch (Exception ex) {
-      LOG.severe("Exception occurred whilst initialising FCM");
+      LOG.severe("Exception occurred while initializing FCM");
     }
   }
 
@@ -136,13 +135,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
                 .select(
                     new AssetQuery.Select().attributes(ConsoleAsset.CONSOLE_PROVIDERS.getName()))
                 .types(ConsoleAsset.class)
-                .attributes(
-                    new AttributePredicate(
-                        ConsoleAsset.CONSOLE_PROVIDERS,
-                        new ValueEmptyPredicate().negate(true),
-                        false,
-                        new NameValuePredicate.Path(
-                            PushNotificationMessage.TYPE, "data", "token"))))
+                .attributes(nonEmptyFcmToken()))
         .stream()
         .map(asset -> (ConsoleAsset) asset)
         .filter(PushNotificationHandler::isLinkedToFcmProvider)
@@ -191,6 +184,14 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
     }
 
     return true;
+  }
+
+  private static AttributePredicate nonEmptyFcmToken() {
+    return new AttributePredicate(
+        ConsoleAsset.CONSOLE_PROVIDERS,
+        new ValueEmptyPredicate().negate(true),
+        false,
+        new NameValuePredicate.Path(PushNotificationMessage.TYPE, "data", "token"));
   }
 
   @Override
@@ -270,42 +271,76 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
           target -> {
             Notification.TargetType targetType = target.getType();
             String targetId = target.getId();
-            // Prefer consoles that still have an FCM token so a normal send is unchanged.
-            // #3113: when none do, map FCM consoles anyway so the send records
-            // "No FCM token found" instead of a missing-targets error. Browser consoles
-            // (push version "web") stay out of both queries. Rules-realm scoping applies to both.
-            List<String> consoleAssetIds =
-                consoleIds(
-                    consoleAssetsLinkedTo(targetType, targetId, rulesRealm, source, sourceId)
-                        .attributes(nonEmptyFcmToken()));
-            if (consoleAssetIds.isEmpty()) {
-              consoleAssetIds =
-                  consoleIds(
-                      consoleAssetsLinkedTo(targetType, targetId, rulesRealm, source, sourceId)
-                          .attributes(fcmProviderVersion()));
+            AssetQuery assetQuery =
+                new AssetQuery()
+                    .select(new AssetQuery.Select().excludeAttributes())
+                    .types(ConsoleAsset.class)
+                    .attributes(nonEmptyFcmToken());
+
+            switch (targetType) {
+              case REALM ->
+                  // Any console assets in the target realm
+                  assetQuery.realm(new RealmPredicate(targetId));
+              case USER ->
+                  // Any console assets linked to the target user
+                  assetQuery.userIds(targetId);
+              case ASSET -> {
+                if (rulesRealm == null) {
+                  // Any users linked to this asset and then their linked console assets
+                  assetQuery.userIds(
+                      assetStorageService.findUserAssetLinks(null, null, targetId).stream()
+                          .map(ual -> ual.getId().getUserId())
+                          .distinct()
+                          .toArray(String[]::new));
+                } else {
+                  // Resolve regular, non-system users in the rule's realm before expanding their
+                  // consoles.
+                  assetQuery.userIds(
+                      Arrays.stream(
+                              managerIdentityService
+                                  .getIdentityProvider()
+                                  .queryUsers(
+                                      new UserQuery()
+                                          .assets(targetId)
+                                          .realm(new RealmPredicate(rulesRealm))
+                                          .serviceUsers(false)
+                                          .attributes(
+                                              new UserQuery.AttributeValuePredicate(
+                                                  true,
+                                                  new StringPredicate(
+                                                      User.SYSTEM_ACCOUNT_ATTRIBUTE)))))
+                          .filter(
+                              user ->
+                                  source != Notification.Source.ASSET_RULESET
+                                      || NotificationScope.isUserInAssetScope(
+                                          user.getRealm(),
+                                          user.getId(),
+                                          sourceId,
+                                          managerIdentityService.getIdentityProvider(),
+                                          assetStorageService))
+                          .map(User::getId)
+                          .distinct()
+                          .toArray(String[]::new));
+                }
+              }
             }
+
+            if (rulesRealm != null) {
+              // Delivery consoles must share the rule's realm, but need not be in its asset
+              // subtree.
+              assetQuery.realm(new RealmPredicate(rulesRealm));
+            }
+
+            List<String> consoleAssetIds =
+                assetStorageService.findAll(assetQuery).stream()
+                    .map(Asset::getId)
+                    .distinct()
+                    .toList();
 
             if (!consoleAssetIds.isEmpty()) {
               // Special handling if target type is user (don't need to find all linked users)
               if (targetType == Notification.TargetType.USER) {
-                if (Arrays.stream(
-                        managerIdentityService
-                            .getIdentityProvider()
-                            .queryUsers(
-                                // Exclude service accounts, system accounts and accounts with
-                                // disabled push notifications
-                                new UserQuery()
-                                    .ids(targetId)
-                                    .serviceUsers(false)
-                                    .attributes(
-                                        new UserQuery.AttributeValuePredicate(
-                                            true,
-                                            new StringPredicate(User.SYSTEM_ACCOUNT_ATTRIBUTE)),
-                                        new UserQuery.AttributeValuePredicate(
-                                            true,
-                                            new StringPredicate(
-                                                PUSH_NOTIFICATIONS_DISABLED_ATTRIBUTE),
-                                            new StringPredicate("true")))))
+                if (Arrays.stream(queryRegularUsers(new UserQuery().ids(targetId), false))
                     .allMatch(User::isSystemAccount)) {
                   consoleAssetIds = Collections.emptyList();
                 }
@@ -320,28 +355,9 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
                               // linked to this console
                               // TODO: This should be handled by the console provider on the console
                               // itself
-                              long count =
-                                  Arrays.stream(
-                                          managerIdentityService
-                                              .getIdentityProvider()
-                                              .queryUsers(
-                                                  // Exclude service accounts, system accounts and
-                                                  // accounts with disabled email notifications
-                                                  new UserQuery()
-                                                      .assets(consoleId)
-                                                      .serviceUsers(false)
-                                                      .attributes(
-                                                          new UserQuery.AttributeValuePredicate(
-                                                              true,
-                                                              new StringPredicate(
-                                                                  User.SYSTEM_ACCOUNT_ATTRIBUTE)),
-                                                          new UserQuery.AttributeValuePredicate(
-                                                              false,
-                                                              new StringPredicate(
-                                                                  PUSH_NOTIFICATIONS_DISABLED_ATTRIBUTE),
-                                                              new StringPredicate("true")))))
-                                      .count();
-                              return count == 0;
+                              User[] pushDisabledUsers =
+                                  queryRegularUsers(new UserQuery().assets(consoleId), true);
+                              return pushDisabledUsers.length == 0;
                             })
                         .collect(Collectors.toList());
               }
@@ -360,7 +376,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
     }
 
     if (devMode && mappedTargets.isEmpty() && targets != null && !targets.isEmpty()) {
-      // Keep the no-targets behaviour identical to production but make the dropped notification
+      // Keep the no-targets behavior identical to production but make the dropped notification
       // visible
       LOG.info(
           "Dev mode: no console asset targets mapped for push notification, original targets=["
@@ -382,21 +398,11 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
       throws Exception {
 
     Notification.TargetType targetType = target.getType();
-    String targetId = target.getId();
 
     if (targetType != Notification.TargetType.ASSET
         && targetType != Notification.TargetType.CUSTOM) {
       String msg = "Target type not supported: " + targetType;
       LOG.warning(msg);
-      throw new Exception(msg);
-    }
-
-    // A console without a token must fail even when FCM itself is not configured. Otherwise the
-    // dev-mode skip below hides the missing token and the API reports success.
-    String fcmToken = consoleFCMTokenMap.get(targetId);
-    if (targetType == Notification.TargetType.ASSET && TextUtil.isNullOrEmpty(fcmToken)) {
-      String msg = "No FCM token found for console: " + targetId;
-      LOG.finer(msg);
       throw new Exception(msg);
     }
 
@@ -412,6 +418,10 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
               + message);
       return;
     }
+
+    String targetId = target.getId();
+    // Check this asset has an FCM token (i.e. it is registered for push notifications)
+    String fcmToken = consoleFCMTokenMap.get(targetId);
 
     if (TextUtil.isNullOrEmpty(fcmToken)) {
       String msg = "No FCM token found for console: " + targetId;
@@ -576,7 +586,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
     apnsConfigBuilder.putHeader(
         "apns-priority", !dataOnly ? "10" : "5"); // Don't use 10 for data only
 
-    // set the following APNS flag to allow console to customise the notification before delivery
+    // set the following APNS flag to allow console to customize the notification before delivery
     // and to ensure delivery
     apsBuilder.setMutableContent(true);
 
@@ -599,89 +609,20 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
     return builder.build();
   }
 
-  private AssetQuery consoleAssetsLinkedTo(
-      Notification.TargetType targetType,
-      String targetId,
-      String rulesRealm,
-      Notification.Source source,
-      String sourceId) {
-    AssetQuery assetQuery =
-        new AssetQuery()
-            .select(new AssetQuery.Select().excludeAttributes())
-            .types(ConsoleAsset.class);
-
-    switch (targetType) {
-      case REALM ->
-          // Any console assets in the target realm
-          assetQuery.realm(new RealmPredicate(targetId));
-      case USER ->
-          // Any console assets linked to the target user
-          assetQuery.userIds(targetId);
-      case ASSET -> {
-        if (rulesRealm == null) {
-          // Any users linked to this asset and then their linked console assets
-          assetQuery.userIds(
-              assetStorageService.findUserAssetLinks(null, null, targetId).stream()
-                  .map(ual -> ual.getId().getUserId())
-                  .distinct()
-                  .toArray(String[]::new));
-        } else {
-          // Resolve regular, non-system users in the rule's realm before expanding their
-          // consoles.
-          assetQuery.userIds(
-              Arrays.stream(
-                      managerIdentityService
-                          .getIdentityProvider()
-                          .queryUsers(
-                              new UserQuery()
-                                  .assets(targetId)
-                                  .realm(new RealmPredicate(rulesRealm))
-                                  .serviceUsers(false)
-                                  .attributes(
-                                      new UserQuery.AttributeValuePredicate(
-                                          true,
-                                          new StringPredicate(User.SYSTEM_ACCOUNT_ATTRIBUTE)))))
-                  .filter(
-                      user ->
-                          source != Notification.Source.ASSET_RULESET
-                              || NotificationScope.isUserInAssetScope(
-                                  user.getRealm(),
-                                  user.getId(),
-                                  sourceId,
-                                  managerIdentityService.getIdentityProvider(),
-                                  assetStorageService))
-                  .map(User::getId)
-                  .distinct()
-                  .toArray(String[]::new));
-        }
-      }
-    }
-
-    if (rulesRealm != null) {
-      // Delivery consoles must share the rule's realm, but need not be in its asset subtree.
-      assetQuery.realm(new RealmPredicate(rulesRealm));
-    }
-    return assetQuery;
-  }
-
-  private static AttributePredicate nonEmptyFcmToken() {
-    return new AttributePredicate(
-        ConsoleAsset.CONSOLE_PROVIDERS,
-        new ValueEmptyPredicate().negate(true),
-        false,
-        new NameValuePredicate.Path(PushNotificationMessage.TYPE, "data", "token"));
-  }
-
-  private static AttributePredicate fcmProviderVersion() {
-    return new AttributePredicate(
-        ConsoleAsset.CONSOLE_PROVIDERS,
-        new StringPredicate(FCM_PROVIDER_NAME),
-        false,
-        new NameValuePredicate.Path(PushNotificationMessage.TYPE, "version"));
-  }
-
-  private List<String> consoleIds(AssetQuery assetQuery) {
-    return assetStorageService.findAll(assetQuery).stream().map(Asset::getId).distinct().toList();
+  /** Queries users other than service and system accounts by whether push notifications are off. */
+  protected User[] queryRegularUsers(UserQuery query, boolean pushNotificationsDisabled) {
+    return managerIdentityService
+        .getIdentityProvider()
+        .queryUsers(
+            query
+                .serviceUsers(false)
+                .attributes(
+                    new UserQuery.AttributeValuePredicate(
+                        true, new StringPredicate(User.SYSTEM_ACCOUNT_ATTRIBUTE)),
+                    new UserQuery.AttributeValuePredicate(
+                        !pushNotificationsDisabled,
+                        new StringPredicate(PUSH_NOTIFICATIONS_DISABLED_ATTRIBUTE),
+                        new StringPredicate("true"))));
   }
 
   protected static boolean isLinkedToFcmProvider(ConsoleAsset asset) {
@@ -711,10 +652,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
 
   protected void processConsoleAssetChange(
       ConsoleAsset asset, PersistenceEvent<ConsoleAsset> persistenceEvent) {
-    String fcmToken = consoleFCMTokenMap.remove(asset.getId());
-    if (!TextUtil.isNullOrEmpty(fcmToken)) {
-      fcmTokenBlacklist.remove(fcmToken);
-    }
+    consoleFCMTokenMap.remove(asset.getId());
 
     switch (persistenceEvent.getCause()) {
       case CREATE, UPDATE ->

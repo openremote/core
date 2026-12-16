@@ -54,6 +54,7 @@ import org.openremote.model.event.shared.RealmFilter;
 import org.openremote.model.notification.Notification;
 import org.openremote.model.notification.NotificationEvent;
 import org.openremote.model.notification.NotificationSendResult;
+import org.openremote.model.notification.PushNotificationMessage;
 import org.openremote.model.notification.RepeatFrequency;
 import org.openremote.model.notification.SentNotification;
 import org.openremote.model.query.UserQuery;
@@ -255,6 +256,14 @@ public class NotificationService extends RouteBuilder implements ContainerServic
                       source, sourceId.get(), notification.getTargets(), notification.getMessage());
 
               if (mappedTargetsList == null || mappedTargetsList.isEmpty()) {
+                if (mappedTargetsList != null
+                    && notification.getMessage() instanceof PushNotificationMessage
+                    && notification.getTargets() != null
+                    && !notification.getTargets().isEmpty()) {
+                  // A valid audience can have no registered consoles or have opted out of push.
+                  exchange.getMessage().setBody(true);
+                  return;
+                }
                 throw new NotificationProcessingException(
                     MISSING_TARGETS, "Notification targets must be set");
               } else if (LOG.isLoggable(Level.FINER)) {

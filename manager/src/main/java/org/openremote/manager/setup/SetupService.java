@@ -25,6 +25,7 @@ import java.util.logging.Logger;
 import org.openremote.container.persistence.PersistenceService;
 import org.openremote.container.security.IdentityService;
 import org.openremote.manager.security.ManagerIdentityService;
+import org.openremote.manager.security.ManagerKeycloakIdentityProvider;
 import org.openremote.model.Container;
 import org.openremote.model.ContainerService;
 import org.openremote.model.setup.Setup;
@@ -33,7 +34,8 @@ import org.openremote.model.setup.SetupTasks;
 /**
  * Executes setup tasks for a clean installation when the application starts.
  *
- * <p>This service is disabled when {@link PersistenceService#isCleanInstall} is <code>false</code>.
+ * <p>Setup tasks run only on a clean installation. Keycloak client configuration is checked on
+ * every startup.
  *
  * <p>First, this service will load an implementation of {@link SetupTasks} from the classpath using
  * {@link ServiceLoader}. If multiple providers are found, an error is raised. If a provider is
@@ -57,7 +59,7 @@ public class SetupService implements ContainerService {
     boolean isClean = container.getService(PersistenceService.class).isCleanInstall();
 
     if (!isClean) {
-      LOG.info("Setup service disabled, clean install = false");
+      LOG.info("Skipping setup tasks, clean install = false");
       return;
     }
 
@@ -113,6 +115,10 @@ public class SetupService implements ContainerService {
           setup.onStart();
         }
         LOG.info("--- START TASKS COMPLETED SUCCESSFULLY ---");
+      }
+      if (container.getService(ManagerIdentityService.class).getIdentityProvider()
+          instanceof ManagerKeycloakIdentityProvider keycloakProvider) {
+        keycloakProvider.configureMasterAccessTokenMapper();
       }
     } catch (Exception ex) {
       throw new RuntimeException("Error setting up application", ex);

@@ -18,11 +18,12 @@
  */
 import { css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { createSlice, type Store, type PayloadAction } from "@reduxjs/toolkit";
+import { createSelector, createSlice, type Store, type PayloadAction } from "@reduxjs/toolkit";
 import "@openremote/or-map";
 import {
   type MapAssetCardConfig,
   type OrMap,
+  OrMapAssetCardCloseEvent,
   OrMapAssetCardLoadAssetEvent,
   OrMapClickedEvent,
   type OrMapMarkerAsset,
@@ -32,7 +33,6 @@ import {
   OrMapMarkersChangedEvent,
 } from "@openremote/or-map";
 import manager, { Util } from "@openremote/core";
-import { createSelector } from "reselect";
 import {
   type Asset,
   type AssetEvent,
@@ -176,9 +176,9 @@ export class PageMap extends Page<MapStateKeyed> {
       or-map-asset-card {
         height: 35vh;
         position: absolute;
-        bottom: 0;
-        right: 0;
-        width: 100vw;
+        right: 10px;
+        bottom: 10px;
+        left: 10px;
         z-index: 3;
       }
 
@@ -190,6 +190,8 @@ export class PageMap extends Page<MapStateKeyed> {
         or-map-asset-card {
           position: absolute;
           top: var(--card-top, 56px);
+          right: auto;
+          bottom: auto;
           left: 10px;
           width: 320px;
           margin: 0;
@@ -221,6 +223,7 @@ export class PageMap extends Page<MapStateKeyed> {
   protected _unlocatedAssetSelector = (state: MapStateKeyed) => state.map.unlocatedAssets;
   protected _paramsSelector = (state: MapStateKeyed) => state.app.params;
   protected _realmSelector = (state: MapStateKeyed) => state.app.realm || manager.displayRealm;
+  protected _realm?: string;
 
   protected _activeFiltersSelector = createSelector([this._realmSelector], (realm) =>
     this.config?.filters?.filter((f) => !f.realms?.length || f.realms.includes(realm))
@@ -373,16 +376,6 @@ export class PageMap extends Page<MapStateKeyed> {
     this._map?.removeAllAssets();
   };
 
-  protected getRealmState = createSelector([this._realmSelector], async (realm) => {
-    this.unsubscribeAssets();
-    this.subscribeAssets(realm);
-    this._map?.refresh();
-  });
-
-  protected _getMapAssets = createSelector([this._locatedAssetSelector], (assets) => {
-    return assets;
-  });
-
   protected _getCurrentAsset = createSelector([this._locatedAssetSelector, this._paramsSelector], (assets, params) => {
     const currentId = params ? params.id : undefined;
 
@@ -404,6 +397,7 @@ export class PageMap extends Page<MapStateKeyed> {
   constructor(store: Store<MapStateKeyed>) {
     super(store);
     this.addEventListener(OrMapAssetCardLoadAssetEvent.NAME, this._onLoadAssetEvent);
+    this.addEventListener(OrMapAssetCardCloseEvent.NAME, this._onCloseAssetCardEvent);
   }
 
   protected render() {
@@ -461,9 +455,15 @@ export class PageMap extends Page<MapStateKeyed> {
   }
 
   stateChanged(state: MapStateKeyed) {
-    this._assets = this._getMapAssets(state);
+    this._assets = this._locatedAssetSelector(state);
     this._currentAsset = this._getCurrentAsset(state);
-    this.getRealmState(state);
+    const realm = this._realmSelector(state);
+    if (realm !== this._realm) {
+      this._realm = realm;
+      this.unsubscribeAssets();
+      this.subscribeAssets(realm);
+      this._map?.refresh();
+    }
   }
 
   protected _onMapMarkerClick(e: OrMapMarkerClickedEvent) {
@@ -481,5 +481,9 @@ export class PageMap extends Page<MapStateKeyed> {
 
   protected _onLoadAssetEvent(loadAssetEvent: OrMapAssetCardLoadAssetEvent) {
     router.navigate(getAssetsRoute(false, loadAssetEvent.detail));
+  }
+
+  protected _onCloseAssetCardEvent() {
+    router.navigate(getMapRoute());
   }
 }

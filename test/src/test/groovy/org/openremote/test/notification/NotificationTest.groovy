@@ -232,20 +232,16 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
       return true
     }
 
-    when: "the admin user sends a notification to a user in a different realm with emailNotificationsDisabled set to true"
+    when: "the admin user sends a notification to a user in a different realm with push notifications disabled"
     notification.targets = [new Notification.Target(Notification.TargetType.USER, keycloakTestSetup.testuser2Id)]
     advancePseudoClock(1, TimeUnit.HOURS, container)
     adminNotificationResource.sendNotification(null, notification)
 
     then: "no notification should have been sent"
-    ex = thrown()
-    ex.response.withCloseable { r ->
-      assert r.status == 400
-      return true
-    }
+    noExceptionThrown()
     notificationIds.size() == 3
 
-    when: "the admin user sends a notification to a user in a different realm with emailNotificationsDisabled set to false"
+    when: "the admin user sends a notification to a user in a different realm with push notifications enabled"
     notification.targets = [new Notification.Target(Notification.TargetType.USER, keycloakTestSetup.testuser3Id)]
     advancePseudoClock(1, TimeUnit.HOURS, container)
     adminNotificationResource.sendNotification(null, notification)
@@ -414,32 +410,48 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
       assert !notificationTargetIds.contains(testuser3Console1.id)
     }
 
-    when: "all linked consoles for a user lack an FCM token"
+    when: "a push is addressed to a user whose consoles have no FCM token"
     notificationIds.clear()
     notificationTargetIds.clear()
-    def testUser3Console2Asset = assetStorageService.find(testuser3Console2.id) as ConsoleAsset
-    testUser3Console2Asset.getConsoleProviders().map {
-      it.get(PushNotificationMessage.TYPE)
-    }.get().getData().put("token", null)
-    assetStorageService.merge(testUser3Console2Asset)
+    def secondConsole = assetStorageService.find(testuser3Console2.id) as ConsoleAsset
+    def provider = secondConsole.getConsoleProviders().get().get(PushNotificationMessage.TYPE)
+    def originalToken = provider.getData().get("token")
+    provider.getData().put("token", null)
+    assetStorageService.merge(secondConsole)
     conditions.eventually {
-      assert pushNotificationHandler.consoleFCMTokenMap.get(testUser3Console2Asset.id) == null
+      assert pushNotificationHandler.consoleFCMTokenMap.get(testuser3Console2.id) == null
     }
-    notification.targets = [new Notification.Target(Notification.TargetType.USER, keycloakTestSetup.testuser3Id)]
+    testuser3ConsoleResource.register(null, new ConsoleRegistration(null, "Web Console", "1.0", "Browser",
+            [push: new ConsoleProvider("web", false, true, true, true, false, null)], "", ["manager"] as String[]))
     advancePseudoClock(1, TimeUnit.HOURS, container)
     adminNotificationResource.sendNotification(null, notification)
 
-    then: "sent notifications record the missing FCM token instead of missing targets"
+    then: "a valid push audience without a recipient is a no-op"
+    noExceptionThrown()
+    notificationIds.isEmpty()
+    notificationTargetIds.isEmpty()
+
+    when: "no targets are supplied"
+    notification.targets = []
+    adminNotificationResource.sendNotification(null, notification)
+
+    then: "a missing audience is still an error"
     ex = thrown()
     ex.response.withCloseable { r ->
       assert r.status == 400
       return true
     }
+
+    when: "the second console registers its FCM token again"
+    notification.targets = [new Notification.Target(Notification.TargetType.USER, keycloakTestSetup.testuser3Id)]
+    secondConsole = assetStorageService.find(testuser3Console2.id) as ConsoleAsset
+    secondConsole.setConsoleProvider(PushNotificationMessage.TYPE,
+            new ConsoleProvider("fcm", true, true, true, true, false, [token: originalToken]))
+    assetStorageService.merge(secondConsole)
+
+    then: "the console is eligible for delivery again"
     conditions.eventually {
-      def console1Notifications = adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser3Console1.id, null, null, null, null, null)
-      def console2Notifications = adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser3Console2.id, null, null, null, null, null)
-      assert console1Notifications.any { it.error?.contains("No FCM token found for console") }
-      assert console2Notifications.any { it.error?.contains("No FCM token found for console") }
+      assert pushNotificationHandler.consoleFCMTokenMap.get(testuser3Console2.id) == originalToken
     }
 
     when: "a notification handler throws an exception"
@@ -469,7 +481,7 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
     conditions.eventually {
       assert adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser2Console.id, null, null, null, null, null).length == 2
       notifications = adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser3Console1.id, null, null, null, null, null)
-      assert notifications.length == 7
+      assert notifications.length == 5
       assert notifications.every {n ->
         PushNotificationMessage pushMessage = n.message as PushNotificationMessage
         pushMessage.getTitle() == "Test Action" &&
@@ -478,7 +490,7 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
                 n.deliveredOn == null &&
                 n.acknowledgedOn == null
       }
-      assert adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser3Console2.id, null, null, null, null, null).length == 8
+      assert adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser3Console2.id, null, null, null, null, null).length == 7
       assert adminNotificationResource.getNotifications(null, null, null, null, null, null, null, anonymousConsole.id, null, null, null, null, null).length == 3
     }
 
@@ -490,7 +502,7 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
     then: "the notification should have been updated"
     conditions.eventually {
       notifications = adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser3Console1.id, null, null, null, null, null)
-      assert notifications.length == 7
+      assert notifications.length == 5
       assert notifications.count {n -> n.deliveredOn != null} == 1
     }
 
@@ -502,7 +514,7 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
     then: "the notification should have been updated"
     conditions.eventually {
       notifications = adminNotificationResource.getNotifications(null, null, null, null, null, null, null, testuser3Console1.id, null, null, null, null, null)
-      assert notifications.length == 7
+      assert notifications.length == 5
       assert notifications.count {n ->
         n.deliveredOn != null && n.acknowledgedOn != null && n.acknowledgement == "\"dismissed\""
       } == 1
@@ -532,7 +544,7 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
       } == 1
     }
 
-    // TODO: Update once console permissions model finalised
+    // TODO: Update once console permissions model finalized
     //        when: "an anonymous user marks a console notification from another console as delivered"
     //        anonymousNotificationResource.notificationDelivered(null, testuser3Console1.id, notifications.find {n -> n.targetId == testuser3Console1.id}.id)
     //
@@ -619,19 +631,6 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
     when: "a repeat frequency is set and a notification is sent"
     // Clear exception flag
     throwPushHandlerException = false
-    // The missing-token scenario cleared both consoles. Later sends still need a token.
-    def fcmToken = "23123213ad2313b0897efd"
-    [testuser3Console1, testuser3Console2].each { console ->
-      def asset = assetStorageService.find(console.id) as ConsoleAsset
-      // Nulling the token clears provider data, so put() on getData() NPEs.
-      asset.setConsoleProvider(PushNotificationMessage.TYPE,
-              new ConsoleProvider("fcm", true, true, true, true, false, [token: fcmToken]))
-      assetStorageService.merge(asset)
-    }
-    conditions.eventually {
-      assert pushNotificationHandler.consoleFCMTokenMap.get(testuser3Console1.id) == fcmToken
-      assert pushNotificationHandler.consoleFCMTokenMap.get(testuser3Console2.id) == fcmToken
-    }
     // Move clock to beginning of next hour
     def advancement = Instant.ofEpochMilli(getClockTimeOf(container))
             .truncatedTo(ChronoUnit.HOURS)

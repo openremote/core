@@ -58,8 +58,6 @@ export class OrDashboardWidgetsettings extends translate(i18next)(OrElement) {
       <div style="padding: 12px; border-bottom: 1px solid #E0E0E0">
         <or-vaadin-text-field
           value=${this.selectedWidget?.displayName}
-          required
-          minlength="1"
           @change=${(ev: Event) => {
             const elem = ev.currentTarget as OrVaadinTextField;
             if (elem.checkValidity()) this.setDisplayName(elem.value);
