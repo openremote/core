@@ -1366,6 +1366,7 @@
     "noFileSelected": "no file selected",
     "overwriteWarning": "You are about to import the following attribute configuration data. This will overwrite existing metadata for matched attributes in your current draft.",
     "matchedAttributes": "Matched attributes",
+    "optionalAttributes": "Add optional attributes that are currently not in your asset instance.",
     "skippedAttributes": "Attribute name or type not found (these will not be imported)",
     "back": "Back",
     "next": "Next",

@@ -187,6 +187,16 @@ class ConfigurationTemplateTest extends Specification implements ManagerContaine
     adminResource.get(null, target.id).getAttribute("brightness").get().getMeta()
             .getValue(MetaItemType.LABEL.name, String.class).orElse(null) == "Target brightness"
 
+    when: "a document holding an optional attribute of the asset type that the target lacks is imported"
+    def optionalPreview = adminResource.previewConfigurationTemplateImport(null, target.id,
+            new ConfigurationTemplateImportRequest(target, '{"version": 1, "assetType": "LightAsset", "attributes": {"model": {"type": "text", "meta": {"label": "Model number"}}}}'))
+
+    then: "the attribute is reported as optional and added to the patched attributes with the imported metadata"
+    optionalPreview.failure == null
+    !optionalPreview.importableAttributes
+    optionalPreview.optionalAttributes*.name == ["model"]
+    optionalPreview.patchedAttributes.get("model").get().getMetaValue(MetaItemType.LABEL).orElse(null) == "Model number"
+
     when: "a document of an unsupported version is imported"
     adminResource.previewConfigurationTemplateImport(null, target.id,
             new ConfigurationTemplateImportRequest(target, '{"version": 2, "assetType": "ThingAsset", "attributes": {}}'))
