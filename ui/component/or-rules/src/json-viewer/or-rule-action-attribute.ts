@@ -39,6 +39,7 @@ import type { OrAttributeInputChangedEvent } from "@openremote/or-attribute-inpu
 import { ifDefined } from "lit/directives/if-defined.js";
 import { when } from "lit/directives/when.js";
 import type {
+  ComboBoxDataProvider,
   ComboBoxDataProviderCallback,
   ComboBoxDataProviderParams,
   OrVaadinComboBox,
@@ -118,7 +119,7 @@ export class OrRuleActionAttribute extends translate(i18next)(OrElement) {
     return query ? getAssetTypeFromQuery(query) : undefined;
   }
 
-  protected _assetDataProvider = debounce(
+  protected _assetDataProvider: ComboBoxDataProvider<{ value: any; label: string }> = debounce(
     (params: ComboBoxDataProviderParams, callback: ComboBoxDataProviderCallback<{ value: any; label: string }>) => {
       const query = this.action.target?.assets ?? this.action?.target?.matchedAssets;
       const assetType = getAssetTypeFromQuery(query);

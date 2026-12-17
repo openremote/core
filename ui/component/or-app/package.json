@@ -26,7 +26,7 @@
     "clean": "npx tsc -b --clean && npx shx rm -rf build",
     "modelBuild": "npx orutil build",
     "modelWatch": "npx orutil watch",
-    "build": "npx cross-env NODE_OPTIONS=--max_old_space_size=4096 rspack --mode production",
+    "build": "npx tsc -b",
     "test": "echo \"No tests\" && exit 0",
     "prepack": "npx tsc -b && npx rspack"
   },

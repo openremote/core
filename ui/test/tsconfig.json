@@ -9,5 +9,6 @@
     "rootDir": "."
   },
   "include": ["."],
-  "exclude": ["build"]
+  "exclude": ["build"],
+  "references": [{ "path": "../component/core" }, { "path": "../component/model" }, { "path": "../component/or-icon" }]
 }

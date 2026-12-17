@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css, type PropertyValues } from "lit";
+import { html, css, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaadin-text-field";
@@ -104,7 +104,7 @@ export class OrAddAttributePanel extends OrElement {
     return super.shouldUpdate(_changedProperties);
   }
 
-  protected render() {
+  protected render(): TemplateResult | undefined {
     if (!this.attributeTypes || !this.attributeValueTypes) {
       return;
     }

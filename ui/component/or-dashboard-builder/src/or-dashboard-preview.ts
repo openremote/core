@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import manager, { DefaultColor4, DefaultColor5 } from "@openremote/core";
-import { css, html, unsafeCSS } from "lit";
+import { css, html, unsafeCSS, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import { style } from "./style";
@@ -571,7 +571,7 @@ export class OrDashboardPreview extends translate(i18next)(OrElement) {
   }
 
   // Render
-  protected render() {
+  protected render(): TemplateResult {
     try {
       // to correct the list of gridItems each render (Hopefully temporarily since it's quite compute heavy)
       if (this.grid?.el && this.grid?.getGridItems()) {

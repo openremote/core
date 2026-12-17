@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import type { JsonRule, RuleActionWebhook, Webhook } from "@openremote/model";
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import "./or-rule-json-dialog";
@@ -65,7 +65,7 @@ export class OrRuleActionWebhook extends OrElement {
 
   /* ---------------------- */
 
-  override render() {
+  override render(): TemplateResult {
     // When 'cancel' is pressed, reset ACTION to the initial state (all changes get removed)
     const onModalCancel = (_ev: OrRulesActionDialogCancelEvent) => {
       if (this._initialWebhook && this.action.webhook) {

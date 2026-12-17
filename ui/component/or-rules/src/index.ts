@@ -29,6 +29,7 @@ import manager, {
   DefaultColor6,
   Util,
 } from "@openremote/core";
+import type { GenericAxiosResponse } from "@openremote/rest";
 import { i18next, translate } from "@openremote/or-translate";
 import "@openremote/or-icon";
 import {
@@ -1264,7 +1265,7 @@ export class OrRules extends translate(i18next)(OrElement) {
    * Utility function that returns a promise for saving the ruleset, based on its type.
    * @param ruleset - The ruleset to be saved
    */
-  protected async _saveRuleset(ruleset: RulesetUnion) {
+  protected async _saveRuleset(ruleset: RulesetUnion): Promise<GenericAxiosResponse<void> | undefined> {
     if (this._isLegacyJavascriptRuleset(ruleset)) {
       throw new Error(i18next.t("rulesLegacyJavaScriptUpdate"));
     }

@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import { i18next, translate } from "@openremote/or-translate";
@@ -47,7 +47,7 @@ export class NotificationDialog extends translate(i18next)(OrElement) {
     `;
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       <div class="message">${this.message}</div>
       <div class="container">

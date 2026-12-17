@@ -7,7 +7,15 @@ Read [SECURITY.md](SECURITY.md) before looking for or reporting vulnerabilities.
 ## Dev environment
 
 The backend is written in Java, we target JDK 21, use modern language features up to that version during implementation.  
-Gradle is used as the build system; run `./gradlew clean installDist` for a full clean build.  
+Gradle is used as the build system:
+
+- `./gradlew assemble` builds normal backend and UI artifacts without verification, installing the distribution, or building Docker images.
+- `./gradlew check` runs backend and UI tests, Spotless, UI dependency checks, and translation checks.
+- `./gradlew build` builds and verifies the project. Use this as the normal pre-PR command.
+- `./gradlew installDist` prepares the runnable distribution in `manager/build/install/manager/` and the deployment Docker build context.
+
+Use `./gradlew clean assemble` for a clean artifact build, or `./gradlew clean build` to also run verification.
+Lifecycle tasks compose individual tasks, which remain independently runnable for targeted development and CI checks.
 In sandboxed environments, add `--offline` (requires dependencies to already be cached).
 
 ## Commits
@@ -20,6 +28,10 @@ Do not add "Co-authored-by", "Generated with", or any other AI attribution trail
 - Apply `Breaking Change` for compatibility breaks, including REST API changes, or upgrades that require a manual step beyond the standard procedure. In the PR description, explain what breaks, how to migrate, and which versions are required. Use a **Breaking change and migration** heading or an example when helpful.
 
 ## Code conventions
+
+### Spelling
+
+Write code, comments and docs in US English, e.g. `color`, not `colour`.
 
 ### DB update scripts
 
@@ -46,9 +58,11 @@ Annotate every endpoint with the resource role of its domain, e.g. `read:alarms`
 
 Access control belongs in the resource implementation, not in the service. Extend `ManagerWebResource` and use its checks rather than reaching for the identity provider: `throwIfNotRealmActiveAndAccessible` and `throwIfRestrictedUser` reject with a 403, and `isRealmActiveAndAccessible` and `isRestrictedUser` are there for conditions that need more than a rejection. Resolve the entity first and return 404 when it is missing, then require access to its realm, and apply restricted user rules in the same place. Service methods take already authorized input and state that in their javadoc with "Callers are responsible for enforcing realm authorization." Alarms and notifications are the reference for this shape; equivalent endpoints across the two must enforce the same way. Flows that never pass through a resource, such as notifications published to the message broker, authorize inside the service instead.
 
-### Spelling
+### Persistence
 
-Write code, comments and docs in US English, e.g. `color`, not `colour`.
+Read entities in `PersistenceService.doReadOnlyTransaction`, which loads them read-only so the commit skips their dirty check. Changes to entities it loads are not saved, so write in `doTransaction` or `doReturningTransaction`. A query that runs in a caller's transaction sets `AvailableHints.HINT_READ_ONLY` instead.
+
+A JSON column (`@JdbcTypeCode(SqlTypes.JSON)`) counts as changed only when the JSON it is stored as changes; `FlushEntityEventListener` compares it. Its value types need no `equals()` or `hashCode()` for this. An OpenRemote type (`org.openremote.*`) that declares its own `equals()` is compared by it alone: one that ignores stored fields hides their changes, and one that compares a nested value by identity writes the column back on every flush. JDK and library types are compared by JSON, as their collections and maps compare their elements with `equals()`.
 
 ## Tests
 
@@ -73,7 +87,23 @@ Start the container in `setupSpec`, not in each feature method, and remove any t
 
 ### Running tests
 
-When running integration tests, part of the stack (PostgreSQL and Keycloak) must be running. Start it with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.
+- `./gradlew testBackend` runs backend unit tests followed by backend integration tests.
+- `./gradlew testBackendUnit` runs backend unit tests only.
+- `./gradlew testBackendIntegration` runs backend integration tests only.
+- `./gradlew testUi` runs UI component tests followed by UI app end-to-end tests.
+- `./gradlew testUiComponent` runs UI component tests only.
+- `./gradlew testUiApp` runs UI app end-to-end tests only.
+- `./gradlew test` runs `testBackend` followed by `testUi`.
+
+Both `check` and `build` include the complete test sequence.
+UI module tasks retain the `npmTest` name alongside `npmBuild`; for example, `./gradlew :ui:component:or-element:npmTest` runs one component package's tests.
+
+Backend integration tests and UI app tests require PostgreSQL and Keycloak. Start them with `docker compose -f profile/dev-testing.yml -p openremote up -d --no-build`.
+
+The same stack is required for `check` and `build`. Gradle waits up to 30 seconds for PostgreSQL and Keycloak before backend integration tests and Manager UI app tests. Gradle also checks that Playwright can launch Chromium before browser-backed test tasks; install it with `./gradlew :ui:test:installBrowsers` if needed.
+Gradle app test tasks, including individual `npmTest` tasks, automatically prepare the Manager, Manager UI, and shared UI distributions.
+Component test tasks prepare generated TypeScript sources and shared icon fonts without building the Manager application.
+Pass `-PreuseUiTestArtifacts=true` only when the required outputs have already been built or downloaded, as in the CI jobs that reuse Install Dist artifacts.
 
 Spock snapshots are stored under `model/src/test/resources/snapshots`. Rewrite them with `./gradlew :model:test -PupdateSnapshots` and review the resulting diff, since a mismatch is only reported as a test failure otherwise.
 
