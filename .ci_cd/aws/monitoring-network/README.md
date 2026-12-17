@@ -325,6 +325,9 @@ account/name, `REVIEW_IN_PROGRESS` status and empty Resources tab. Routine workf
 have no DeleteStack permission. Never delete an installed or unrelated stack for this
 purpose. Pending/busy/failed stacks are blocked rather than silently reused or repaired.
 
+Follow the [disposable preview runbook](tests/disposable-preview.md) for the exact
+fixture, IAM, parameter and cleanup steps. It uses isolated test VPCs in both accounts.
+
 Live validation after review/merge:
 
 1. Run Preview against the existing manual connection. Expect the same three migration

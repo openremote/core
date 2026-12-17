@@ -1,0 +1,52 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Disposable isolated VPC and route tables for monitoring network preview validation
+
+Parameters:
+  VpcCidr:
+    Type: String
+    Description: Test-only canonical IPv4 /24 in 10.0.0.0/8; use different ranges for the two accounts
+    AllowedPattern: '10\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.0/24'
+
+# No inputs refer to existing infrastructure. The two tables are deliberately
+# unassociated: this fixture tests provisioning proposals, not packet delivery.
+Resources:
+  TestVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: false
+      Tags:
+        - Key: Name
+          Value: !Ref AWS::StackName
+        - Key: Purpose
+          Value: monitoring-preview-test
+  TestRouteTable1:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref TestVpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-1"
+        - Key: Purpose
+          Value: monitoring-preview-test
+  TestRouteTable2:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref TestVpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-2"
+        - Key: Purpose
+          Value: monitoring-preview-test
+
+Outputs:
+  VpcId:
+    Value: !Ref TestVpc
+  VpcArn:
+    Value: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${TestVpc}"
+  VpcCidr:
+    Value: !GetAtt TestVpc.CidrBlock
+  RouteTableIds:
+    Description: Comma-separated IDs for the test role and connection parameter
+    Value: !Join [",", [!Ref TestRouteTable1, !Ref TestRouteTable2]]
