@@ -6,11 +6,11 @@ one connection; no per-environment enable flag belongs here. Per-host access is
 [#3402](https://github.com/openremote/core/issues/3402).
 
 Available: the customer provisioning role, customer peering/routes template and central
-return-routes template, plus read-only configuration lookup and network inspection.
-Central IAM templates are maintained in infrastructure. The manual core workflow
-inspects both accounts and can create unexecuted change sets. Apply and live change-set
-validation remain pending.
-Do not run a live migration from this directory yet.
+return-routes template, plus configuration lookup, inspection, Preview and additive Apply.
+Central IAM templates are maintained in infrastructure. Apply supports new connections,
+added routes and unchanged reruns. Peering modifications, replacements and removals stop
+for review. Live Apply validation on the disposable VPCs is still required before using
+it for a working connection. Do not run a live migration from this directory yet.
 
 ## Provisioning ownership
 
@@ -30,19 +30,19 @@ Both sides of the new monitoring connection will be managed by CloudFormation.
 The target is one operation called from account provisioning, plus a standalone core
 workflow for existing accounts and retries. Customer application/Alloy workflows do
 not provision this shared connection or receive central route-writing permissions.
-The earlier customer-repository caller design is superseded. The workflow currently
-reads configuration and inspects existing network resources; network changes and
-account integration are not implemented yet. The existing account workflow is unchanged.
+The earlier customer-repository caller design is superseded. The standalone workflow
+can inspect, preview and apply approved connections; account integration is not implemented
+yet. The existing account workflow is unchanged.
 
 ## Operator interface and connection configuration
 
-The standalone core workflow will expose:
+The standalone core workflow exposes:
 
 | Control                             | Operator choice                                                   |
 | ----------------------------------- | ----------------------------------------------------------------- |
 | GitHub's workflow revision selector | Reviewed core revision                                            |
 | Account/connection                  | Approved customer connection, normally identified by account name |
-| Action                              | `preview` (default) or `apply`                                    |
+| Action                              | `inspect`, `preview` (default) or `apply`                         |
 
 There is no staging/production selector, free-form AWS resource form or teardown action.
 Normal account provisioning already knows the customer account and should pass it to
@@ -312,7 +312,7 @@ CloudFormation responses and the concise results (seven-day retention). Open the
 change sets in the appropriate accounts' CloudFormation consoles and inspect resource
 actions and replacement details. A successful preview does not test acceptance-role
 permissions, resource creation or connectivity. **Do not execute these preview change
-sets manually; the Apply operation and migration are not yet ready.** Both provisioning
+sets manually; Apply creates its own fresh proposals.** Both provisioning
 roles need the scoped LanguageExtensions permission described below.
 
 Creating a change set writes CloudFormation metadata. For a new stack it also leaves an
@@ -334,9 +334,98 @@ Live validation after review/merge:
    proposal and central `pending_customer_peering`. Inspect the proposal and confirm
    no EC2 peering/routes were created. Do not remove the working manual connection to
    make this test pass.
-3. Discard the disposable proposal and empty placeholder explicitly. Later, once Apply
-   is implemented and validated on that connection, test unchanged UPDATE previews,
-   central proposals and replacement reporting before scheduling the real migration.
+3. Discard the disposable proposal and empty placeholder explicitly. Follow the Apply
+   validation below before testing unchanged UPDATE previews and scheduling the real
+   migration. Replacement proposals remain review-only.
+
+## Apply
+
+Select `ACTION=apply` in the same protected core workflow, using the reviewed core
+revision and approved connection name. Review the parameter version in the run summary;
+Apply reads it once for this run and creates new change sets. It never executes a
+previous Preview artifact. Discard any **empty** `REVIEW_IN_PROGRESS` placeholder left
+by Preview first, as described above; an installed stack must not be deleted for this.
+
+The operation is:
+
+1. Inspect both accounts with their exact provisioning identities and reject conflicting
+   or externally owned resources, busy/failed stacks and unsupported topology.
+2. Reinspect the customer side, build a fresh customer change set, and allow only the
+   new peering/routes or added routes in approved tables. Any removal, modification or
+   replacement stops before execution. Recheck the local inventory and exact change
+   set immediately before executing it.
+3. Wait for the customer stack's completion event with this run's request token. Verify
+   its output identifies the expected active peering and that all configured routes
+   exist, are active and belong to that stack.
+4. Authenticate the central role and reinspect its network against the completed
+   customer inventory. Prepare and apply the central routes using that verified peering
+   ID, then check its stack and routes in the same way.
+5. Report both outcomes and verify their combined ownership/topology. This verifies
+   AWS resource state; it does not prove packet delivery or fresh telemetry.
+
+An unchanged proposal skips execution but still verifies live resources. Each side
+has a ten-minute execution wait after proposal creation (which has its own five-minute
+limit). Timeout or interrupted execution is an **unknown outcome**, not evidence that
+AWS made no changes. The workflow retains its resolved configuration, revision, change
+sets, stack events and before/after inventories for seven days.
+
+CloudFormation's normal per-stack rollback is explicitly enabled when executing a
+change set. The workflow does not undo a successful customer stack when the central
+stage fails, delete stacks, adopt manual resources, or automatically repair failures.
+See [ExecuteChangeSet](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/execute-change-set.html).
+Only the workflow is serialized; console actions and other tools can still race with
+it. Coordinate changes to the same VPC pair with other operators.
+
+### Reading results and retrying
+
+Download `monitoring-apply-<run-id>-<attempt>` from the GitHub run's **Artifacts**.
+The per-side results are `customer-apply.json` and `monitoring-apply.json`:
+
+| Result             | Operator meaning                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `applied`          | This side completed execution and its expected resources were verified.               |
+| `unchanged`        | No execution was needed; the expected existing resources were verified.               |
+| `apply_incomplete` | Read `phase`, `execution_attempted`, the change set and stack events before retrying. |
+| Apply not reached  | An earlier step failed; this side was not attempted by this run.                      |
+
+When customer succeeds and central fails, keep the customer stack and peering. Inspect
+both actual stacks in AWS. A new workflow run can continue when stacks are absent or
+`CREATE_COMPLETE`/`UPDATE_COMPLETE` and inspection passes: the customer side should be
+unchanged, then the central side is proposed again. Discard only an empty preview
+placeholder if one was left. A failed, rolling-back or busy stack needs explicit operator
+resolution first. Do not grant broader permissions or execute a retained proposal to
+bypass these checks. A timeout does not cancel AWS work; wait for its actual outcome.
+
+### First live Apply test
+
+Run this only after the Apply change is reviewed and merged to the protected branch.
+Use the retained `preview-check` fixtures and dedicated roles from the disposable Preview
+test. Keep the existing working connection and its parameter unchanged.
+
+1. In the customer account, confirm `monitoring-preview-check-customer` is the empty
+   `REVIEW_IN_PROGRESS` placeholder, discard its exact unexecuted change set and delete
+   that empty placeholder. Confirm the central network stack is absent. Leave the two
+   VPC fixture stacks, three IAM stacks and test parameter in place.
+2. Run Inspect for `preview-check`. Expect both network stacks absent, no peerings and
+   no nonlocal routes. Stop if anything refers to a working VPC or a different account.
+3. Run Apply. Expect customer `applied`, then monitoring `applied`, and the final
+   combined verification to pass. In AWS, check both network stacks are `CREATE_COMPLETE`,
+   share the same active peering ID, and the peering requester is the customer fixture.
+   Check the two customer routes target the central fixture CIDR and the two central
+   routes target the customer fixture CIDR, all using that peering. Confirm working
+   telemetry remains fresh.
+4. Run Apply again. Expect both sides `unchanged` and `execution_attempted=false`;
+   the peering ID and route targets must remain the same.
+5. Run Preview. Expect both sides `no_changes`; this now exercises an actual central
+   change set as well as the customer one. Retain the run evidence. There are no hosts
+   in these fixtures, so packet delivery is not tested here.
+
+After an Apply test, the Preview-only cleanup instructions no longer suffice. When
+retiring these fixtures, first delete the **test central route stack**, then the **test
+customer network stack** using the authorized administrator sessions, waiting for each
+to finish. Confirm their peering and nonlocal routes are gone. Only then retire the test
+parameter, IAM stacks and VPC fixtures. Never delete the shared OIDC providers or
+configuration reader. Retain fixtures instead if the next agreed test needs them.
 
 ## Identities and ownership
 
@@ -517,6 +606,8 @@ Use `monitoring.stack_name` for this stack. Submit the source template on every 
 as for the customer template. Reordering tables preserves route identities; removing
 a table removes that managed route. Changing the destination replaces route resources;
 changing the peering target redirects them and requires an explicit connectivity review.
+These are template capabilities; the initial Apply operation rejects modifications,
+removals and replacements before execution.
 CloudFormation failure/rollback affects this stack, not the already completed customer
 stack. Inspect both accounts before retrying. For eventual teardown, remove central
 return routes before deleting the customer connection using an authorized operator session.
@@ -551,8 +642,9 @@ Apply and disposable create/update/recovery tests are available:
    remove its exact matching routes from both sides and then the old peering. Re-inspect
    both accounts; do not broaden cleanup to other routes or peerings if a blocker remains.
 5. **Preview and deploy the reviewed replacement.** First propose/review the customer
-   peering and routes. The future Apply operation will deploy the customer stack, verify
-   its output and connection state, then propose/review and deploy central return routes.
+   peering and routes. Discard its empty Preview placeholder before Apply. Apply deploys
+   the customer stack, verifies its output and connection state, then prepares and
+   executes the central route proposal within the approved scope.
    Central preview is initially pending because the replacement peering ID does not exist.
 6. **Verify and close the window.** Check all intended routes and subnet paths, fresh logs,
    metrics and application scrape health in both environments, and unchanged application
@@ -574,13 +666,14 @@ From the core repository root, with Bash, jq and `timeout` available on `PATH`:
 bash -n .ci_cd/aws/monitoring-network/connection.sh
 bash -n .ci_cd/aws/monitoring-network/inspect.sh
 bash -n .ci_cd/aws/monitoring-network/preview.sh
-shellcheck .ci_cd/aws/monitoring-network/connection.sh .ci_cd/aws/monitoring-network/inspect.sh .ci_cd/aws/monitoring-network/preview.sh
+bash -n .ci_cd/aws/monitoring-network/apply.sh
+shellcheck .ci_cd/aws/monitoring-network/connection.sh .ci_cd/aws/monitoring-network/inspect.sh .ci_cd/aws/monitoring-network/preview.sh .ci_cd/aws/monitoring-network/apply.sh
 uv run --no-project --with-requirements .ci_cd/aws/monitoring-network/tests/requirements.txt python -B -m unittest discover -s .ci_cd/aws/monitoring-network/tests -v
 uv tool run cfn-lint .ci_cd/aws/monitoring-network/cloudformation-*.yml
 go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes= .github/workflows/monitoring-network.yml
 ```
 
-Python offline tests exercise Bash inspection/preview with a fake AWS CLI, check the jq report
+Python offline tests exercise Bash inspection, Preview and Apply with a fake AWS CLI, check the jq report
 and workflow summaries, and protect the intended trust, permission and resource boundaries.
 These tests do not need AWS credentials or access. ShellCheck checks the scripts; lint
 validates the CloudFormation schema. They do not prove AWS authorization, SCPs, the provider's
