@@ -188,7 +188,7 @@ if [ "$ROLLBACK_ON_ERROR" == 'true' ]; then
 fi
 
 echo "Running deployment on host"
-$sshCommandPrefix ${hostStr} 'bash -s' <<'EOF'
+$sshCommandPrefix ${hostStr} << EOF
 
 if [ "$ROLLBACK_ON_ERROR" == 'true' ]; then
   echo "Moving old temp dir to temp_old"
@@ -224,9 +224,9 @@ fi
 # and the memory left after an OS reserve and the limits of all other services is shared between the others.
 
 toMb() {
-  printf '%s\n' "$1" | awk '{
-    v = tolower($0)
-    if (v !~ /^[0-9]+(\.[0-9]+)?([bkmg]b?)?$/) exit 1
+  printf '%s\n' "\$1" | awk '{
+    v = tolower(\$0)
+    if (v !~ /^[0-9]+(\.[0-9]+)?([bkmg]b?)?\$/) exit 1
     n = v + 0; u = v; gsub(/[0-9.]/, "", u); u = substr(u, 1, 1)
     if (u == "g") n *= 1024; else if (u == "k") n /= 1024; else if (u != "m") n /= 1048576
     if (n < 1) exit 1
@@ -236,26 +236,26 @@ toMb() {
 
 # Optional: only needed if overrides live in temp/.env (docker compose reads it, but this shell does not)
 for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
-  if [ -z "${!var}" ] && [ -f temp/.env ]; then
-    val=$(grep -E "^${var}=" temp/.env | tail -1 | cut -d= -f2- | tr -d "\"'")
-    [ -n "$val" ] && export "$var=$val"
+  if [ -z "\${!var}" ] && [ -f temp/.env ]; then
+    val=\$(grep -E "^\${var}=" temp/.env | tail -1 | cut -d= -f2- | tr -d "\"'")
+    [ -n "\$val" ] && export "\$var=\$val"
   fi
 done
 
 for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
-  if [ -n "${!var}" ] && ! toMb "${!var}" > /dev/null; then
-    echo "$var has an invalid memory value '${!var}' (use e.g. 768M or 2G, minimum 1M)"
+  if [ -n "\${!var}" ] && ! toMb "\${!var}" > /dev/null; then
+    echo "\$var has an invalid memory value '\${!var}' (use e.g. 768M or 2G, minimum 1M)"
     exit 1
   fi
 done
 
-mgrSet=$(toMb "$OR_RAM")
-kcSet=$(toMb "$OR_KC_RAM")
-dbSet=$(toMb "$OR_DB_RAM")
+mgrSet=\$(toMb "\$OR_RAM")
+kcSet=\$(toMb "\$OR_KC_RAM")
+dbSet=\$(toMb "\$OR_DB_RAM")
 
 # OS reserve: 512 MB + 5% of host memory, at most 1 GB.
-hostRam=$(free -m | awk '/^Mem:/{print $2}')
-osRam=$(( r = 512 + hostRam * 5 / 100, r > 1024 ? 1024 : r ))
+hostRam=\$(free -m | awk '/^Mem:/{print \$2}')
+osRam=\$(( r = 512 + hostRam * 5 / 100, r > 1024 ? 1024 : r ))
 
 # 'config --format json' needs Compose v2, so prefer the plugin and fall back to the standalone binary
 if docker compose version > /dev/null 2>&1; then
@@ -264,13 +264,13 @@ else
   composeCmd="docker-compose"
 fi
 
-composeJson=$($composeCmd -f temp/docker-compose.yml config --format json) || {
-  echo "Failed to read temp/docker-compose.yml with '$composeCmd config --format json' (requires Compose v2)"
+composeJson=\$(\$composeCmd -f temp/docker-compose.yml config --format json) || {
+  echo "Failed to read temp/docker-compose.yml with '\$composeCmd config --format json' (requires Compose v2)"
   exit 1
 }
 
 # Memory limits of all other services; services without a limit are warned about, but not counted.
-otherRam=$(printf '%s' "$composeJson" | python3 -c '
+otherRam=\$(printf '%s' "\$composeJson" | python3 -c '
 import json
 import re
 import sys
@@ -309,12 +309,12 @@ for name, service in json.load(sys.stdin).get("services", {}).items():
 print(total)
 ')
 
-if [ -z "$otherRam" ]; then
+if [ -z "\$otherRam" ]; then
   echo "Failed to calculate other service memory limits from temp/docker-compose.yml"
   exit 1
 fi
 
-availableRam=$(( hostRam - osRam - otherRam ))
+availableRam=\$(( hostRam - osRam - otherRam ))
 
 if (( availableRam <= 0 )); then
   echo "ERROR: no memory available after OS reserve and other service limits"
@@ -323,28 +323,28 @@ fi
 
 # Keycloak: 15% (768 MB to 1 GB). Manager: 55% of the remainder (at least 768 MB). PostgreSQL: the rest.
 # If the manager or PostgreSQL limit is set, the other gets what remains.
-kcRam=${kcSet:-$(( k = availableRam * 15 / 100, k < 768 ? 768 : (k > 1024 ? 1024 : k) ))}
-remainderRam=$(( availableRam - kcRam ))
+kcRam=\${kcSet:-\$(( k = availableRam * 15 / 100, k < 768 ? 768 : (k > 1024 ? 1024 : k) ))}
+remainderRam=\$(( availableRam - kcRam ))
 
-if [ -n "$mgrSet" ]; then
-  mgrRam=$mgrSet
-elif [ -n "$dbSet" ]; then
-  mgrRam=$(( m = remainderRam - dbSet, m < 768 ? 768 : m ))
+if [ -n "\$mgrSet" ]; then
+  mgrRam=\$mgrSet
+elif [ -n "\$dbSet" ]; then
+  mgrRam=\$(( m = remainderRam - dbSet, m < 768 ? 768 : m ))
 else
-  mgrRam=$(( m = remainderRam * 55 / 100, m < 768 ? 768 : m ))
+  mgrRam=\$(( m = remainderRam * 55 / 100, m < 768 ? 768 : m ))
 fi
 
-dbRam=${dbSet:-$(( d = remainderRam - mgrRam, d < 512 ? 512 : d ))}
+dbRam=\${dbSet:-\$(( d = remainderRam - mgrRam, d < 512 ? 512 : d ))}
 
-export OR_RAM="${OR_RAM:-${mgrRam}M}"
-export OR_KC_RAM="${OR_KC_RAM:-${kcRam}M}"
-export OR_DB_RAM="${OR_DB_RAM:-${dbRam}M}"
+export OR_RAM="\${OR_RAM:-\${mgrRam}M}"
+export OR_KC_RAM="\${OR_KC_RAM:-\${kcRam}M}"
+export OR_DB_RAM="\${OR_DB_RAM:-\${dbRam}M}"
 
-echo "Host memory: ${hostRam} MB, OS reserve: ${osRam} MB, other services: ${otherRam} MB, available: ${availableRam} MB"
-echo "Memory limits: manager ${OR_RAM}, Keycloak ${OR_KC_RAM}, PostgreSQL ${OR_DB_RAM}"
+echo "Host memory: \${hostRam} MB, OS reserve: \${osRam} MB, other services: \${otherRam} MB, available: \${availableRam} MB"
+echo "Memory limits: manager \${OR_RAM}, Keycloak \${OR_KC_RAM}, PostgreSQL \${OR_DB_RAM}"
 
 if (( mgrRam + kcRam + dbRam > availableRam )); then
-  echo "WARNING: memory limits exceed the available memory by $(( mgrRam + kcRam + dbRam - availableRam )) MB"
+  echo "WARNING: memory limits exceed the available memory by \$(( mgrRam + kcRam + dbRam - availableRam )) MB"
 fi
 
 # Login to Private ECR Registry to download restricted images
@@ -471,7 +471,7 @@ exit 0
 
 if [ "$DO_ROLLBACK" == 'true' ]; then
   echo "Attempting rollback"
-  $sshCommandPrefix ${hostStr} 'bash -s' <<'EOF'
+  $sshCommandPrefix ${hostStr} << EOF
 
 if [ ! -d "temp_old" ]; then
   echo "Previous deployment files not found so cannot rollback"
