@@ -39,6 +39,7 @@ import org.openremote.model.query.AssetQuery
 import org.openremote.model.security.ClientRole
 import org.openremote.model.security.Realm
 import org.openremote.model.security.RealmResource
+import org.openremote.model.security.RealmRole
 import org.openremote.model.security.Role
 import org.openremote.model.security.User
 import org.openremote.setup.integration.KeycloakTestSetup
@@ -176,18 +177,26 @@ class KeycloakTokenTest extends Specification implements ManagerContainerTrait {
     }
   }
 
-  def "Offline access preserves OpenRemote roles after the online session ends"() {
-    given:
+  def "Offline refresh preserves roles and room access for a #kind user"() {
+    given: "a user with read access and a link to only one of the two rooms"
     def user = createUser()
     provider.updateUserClientRoles(realm, user.id, KEYCLOAK_CLIENT_ID, READ_ASSETS_ROLE)
+    if (restricted) {
+      provider.updateUserRealmRoles(realm, user.id, RESTRICTED_USER_REALM_ROLE)
+    }
+    def storage = container.getService(AssetStorageService)
+    def link = new UserAssetLink(realm, user.id, managerSetup.apartment1HallwayId)
+    storage.storeUserAssetLinks([link])
     def account = building.users().get(user.id)
 
     when:
     def grant = signIn(user, "openid offline_access")
+    def initial = provider.verify(realm, grant.token)
 
     then:
     grant.scope.split(" ").contains("offline_access")
-    provider.verify(realm, grant.token).hasResourceRole(READ_ASSETS_ROLE, KEYCLOAK_CLIENT_ID)
+    initial.hasResourceRole(READ_ASSETS_ROLE, KEYCLOAK_CLIENT_ID)
+    initial.isRestrictedUser() == restricted
     !account.getOfflineSessions(openremote.toRepresentation().id).empty
 
     when: "only offline sessions remain"
@@ -198,16 +207,30 @@ class KeycloakTokenTest extends Specification implements ManagerContainerTrait {
     then:
     account.userSessions.empty
     principal.userId == user.id
+    principal.isRestrictedUser() == restricted
     principal.hasResourceRole(READ_ASSETS_ROLE, KEYCLOAK_CLIENT_ID)
     !principal.hasResourceRole(WRITE_ASSETS_ROLE, KEYCLOAK_CLIENT_ID)
 
+    and: "only unrestricted users can still see the unlinked room"
+    def rooms = visibleRooms(refreshed.token)
+    rooms.contains(managerSetup.apartment1HallwayId)
+    rooms.contains(managerSetup.apartment2BathroomId) == !restricted
+
     cleanup:
+    if (link) {
+      storage.deleteUserAssetLinks([link])
+    }
     if (user) {
       provider.deleteUser(realm, user.id)
     }
+
+    where:
+    kind         | restricted
+    "regular"    | false
+    "restricted" | true
   }
 
-  def "Custom OpenRemote roles added after provisioning reach existing users and service accounts"() {
+  def "Client and realm roles added after provisioning reach existing users and service accounts"() {
     given: "a separate realm because updating client roles replaces the full role list"
     String name = "tokens-${UUID.randomUUID()}"
     def created = provider.createRealm(new Realm(null, name, "Token tests", true))
@@ -216,16 +239,31 @@ class KeycloakTokenTest extends Specification implements ManagerContainerTrait {
     def service = provider.createUpdateUser(name, account, UUID.randomUUID().toString(), true)
     def roles = provider.getClientRoles(name, KEYCLOAK_CLIENT_ID).toList()
 
-    when:
-    String custom = "read:reports"
-    roles.add(new Role(name: custom))
+    when: "a new OpenRemote client role is assigned to both accounts"
+    String clientRole = "read:reports"
+    roles.add(new Role(name: clientRole))
     provider.updateClientRoles(name, KEYCLOAK_CLIENT_ID, roles as Role[])
-    provider.updateUserClientRoles(name, user.id, KEYCLOAK_CLIENT_ID, custom)
-    provider.updateUserClientRoles(name, service.id, KEYCLOAK_CLIENT_ID, custom)
+    provider.updateUserClientRoles(name, user.id, KEYCLOAK_CLIENT_ID, clientRole)
+    provider.updateUserClientRoles(name, service.id, KEYCLOAK_CLIENT_ID, clientRole)
 
     then:
-    provider.verify(name, tokenFor(user)).hasResourceRole(custom, KEYCLOAK_CLIENT_ID)
-    provider.verify(name, tokenFor(service)).hasResourceRole(custom, KEYCLOAK_CLIENT_ID)
+    provider.verify(name, tokenFor(user)).hasResourceRole(clientRole, KEYCLOAK_CLIENT_ID)
+    provider.verify(name, tokenFor(service)).hasResourceRole(clientRole, KEYCLOAK_CLIENT_ID)
+
+    when: "a new realm role is added through OpenRemote and assigned to both accounts"
+    def realmRole = new RealmRole("report-viewer", "View reports")
+    created.setRealmRoles([realmRole] as Set)
+    provider.updateRealm(created)
+    provider.updateUserRealmRoles(name, user.id, realmRole.name)
+    provider.updateUserRealmRoles(name, service.id, realmRole.name)
+    def userToken = provider.verify(name, tokenFor(user))
+    def serviceToken = provider.verify(name, tokenFor(service))
+
+    then:
+    userToken.hasRealmRole(realmRole.name)
+    serviceToken.hasRealmRole(realmRole.name)
+    userToken.hasResourceRole(clientRole, KEYCLOAK_CLIENT_ID)
+    serviceToken.hasResourceRole(clientRole, KEYCLOAK_CLIENT_ID)
 
     cleanup:
     if (created) {
