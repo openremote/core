@@ -220,32 +220,31 @@ if [ -f "temp/deployment.tar.gz" ]; then
 fi
 
 
-# Calculate container memory limits; any of OR_RAM, OR_KC_RAM and OR_DB_RAM
-# already set (e.g. in .env) is kept. The remaining memory after an OS reserve
-# and the limits of all other services is shared between the others.
+# Calculate container memory limits; any of OR_RAM, OR_KC_RAM and OR_DB_RAM already set (e.g. in temp/env) is kept
+# and the memory left after an OS reserve and the limits of all other services is shared between the others.
 
 toMb() {
-  echo "$1" | awk '{
+  printf '%s\n' "$1" | awk '{
     v = tolower($0)
-
     if (v !~ /^[0-9]+(\.[0-9]+)?([bkmg]b?)?$/) exit 1
-
-    n = v + 0
-    u = v
-    gsub(/[0-9.]/, "", u)
-    u = substr(u, 1, 1)
-
-    if (u == "g") n *= 1024
-    else if (u == "k") n /= 1024
-    else if (u != "m") n /= 1048576
-
+    n = v + 0; u = v; gsub(/[0-9.]/, "", u); u = substr(u, 1, 1)
+    if (u == "g") n *= 1024; else if (u == "k") n /= 1024; else if (u != "m") n /= 1048576
+    if (n < 1) exit 1
     printf "%d\n", n
   }'
 }
 
+# Optional: only needed if overrides live in temp/.env (docker compose reads it, but this shell does not)
 for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
-  if [ -n "\${!var}" ] && ! toMb "\${!var}" > /dev/null; then
-    echo "\$var has an invalid memory value '\${!var}' (use e.g. 768M or 2G)"
+  if [ -z "${!var}" ] && [ -f temp/.env ]; then
+    val=$(grep -E "^${var}=" temp/.env | tail -1 | cut -d= -f2- | tr -d "\"'")
+    [ -n "$val" ] && export "$var=$val"
+  fi
+done
+
+for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
+  if [ -n "${!var}" ] && ! toMb "${!var}" > /dev/null; then
+    echo "$var has an invalid memory value '${!var}' (use e.g. 768M or 2G, minimum 1M)"
     exit 1
   fi
 done
@@ -258,11 +257,33 @@ dbSet=$(toMb "$OR_DB_RAM")
 hostRam=$(free -m | awk '/^Mem:/{print $2}')
 osRam=$(( r = 512 + hostRam * 5 / 100, r > 1024 ? 1024 : r ))
 
-# Memory limits of all other services.
-# Services without a limit are warned about, but not counted.
-otherRam=$(docker-compose -f temp/docker-compose.yml config --format json | python3 -c '
+# 'config --format json' needs Compose v2, so prefer the plugin and fall back to the standalone binary
+if docker compose version > /dev/null 2>&1; then
+  composeCmd="docker compose"
+else
+  composeCmd="docker-compose"
+fi
+
+composeJson=$($composeCmd -f temp/docker-compose.yml config --format json) || {
+  echo "Failed to read temp/docker-compose.yml with '$composeCmd config --format json' (requires Compose v2)"
+  exit 1
+}
+
+# Memory limits of all other services; services without a limit are warned about, but not counted.
+otherRam=$(printf '%s' "$composeJson" | python3 -c '
 import json
+import re
 import sys
+
+UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
+
+def to_mb(value):
+    if isinstance(value, (int, float)):
+        return int(value) // 1048576
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([bkmg]?)b?", str(value).strip().lower())
+    if not m:
+        raise ValueError(value)
+    return int(float(m.group(1)) * UNITS[m.group(2)]) // 1048576
 
 total = 0
 
@@ -272,26 +293,24 @@ for name, service in json.load(sys.stdin).get("services", {}).items():
 
     limit = (
         ((service.get("deploy") or {}).get("resources") or {})
-        .get("limits", {})
-        .get("memory")
-        or service.get("mem_limit")
-    )
+        .get("limits")
+        or {}
+    ).get("memory") or service.get("mem_limit")
 
     if not limit:
-        print(
-            "WARNING: service %s has no memory limit, "
-            "excluding it from the memory budget" % name,
-            file=sys.stderr
-        )
+        print("WARNING: service %s has no memory limit, excluding it from the memory budget" % name, file=sys.stderr)
         continue
 
-    total += int(limit) // 1048576
+    try:
+        total += to_mb(limit)
+    except ValueError:
+        print("WARNING: service %s has unparseable memory limit %r, excluding it" % (name, limit), file=sys.stderr)
 
 print(total)
 ')
 
 if [ -z "$otherRam" ]; then
-  echo "Failed to read service memory limits from temp/docker-compose.yml"
+  echo "Failed to calculate other service memory limits from temp/docker-compose.yml"
   exit 1
 fi
 
@@ -302,9 +321,7 @@ if (( availableRam <= 0 )); then
   exit 1
 fi
 
-# Keycloak: 15% (768 MB to 1 GB).
-# Manager: 55% of the remainder (at least 768 MB).
-# PostgreSQL: the rest.
+# Keycloak: 15% (768 MB to 1 GB). Manager: 55% of the remainder (at least 768 MB). PostgreSQL: the rest.
 # If the manager or PostgreSQL limit is set, the other gets what remains.
 kcRam=${kcSet:-$(( k = availableRam * 15 / 100, k < 768 ? 768 : (k > 1024 ? 1024 : k) ))}
 remainderRam=$(( availableRam - kcRam ))
