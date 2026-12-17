@@ -177,3 +177,28 @@ ct("should keep a manually resizable text area at its min-rows height", async ({
   await expect(textArea).toHaveAttribute("rows", "5");
   await expect.poll(() => textArea.evaluate((el: HTMLTextAreaElement) => el.scrollHeight > el.clientHeight)).toBe(true);
 });
+
+ct("should conceal a secret text value and write back the edited value", async ({ mount }) => {
+  const values: unknown[] = [];
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "text", secret: true, value: "s3cret" },
+    on: { "value-change": (value: unknown) => values.push(value) },
+  });
+
+  const input = component.getByLabel("Attribute");
+  await expect(input).toHaveAttribute("type", "password");
+  await expect(input).toHaveValue("s3cret");
+  await input.fill("rotated");
+  await input.press("Enter");
+
+  // Like a text field, the change event reports the value locally and the submit event sends it.
+  await expect.poll(() => values.at(-1)).toBe("rotated");
+});
+
+ct("should keep a multiline secret in a text area so its line breaks survive", async ({ mount }) => {
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "text", secret: true, multiline: true, value: "line 1\nline 2" },
+  });
+
+  await expect(component.getByRole("textbox", { name: "Attribute" })).toHaveValue("line 1\nline 2");
+});

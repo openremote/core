@@ -164,10 +164,14 @@ export const getValueHolderInputTemplateProvider: ValueInputProviderGenerator = 
       case WellknownValueTypes.ASSETID:
       case WellknownValueTypes.HOSTORIPADDRESS:
       case WellknownValueTypes.IPADDRESS:
-        inputType =
-          Util.getMetaValue(WellknownMetaItems.MULTILINE, valueHolder, valueHolderDescriptor) === true
-            ? InputType.TEXTAREA
-            : InputType.TEXT;
+        // A password field drops line breaks, so a multiline secret stays a text area rather than lose them.
+        if (Util.getMetaValue(WellknownMetaItems.MULTILINE, valueHolder, valueHolderDescriptor) === true) {
+          inputType = InputType.TEXTAREA;
+        } else if (Util.getMetaValue(WellknownMetaItems.SECRET, valueHolder, valueHolderDescriptor) === true) {
+          inputType = InputType.PASSWORD;
+        } else {
+          inputType = InputType.TEXT;
+        }
         break;
       case WellknownValueTypes.BOOLEAN:
         if (format && format.asNumber) {

@@ -34,6 +34,7 @@ export class ValueInputProviderHarness extends LitElement {
     constraints: { type: Array },
     format: { type: Object },
     multiline: { type: Boolean },
+    secret: { type: Boolean },
     options: { type: Object },
   };
 
@@ -43,12 +44,14 @@ export class ValueInputProviderHarness extends LitElement {
       changed.has("constraints") ||
       changed.has("format") ||
       changed.has("multiline") ||
+      changed.has("secret") ||
       changed.has("options")
     ) {
       const meta = {};
       if (this.constraints) meta.constraints = this.constraints;
       if (this.format) meta.format = this.format;
       if (this.multiline) meta.multiline = true;
+      if (this.secret) meta.secret = true;
       const attribute = { name: "attribute", type: this.valueType, meta };
       const [attributeDescriptor, valueDescriptor] = AssetModelUtil.getAttributeAndValueDescriptors(
         "ThingAsset",
