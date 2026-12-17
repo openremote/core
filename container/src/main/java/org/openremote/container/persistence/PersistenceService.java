@@ -484,6 +484,19 @@ public class PersistenceService implements ContainerService, Consumer<Persistenc
     }
   }
 
+  /**
+   * Runs a read in a transaction that loads entities read-only, so committing it skips their dirty
+   * check. Changes to entities it loads, merged ones included, are not saved, so only use it when
+   * the function changes nothing.
+   */
+  public <R> R doReadOnlyTransaction(Function<EntityManager, R> entityManagerFunction) {
+    return doReturningTransaction(
+        entityManager -> {
+          entityManager.unwrap(Session.class).setDefaultReadOnly(true);
+          return entityManagerFunction.apply(entityManager);
+        });
+  }
+
   public EntityManagerFactory getEntityManagerFactory() {
     return entityManagerFactory;
   }
