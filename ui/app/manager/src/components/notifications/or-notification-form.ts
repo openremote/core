@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import { when } from "lit/directives/when.js";
@@ -505,7 +505,7 @@ export class OrNotificationForm extends OrElement {
     };
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     const inputDisabled = this.disabled || this.readonly;
     const hasActions = this._message.type === "push";
     const gridClasses = {
@@ -525,7 +525,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderPropertiesContainer() {
+  protected _renderPropertiesContainer(): "" | TemplateResult {
     if (!this.notification) return "";
 
     const canReadUsers = manager.hasRole(ClientRole.READ_USERS) || manager.hasRole(ClientRole.READ_ADMIN);
@@ -551,7 +551,7 @@ export class OrNotificationForm extends OrElement {
   }
 
   // TODO: Make the Target field similar to the cell in the table: icon with asset/user/realm name instead of ID
-  protected _renderTargetContainer(inputDisabled: boolean) {
+  protected _renderTargetContainer(inputDisabled: boolean): TemplateResult {
     if (inputDisabled) {
       const canSeeTargetId =
         manager.hasRole(ClientRole.READ_ADMIN) ||
@@ -653,7 +653,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderMessageContentContainer(inputDisabled: boolean) {
+  protected _renderMessageContentContainer(inputDisabled: boolean): TemplateResult {
     const messageTypeOptions: SelectItem[] = [
       { label: i18next.t("notifications.types.push"), value: "push" },
       { label: i18next.t("notifications.types.email"), value: "email" },
@@ -687,7 +687,7 @@ export class OrNotificationForm extends OrElement {
    * readonly, as it selects between stored messages instead of editing one; a language that is supported but
    * not translated shows empty content.
    */
-  protected _renderMessageLanguageSelect() {
+  protected _renderMessageLanguageSelect(): TemplateResult {
     const items: SelectItem[] = getNotificationLanguages(this.notificationConfig, this.notification?.message).map(
       (language) => ({
         label: i18next.t(DEFAULT_LANGUAGES[language] || language),
@@ -716,7 +716,7 @@ export class OrNotificationForm extends OrElement {
     this._message = (this._messageLanguages?.[language] as NotificationMessage) || { type: this._message.type };
   }
 
-  protected _renderPushContent(message: PushNotificationMessage, inputDisabled: boolean) {
+  protected _renderPushContent(message: PushNotificationMessage, inputDisabled: boolean): TemplateResult {
     return html`
       <or-vaadin-text-field
         id="notificationTitle"
@@ -742,7 +742,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderEmailContent(message: EmailNotificationMessage, inputDisabled: boolean) {
+  protected _renderEmailContent(message: EmailNotificationMessage, inputDisabled: boolean): TemplateResult {
     return html`
       <or-vaadin-text-field
         id="notificationSubject"
@@ -768,7 +768,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderActionButtonContainer(inputDisabled: boolean) {
+  protected _renderActionButtonContainer(inputDisabled: boolean): TemplateResult {
     const message = this._message as PushNotificationMessage;
     const priorityOptions: SelectItem[] = [
       { label: i18next.t("normal"), value: PushNotificationMessageMessagePriority.NORMAL },
@@ -844,7 +844,7 @@ export class OrNotificationForm extends OrElement {
     this._updateMessage({ buttons: buttons as PushNotificationButton[] });
   }
 
-  protected _renderReadOnlyField(label: string, value: string | undefined) {
+  protected _renderReadOnlyField(label: string, value: string | undefined): TemplateResult {
     return html`
       <or-vaadin-text-field readonly value="${value || "-"}">
         <or-translate slot="label" value="${label}"></or-translate>

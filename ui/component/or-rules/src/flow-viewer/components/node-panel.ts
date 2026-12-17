@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query } from "lit/decorators.js";
 import { NodeType, type Node } from "@openremote/model";
@@ -90,7 +90,7 @@ export class NodePanel extends translate(i18next)(OrElement) {
     if (this.drawer) this.drawer.open = true;
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       <!-- <or-mwc-drawer rightsided dismissible transparent> -->
       ${this.listTemplate}

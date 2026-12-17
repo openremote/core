@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, unsafeCSS } from "lit";
+import { css, html, unsafeCSS, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { InputType, type OrInputChangedEvent } from "@openremote/or-mwc-components/or-mwc-input";
 import { customElement, property } from "lit/decorators.js";
@@ -243,7 +243,7 @@ export class OrConfRealmCard extends translate(i18next)(OrElement) {
     this.dispatchEvent(new CustomEvent("change", { detail: config }));
   }
 
-  render() {
+  render(): TemplateResult {
     const colors = this._getColors();
     const app = this;
     const managerUrl = manager.managerUrl ?? "";

@@ -17,7 +17,15 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { pageProvisioningProvider } from "./pages/page-provisioning";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import {
+  combineReducers,
+  configureStore,
+  type EnhancedStore,
+  type StoreEnhancer,
+  type ThunkDispatch,
+  type Tuple,
+  type UnknownAction,
+} from "@reduxjs/toolkit";
 import "@openremote/or-app";
 import themeCss from "@openremote/theme";
 import {
@@ -52,9 +60,14 @@ import {
   headerItemUsers,
 } from "./headers";
 import "./pages/page-map";
-import { type PageMapConfig, pageMapProvider, pageMapReducer } from "./pages/page-map";
+import { type MapStateKeyed, type PageMapConfig, pageMapProvider, pageMapReducer } from "./pages/page-map";
 import "./pages/page-assets";
-import { type PageAssetsConfig, pageAssetsProvider, pageAssetsReducer } from "./pages/page-assets";
+import {
+  type AssetsStateKeyed,
+  type PageAssetsConfig,
+  pageAssetsProvider,
+  pageAssetsReducer,
+} from "./pages/page-assets";
 import "./pages/page-gateway";
 import { pageGatewayProvider } from "./pages/page-gateway";
 import "./pages/page-insights";
@@ -89,9 +102,15 @@ const rootReducer = combineReducers({
   assets: pageAssetsReducer,
 });
 
-type RootState = ReturnType<typeof rootReducer>;
+type RootState = MapStateKeyed & AssetsStateKeyed;
+type AppStore = EnhancedStore<
+  RootState,
+  UnknownAction,
+  Tuple<[StoreEnhancer<{ dispatch: ThunkDispatch<RootState, undefined, UnknownAction> }>, StoreEnhancer]>
+>;
 
-export const store = configureStore({
+// Typed explicitly so the published declarations only reference @reduxjs/toolkit
+export const store: AppStore = configureStore({
   reducer: rootReducer,
   // Disable serializableCheck to improve performance in developement (normally disabled in production)
   middleware: (getDefaultMiddleware) => getDefaultMiddleware({ serializableCheck: false }),

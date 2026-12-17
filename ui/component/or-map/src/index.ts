@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import manager, { type EventCallback } from "@openremote/core";
-import { html, type PropertyValues } from "lit";
+import { html, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query } from "lit/decorators.js";
 import { type IControl, LngLat, LngLatLike } from "maplibre-gl";
@@ -453,7 +453,7 @@ export class OrMap extends OrElement {
     this._map?.unload();
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       <div id="container">
         <div id="map"></div>

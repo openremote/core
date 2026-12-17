@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, nothing, unsafeCSS } from "lit";
+import { css, html, nothing, unsafeCSS, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { OrElement } from "@openremote/or-element";
 import "@openremote/or-components/or-loading-indicator";
@@ -90,7 +90,7 @@ export class OrAppLoading extends OrElement {
     super.disconnectedCallback();
   }
 
-  render() {
+  render(): TemplateResult | typeof nothing {
     if (this.failed) {
       return html`<p role="alert">
         ${translateWithFallback("managerError.MANAGER_FAILED_TO_LOAD", "Could not load the app, try again later")}
