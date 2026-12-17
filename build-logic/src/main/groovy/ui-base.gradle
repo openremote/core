@@ -1,0 +1,65 @@
+import groovy.json.JsonSlurper
+
+import org.gradle.api.attributes.Category
+
+// Shared by UI packages, UI applications and the UI test project.
+pluginManager.apply('base')
+pluginManager.apply('test-preflight')
+
+tasks.matching { it.name in ['installDist', 'prepareUi', 'publishUi', 'npmBuild'] }.configureEach {
+  dependsOn UiTasks.GENERATED_SOURCES
+}
+
+tasks.matching {
+  it.name in ['assemble', 'npmBuild', 'npmAnalyze', 'npmPrepare', 'npmPublish']
+}.configureEach {
+  mustRunAfter tasks.named('clean')
+}
+
+tasks.matching { it.name in ['npmPrepare', 'npmPublish'] }.configureEach {
+  mustRunAfter tasks.named('assemble')
+}
+
+// npmTest also compiles TypeScript before running Playwright. Gradle cannot
+// infer these shared outputs from Exec commands, so declare exclusive resources
+// for each referenced project. The lock covers the entire task, including tests;
+// independent reference graphs and npmAnalyze can still run in parallel.
+tasks.matching { it.name in ['npmBuild', 'npmTest'] }.configureEach { task ->
+  TypeScriptProjects.collect(projectDir).each { configFile ->
+    task.usesService gradle.sharedServices.registerIfAbsent("typescript:${configFile.path}", TypeScriptOutputLock) {
+      maxParallelUsages = 1
+    }
+  }
+}
+
+tasks.named('assemble') {
+  dependsOn tasks.matching { it.name in ['npmBuild', 'npmAnalyze'] }
+}
+
+def npmTestTasks = tasks.matching { it.name == 'npmTest' }
+npmTestTasks.configureEach {
+  dependsOn ':ui:test:verifyBrowsersInstalled'
+  mustRunAfter UiTasks.GENERATED_SOURCES
+  mustRunAfter UiTasks.TEST_DISTRIBUTIONS
+  // Playwright writes its shared transform cache non-atomically, so each package gets its own.
+  // PWTEST_CACHE_DIR is internal; Playwright 1.65+ reads PLAYWRIGHT_TRANSFORM_CACHE_DIR first.
+  environment('PWTEST_CACHE_DIR', layout.buildDirectory.dir('playwright-transform-cache').get().asFile.path)
+}
+
+tasks.named('check') {
+  dependsOn npmTestTasks
+}
+
+// Published packages offer their build to tasks that read it, such as Knip.
+// getText tracks the read, so package.json changes invalidate the configuration cache.
+def manifest = file('package.json')
+if (manifest.exists() && !new JsonSlurper().parseText(manifest.getText('UTF-8')).private) {
+  configurations.consumable('uiPackageElements') {
+    attributes {
+      attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, 'ui-package'))
+    }
+    outgoing.artifact(manifest) {
+      builtBy tasks.matching { it.name == 'npmBuild' }
+    }
+  }
+}

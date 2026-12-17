@@ -2,6 +2,7 @@ plugins {
   id 'java'
   id 'maven-publish'
   id 'signing'
+  id 'ui-app'
 }
 
 sourceSets {
@@ -100,11 +101,8 @@ tasks.register('installDist', Copy) {
   into project(':manager').layout.buildDirectory.dir("install/manager/web/${project.name}")
 }
 
-tasks.register('npmTest', Exec) {
-  dependsOn ":ui:test:installTestDeps", ":ui:test:clean"
-  dependsOn rootProject.tasks.named('verifyTestServices')
-  commandLine npmCommand("yarn"), "run", "test"
-  args((findProperty('args')?.toString()?.tokenize()) ?: [])
+tasks.named('npmTest') {
+  dependsOn ':verifyTestServices'
 }
 
 tasks.register('prepareUi') {

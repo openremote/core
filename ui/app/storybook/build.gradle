@@ -1,5 +1,5 @@
 plugins {
-  id 'base'
+  id 'ui-app'
 }
 
 tasks.register('cleanDist') {
@@ -22,12 +22,6 @@ tasks.register('installDist', Copy) {
   mustRunAfter ":manager:installDist"
   from layout.buildDirectory.dir("dist")
   into project(':manager').layout.buildDirectory.dir("install/manager/web/${project.name}")
-}
-
-tasks.register('npmTest', Exec) {
-  dependsOn ":ui:test:installTestDeps", ":ui:test:clean"
-  commandLine npmCommand("yarn"), "run", "test"
-  args((findProperty('args')?.toString()?.tokenize()) ?: [])
 }
 
 tasks.register('prepareUi') {

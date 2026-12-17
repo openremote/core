@@ -1,0 +1,10 @@
+// Runs the environment checks before this project's other tasks when they are scheduled, so a missing browser or
+// service fails before the build work. The checks themselves can still follow an explicit browser install.
+def preflightChecks = [':ui:test:verifyBrowsersInstalled', ':verifyTestServices']
+def beforePreflightChecks = [':yarnInstall', ':ui:test:installBrowsers'] + preflightChecks
+
+tasks.configureEach { task ->
+  if (!(task.path in beforePreflightChecks)) {
+    task.mustRunAfter preflightChecks
+  }
+}

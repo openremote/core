@@ -1,5 +1,5 @@
 pluginManagement {
-  includeBuild("ui/conventions")
+  includeBuild("build-logic")
 
   resolutionStrategy {
     eachPlugin {

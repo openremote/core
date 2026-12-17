@@ -1,4 +1,5 @@
 plugins {
+  id 'backend-test'
   id 'java-library'
   id 'groovy'
   id 'maven-publish'
@@ -53,7 +54,9 @@ tasks.withType(Test) {
 test {}
 
 tasks.named('test') {
-  dependsOn rootProject.tasks.named('verifyTestServices')
+  dependsOn ':verifyTestServices'
+  // Ordering after a lifecycle task also waits for every task it depends on.
+  mustRunAfter ':testBackendUnit'
 }
 
 javadoc {

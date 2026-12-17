@@ -1,0 +1,83 @@
+// Root lifecycle tasks for the test suites, the test service check and the unit test report.
+pluginManager.apply('jacoco')
+pluginManager.apply('test-report-aggregation')
+
+jacoco {
+  toolVersion = project.extensions.getByType(VersionCatalogsExtension).named('libs').findVersion('jacoco').get().requiredVersion
+}
+
+// Test suites run in this order: backend unit, backend integration, UI component, UI app.
+// The test projects order their tests after the lifecycle tasks of the earlier suites.
+def unitTestProjects = TestProjects.unit(rootDir)
+
+tasks.register('testBackendUnit') {
+  group = 'verification'
+  description = 'Runs backend unit tests'
+  dependsOn unitTestProjects.collect { "${it}:test".toString() }
+}
+
+tasks.register('testBackendIntegration') {
+  group = 'verification'
+  description = 'Runs backend integration tests'
+  dependsOn ':test:test'
+}
+
+tasks.register('testBackend') {
+  group = 'verification'
+  description = 'Runs backend unit tests followed by backend integration tests'
+  dependsOn tasks.named('testBackendUnit'), tasks.named('testBackendIntegration')
+}
+
+tasks.register('testUiComponent') {
+  group = 'verification'
+  description = 'Runs UI component tests'
+  dependsOn TestProjects.ui(rootDir, 'component').collect { "${it}:npmTest".toString() }
+}
+
+tasks.register('testUiApp') {
+  group = 'verification'
+  description = 'Runs UI app end-to-end tests'
+  dependsOn TestProjects.ui(rootDir, 'app').collect { "${it}:npmTest".toString() }
+}
+
+tasks.register('testUi') {
+  group = 'verification'
+  description = 'Runs UI component tests followed by UI app end-to-end tests'
+  dependsOn tasks.named('testUiComponent'), tasks.named('testUiApp')
+}
+
+tasks.register('test') {
+  group = 'verification'
+  description = 'Runs testBackend followed by testUi for all backend and UI tests'
+  dependsOn tasks.named('testBackend'), tasks.named('testUi')
+}
+
+tasks.named('check') {
+  dependsOn tasks.named('test')
+}
+
+tasks.register('verifyTestServices', VerifyTestServices) {
+  group = 'verification'
+  description = 'Waits for PostgreSQL and Keycloak before service-backed tests'
+}
+
+dependencies {
+  // Aggregate unit test results spread over different projects
+  unitTestProjects.each { add('testReportAggregation', project(it)) }
+}
+
+reporting {
+  reports {
+    // Task which generates an aggregated unit test report
+    unitTestReport(AggregateTestReport) {
+      testSuiteName = 'test'
+    }
+  }
+}
+
+tasks.named('unitTestReport').configure {
+  doLast {
+    def htmlIndex = new File(destinationDirectory.get().asFile, "index.html")
+    println "Aggregated Unit Test Results: file://${htmlIndex.absolutePath}"
+  }
+}

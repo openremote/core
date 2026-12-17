@@ -1,3 +1,7 @@
+plugins {
+  id 'ui-component'
+}
+
 tasks.register('npmAnalyze', Exec) {
   mustRunAfter npmClean
   dependsOn getYarnInstallTask()

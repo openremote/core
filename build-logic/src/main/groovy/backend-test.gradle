@@ -1,0 +1,51 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
+
+// Conventions for backend projects: test defaults and coverage.
+pluginManager.apply('test-preflight')
+
+// The Java plugin sets each test task's defaults, such as its working directory, so these follow it.
+// Apply this before plugins that change test logging, such as the test logger.
+pluginManager.withPlugin('java') {
+  pluginManager.apply('jacoco')
+  jacoco {
+    toolVersion = project.extensions.getByType(VersionCatalogsExtension).named('libs').findVersion('jacoco').get().requiredVersion
+  }
+
+  tasks.withType(Test).configureEach {
+    outputs.upToDateWhen { false } // Always invalidate the test cache
+    useJUnitPlatform()
+    workingDir = rootDir
+
+    systemProperty "junit.jupiter.execution.parallel.enabled", "true"
+    systemProperty "junit.jupiter.execution.parallel.mode.default", "concurrent"
+    systemProperty "junit.jupiter.execution.parallel.mode.classes.default", "concurrent"
+
+    testLogging {
+
+      // set options for log level LIFECYCLE
+      events = [TestLogEvent.FAILED, TestLogEvent.PASSED, TestLogEvent.SKIPPED]
+      exceptionFormat = TestExceptionFormat.FULL
+      showExceptions = true
+      showCauses = true
+      showStackTraces = true
+
+      // set options for log level DEBUG and INFO
+      debug {
+        events = [
+          TestLogEvent.STARTED,
+          TestLogEvent.FAILED,
+          TestLogEvent.PASSED,
+          TestLogEvent.SKIPPED,
+          TestLogEvent.STANDARD_OUT,
+          TestLogEvent.STANDARD_ERROR
+        ]
+        exceptionFormat = TestExceptionFormat.FULL
+      }
+      info.events = debug.events
+      info.exceptionFormat = debug.exceptionFormat
+    }
+
+    addTestListener(new TestSummaryListener())
+  }
+}

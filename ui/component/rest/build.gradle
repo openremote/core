@@ -10,6 +10,7 @@ buildscript {
 plugins {
   id 'groovy'
   id 'cz.habarta.typescript-generator'
+  id 'ui-component'
 }
 
 dependencies {

@@ -1,0 +1,22 @@
+// Conventions for UI component packages.
+pluginManager.apply('ui-base')
+
+def reuseUiTestArtifacts = providers.gradleProperty('reuseUiTestArtifacts').map {
+  it.toBoolean()
+}.getOrElse(false)
+
+if (TestProjects.hasPlaywrightTests(projectDir)) {
+  tasks.register('npmTest', Exec) {
+    dependsOn getYarnInstallTask()
+    commandLine npmCommand('yarn'), 'run', 'test'
+  }
+}
+
+tasks.matching { it.name == 'npmTest' }.configureEach {
+  // Ordering after a lifecycle task also waits for every task it depends on.
+  mustRunAfter ':testBackendUnit', ':testBackendIntegration'
+  // CI can reuse outputs downloaded or built earlier in the job.
+  if (!reuseUiTestArtifacts) {
+    dependsOn UiTasks.GENERATED_SOURCES, ':ui:component:or-icon:prepareFonts'
+  }
+}
