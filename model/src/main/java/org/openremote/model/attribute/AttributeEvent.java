@@ -55,7 +55,6 @@ public class AttributeEvent extends SharedEvent implements AttributeInfo {
   protected Object value;
   protected boolean deleted;
   @JsonIgnore protected String source;
-  @JsonIgnore protected String optimisticWriteSource;
   protected String realm;
 
   @JsonView(Enhanced.class)
@@ -226,19 +225,6 @@ public class AttributeEvent extends SharedEvent implements AttributeInfo {
 
   public AttributeEvent setSource(String source) {
     this.source = source;
-    return this;
-  }
-
-  /**
-   * Returns the originating source of an optimistic update, or an empty string for a source-less
-   * write.
-   */
-  public String getOptimisticWriteSource() {
-    return optimisticWriteSource;
-  }
-
-  public AttributeEvent setOptimisticWriteSource(String optimisticWriteSource) {
-    this.optimisticWriteSource = optimisticWriteSource;
     return this;
   }
 

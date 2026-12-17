@@ -33,6 +33,7 @@ import org.openremote.agent.protocol.http.HTTPAgentLink
 import org.openremote.agent.protocol.io.AbstractNettyIOClient
 import org.openremote.agent.protocol.modbus.ModbusAgentLink
 import org.openremote.agent.protocol.modbus.ModbusTcpAgent
+import org.openremote.agent.protocol.udp.UDPAgent
 import org.openremote.agent.protocol.websocket.WebsocketIOClient
 import org.openremote.container.Container
 import org.openremote.container.timer.TimerService
@@ -49,6 +50,7 @@ import org.openremote.model.Constants
 import org.openremote.model.asset.*
 import org.openremote.model.asset.agent.Agent
 import org.openremote.model.asset.agent.ConnectionStatus
+import org.openremote.model.asset.agent.DefaultAgentLink
 import org.openremote.model.asset.impl.*
 import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeEvent
@@ -1454,7 +1456,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     }
   }
 
-  def "Forward cloud-initiated Modbus write updates within the gateway duration limit"() {
+  def "Forward cloud-initiated write updates within the gateway duration limit"() {
     given: "a Modbus server with a write-only register and a readable register"
     def ready = new PollingConditions(timeout: 20, delay: 0.1)
     def withinWriteTimeout = new PollingConditions(timeout: 5, delay: 0.1)
@@ -1481,7 +1483,10 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     }
     modbusServer.start()
 
-    and: "a connected Modbus agent on the edge gateway"
+    and: "a UDP device that never responds"
+    def silentDevice = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+
+    and: "connected Modbus and UDP agents on the edge gateway"
     def assetStorage = container.getService(AssetStorageService.class)
     def assetProcessing = container.getService(AssetProcessingService.class)
     def gatewayClients = container.getService(GatewayClientService.class)
@@ -1492,20 +1497,25 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
               setHost("127.0.0.1")
               setPort(modbusPort)
             })
+    def udpAgent = assetStorage.merge(new UDPAgent("Gateway UDP")
+            .setRealm(setup.realmCityName)
+            .setHost("127.0.0.1")
+            .setPort(silentDevice.localPort))
     ready.eventually {
-      assert assetStorage.find(agent.id).getAttribute(Agent.STATUS).flatMap {
-        it.value
-      }.orElse(null) == ConnectionStatus.CONNECTED
+      [agent, udpAgent].each {
+        assert assetStorage.find(it.id).getAttribute(Agent.STATUS).flatMap {
+          it.value
+        }.orElse(null) == ConnectionStatus.CONNECTED
+      }
     }
 
-    and: "a device linked to both registers"
+    and: "a device linked to both registers and the UDP device"
     def writeOnlyLink = new ModbusAgentLink(agent.id).tap {
       setUnitId(1)
       setWriteMemoryArea(ModbusAgentLink.WriteMemoryArea.HOLDING)
       setWriteAddress(1)
     }
     def readWriteLink = new ModbusAgentLink(agent.id).tap {
-      setUpdateOnWrite(true)
       setUnitId(1)
       setWriteMemoryArea(ModbusAgentLink.WriteMemoryArea.HOLDING)
       setWriteAddress(2)
@@ -1513,11 +1523,13 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
       setReadValueType(ModbusAgentLink.ModbusDataType.INT)
       setReadAddress(2)
     }
-    def device = assetStorage.merge(new ThingAsset("Gateway Modbus Device")
+    def unconfirmedLink = new DefaultAgentLink(udpAgent.id).setUpdateOnWrite(true)
+    def device = assetStorage.merge(new ThingAsset("Gateway Device")
             .setRealm(setup.realmCityName)
             .addOrReplaceAttributes(
                     new Attribute<>("writeOnly", INTEGER).addOrReplaceMeta(new MetaItem<>(AGENT_LINK, writeOnlyLink)),
-                    new Attribute<>("readWrite", INTEGER).addOrReplaceMeta(new MetaItem<>(AGENT_LINK, readWriteLink))))
+                    new Attribute<>("readWrite", INTEGER).addOrReplaceMeta(new MetaItem<>(AGENT_LINK, readWriteLink)),
+                    new Attribute<>("unconfirmed", INTEGER).addOrReplaceMeta(new MetaItem<>(AGENT_LINK, unconfirmedLink))))
     def readValue = { String id, String name ->
       assetStorage.find(id)?.getAttribute(name)?.flatMap { it.value }?.orElse(null)
     }
@@ -1546,17 +1558,19 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
       assert readValue(mirroredId, "readWrite") == 12
     }
 
-    when: "edge-originated updates start the rate limit for both attributes"
+    when: "edge-originated updates start the rate limit for all attributes"
     assetProcessing.sendAttributeEvent(new AttributeEvent(device.id, "writeOnly", 21), "Test")
     assetProcessing.sendAttributeEvent(new AttributeEvent(device.id, "readWrite", 22), "Test")
+    assetProcessing.sendAttributeEvent(new AttributeEvent(device.id, "unconfirmed", 23), "Test")
 
     then:
     ready.eventually {
       assert readValue(mirroredId, "writeOnly") == 21
       assert readValue(mirroredId, "readWrite") == 22
+      assert readValue(mirroredId, "unconfirmed") == 23
     }
 
-    when: "both attributes are written from the central manager"
+    when: "both Modbus attributes are written from the central manager"
     assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "writeOnly", 31))
     assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "readWrite", 32))
 
@@ -1566,13 +1580,21 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
       assert readValue(mirroredId, "readWrite") == 32
     }
 
-    when: "the device rejects a central write with update-on-write enabled"
+    when: "an attribute whose protocol never confirms writes is written from the central manager"
+    assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "unconfirmed", 33))
+
+    then: "its update-on-write value reaches the central manager within the Manager UI timeout"
+    withinWriteTimeout.eventually {
+      assert readValue(mirroredId, "unconfirmed") == 33
+    }
+
+    when: "the device rejects a central write"
     assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "readWrite", 99))
 
-    then: "the optimistic update is stored locally but remains rate-limited"
+    then: "neither the edge nor the central manager stores the rejected value"
     new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
       assert rejectedWrite.get()
-      assert readValue(device.id, "readWrite") == 99
+      assert readValue(device.id, "readWrite") == 32
       assert readValue(mirroredId, "readWrite") == 32
     }
 
@@ -1582,18 +1604,6 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     then: "the different value is stored on the edge but remains rate-limited"
     new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
       assert readValue(device.id, "readWrite") == 42
-      assert readValue(mirroredId, "readWrite") == 32
-    }
-
-    when: "the duration window opens and the device rejects another central write"
-    advancePseudoClock(61, TimeUnit.SECONDS, container)
-    rejectedWrite.set(false)
-    assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "readWrite", 99))
-
-    then: "the gateway still does not echo the optimistic value"
-    new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
-      assert rejectedWrite.get()
-      assert readValue(device.id, "readWrite") == 99
       assert readValue(mirroredId, "readWrite") == 32
     }
 
@@ -1608,7 +1618,11 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     if (agent != null) {
       assetStorage.delete([agent.id])
     }
+    if (udpAgent != null) {
+      assetStorage.delete([udpAgent.id])
+    }
     modbusServer?.stop()
+    silentDevice?.close()
   }
 
   def "Verify GatewayAssetSyncRules"() {

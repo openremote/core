@@ -31,7 +31,6 @@ import org.openremote.model.event.shared.SharedEvent
 import org.openremote.model.gateway.GatewayAssetSyncRule
 import org.openremote.model.gateway.GatewayAttributeFilter
 import org.openremote.model.gateway.GatewayConnection
-import org.openremote.model.query.AssetQuery
 import org.openremote.model.util.ValueUtil
 import spock.lang.Specification
 
@@ -54,7 +53,7 @@ class GatewayPendingWriteTest extends Specification {
     asset = new ThingAsset("Device").setId(ASSET_ID).setRealm("edge")
   }
 
-  def "each pending write allows one matching agent update even when updates arrive out of order"() {
+  def "the last pending write allows one matching agent update"() {
     given:
     def connector = connector(new GatewayAttributeFilter().setDuration("PT1M"))
     def filter = connector.getOutboundAttributeEventFilter()
@@ -65,40 +64,12 @@ class GatewayPendingWriteTest extends Specification {
     write(connector, 2)
 
     then:
-    filter.apply(update(1, "RuleEngine")) == null
-    filter.apply(update(1, AgentService.simpleName, now - 1)) == null
+    filter.apply(update(1)) == null
+    filter.apply(update(2, "RuleEngine")) == null
+    filter.apply(update(2, AgentService.simpleName, now - 1)) == null
     filter.apply(update(3)) == null
-    filter.apply(update(2).setOptimisticWriteSource("Local")) == null
     filter.apply(update(2)) != null
     filter.apply(update(2)) == null
-    filter.apply(update(1)) != null
-    filter.apply(update(1)) == null
-  }
-
-  def "only local optimistic updates can pass an open gateway duration window"() {
-    given:
-    def connector = connector(new GatewayAttributeFilter().setDuration("PT1M"))
-    def filter = connector.getOutboundAttributeEventFilter()
-
-    expect:
-    filter.apply(update(1).setOptimisticWriteSource(TestConnector.simpleName)) == null
-    filter.apply(update(1).setOptimisticWriteSource("")) != null
-  }
-
-  def "an optimistic echo follows ordinary filtering when no duration applies"() {
-    given:
-    def connector = connector(filterSettings)
-    def filter = connector.getOutboundAttributeEventFilter()
-
-    expect:
-    filter.apply(update(1).setOptimisticWriteSource(TestConnector.simpleName)) != null
-
-    where:
-    filterSettings << [
-      null,
-      new GatewayAttributeFilter().setValueChange(true),
-      new GatewayAttributeFilter().setDuration("PT1M").setMatcher(new AssetQuery().ids("other"))
-    ]
   }
 
   def "a matching update in an open duration window starts the interval"() {
@@ -117,7 +88,26 @@ class GatewayPendingWriteTest extends Specification {
     filter.apply(update(2)) == null
   }
 
-  def "a newer write does not extend an older write's bypass window"() {
+  def "a pending write expires after five seconds"() {
+    given:
+    def connector = connector(new GatewayAttributeFilter().setDuration("PT1M"))
+    def filter = connector.getOutboundAttributeEventFilter()
+    assert filter.apply(update(0)) != null
+    write(connector, 1)
+
+    when:
+    now += elapsedMillis
+
+    then:
+    (filter.apply(update(1)) != null) == allowed
+
+    where:
+    elapsedMillis | allowed
+    4999          | true
+    5000          | false
+  }
+
+  def "a newer write replaces an older pending write and starts its own bypass window"() {
     given:
     def connector = connector(new GatewayAttributeFilter().setDuration("PT1M"))
     def filter = connector.getOutboundAttributeEventFilter()
@@ -127,7 +117,7 @@ class GatewayPendingWriteTest extends Specification {
     write(connector, 2)
 
     when:
-    now += 2000
+    now += 3000
 
     then:
     filter.apply(update(1)) == null

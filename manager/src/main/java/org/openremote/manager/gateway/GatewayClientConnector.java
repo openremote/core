@@ -37,7 +37,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -95,7 +94,7 @@ public class GatewayClientConnector implements AutoCloseable {
   protected static final int GATEWAY_SYNC_TIMEOUT_MILLIS = 60000;
   // Match the default Manager UI write timeout.
   private static final long PENDING_WRITE_TIMEOUT_MILLIS = 5000;
-  private final Cache<AttributeRef, Deque<PendingWrite>> pendingWrites =
+  private final Cache<AttributeRef, PendingWrite> pendingWrites =
       CacheBuilder.newBuilder()
           .expireAfterWrite(Duration.ofMillis(PENDING_WRITE_TIMEOUT_MILLIS))
           .build();
@@ -451,25 +450,14 @@ public class GatewayClientConnector implements AutoCloseable {
       return;
     }
 
-    long now = timerService.getCurrentTimeMillis();
-    PendingWrite write = new PendingWrite(now, event.getValue().orElse(null));
-    pendingWrites
-        .asMap()
-        .compute(
-            event.getRef(),
-            (ref, writes) -> {
-              if (writes == null) {
-                writes = new ArrayDeque<>();
-              }
-              writes.removeIf(
-                  pending -> now - pending.receivedAt() >= PENDING_WRITE_TIMEOUT_MILLIS);
-              writes.addLast(write);
-              return writes;
-            });
+    // Only the last write is tracked, so it replaces any earlier pending write for the attribute
+    PendingWrite write =
+        new PendingWrite(timerService.getCurrentTimeMillis(), event.getValue().orElse(null));
+    pendingWrites.put(event.getRef(), write);
     try {
       assetProcessingService.sendAttributeEvent(event, getClass().getSimpleName());
     } catch (RuntimeException e) {
-      removePendingWrite(event.getRef(), pending -> pending == write);
+      pendingWrites.asMap().remove(event.getRef(), write);
       throw e;
     }
   }
@@ -478,44 +466,28 @@ public class GatewayClientConnector implements AutoCloseable {
     if (!AgentService.class.getSimpleName().equals(event.getSource())
         || event.getMeta() == null
         || !event.getMeta().has(AGENT_LINK)
-        || event.getOptimisticWriteSource() != null
         || event.isOutdated()) {
       return false;
     }
 
-    // Agent telemetry can also match. Limit the bypass to one matching update per recent write.
-    long now = timerService.getCurrentTimeMillis();
-    Object value = event.getValue().orElse(null);
-    return removePendingWrite(
-        event.getRef(),
-        pending ->
-            pending.receivedAt() <= event.getTimestamp()
-                && now - pending.receivedAt() < PENDING_WRITE_TIMEOUT_MILLIS
-                && (pending.value() == null
-                    ? value == null
-                    : ValueUtil.getValueCoerced(pending.value(), event.getTypeClass())
-                        .filter(expected -> Objects.deepEquals(expected, value))
-                        .isPresent()));
-  }
+    PendingWrite write = pendingWrites.getIfPresent(event.getRef());
+    if (write == null
+        || write.receivedAt() > event.getTimestamp()
+        || timerService.getCurrentTimeMillis() - write.receivedAt()
+            >= PENDING_WRITE_TIMEOUT_MILLIS) {
+      return false;
+    }
 
-  private boolean removePendingWrite(AttributeRef ref, Predicate<PendingWrite> matches) {
-    AtomicReference<PendingWrite> removed = new AtomicReference<>();
-    pendingWrites
-        .asMap()
-        .computeIfPresent(
-            ref,
-            (key, writes) -> {
-              for (Iterator<PendingWrite> iterator = writes.iterator(); iterator.hasNext(); ) {
-                PendingWrite write = iterator.next();
-                if (matches.test(write)) {
-                  iterator.remove();
-                  removed.set(write);
-                  break;
-                }
-              }
-              return writes.isEmpty() ? null : writes;
-            });
-    return removed.get() != null;
+    Object value = event.getValue().orElse(null);
+    boolean matches =
+        write.value() == null
+            ? value == null
+            : ValueUtil.getValueCoerced(write.value(), event.getTypeClass())
+                .filter(expected -> Objects.deepEquals(expected, value))
+                .isPresent();
+
+    // Agent telemetry can also match. Limit the bypass to one matching update per write.
+    return matches && pendingWrites.asMap().remove(event.getRef(), write);
   }
 
   /**
@@ -893,10 +865,6 @@ public class GatewayClientConnector implements AutoCloseable {
                       return false;
                     }
                     Optional<Long> duration = filter.getDurationParsed();
-                    if (duration.isPresent()
-                        && getClass().getSimpleName().equals(ev.getOptimisticWriteSource())) {
-                      return false;
-                    }
                     boolean pendingWrite = duration.isPresent() && matchesPendingWrite(ev);
                     if (!pendingWrite && Boolean.TRUE.equals(filter.getValueChange())) {
                       if (!Objects.equals(ev.getValue(), ev.getOldValue())) {
