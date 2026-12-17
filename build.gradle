@@ -39,6 +39,15 @@ subprojects {
     }
 }
 
+// Playwright writes its shared transform cache non-atomically, so each package gets its own.
+// PWTEST_CACHE_DIR is internal; Playwright 1.65+ reads PLAYWRIGHT_TRANSFORM_CACHE_DIR first.
+subprojects {
+  tasks.withType(Exec).matching { it.name == 'npmTest' }.configureEach { task ->
+    def buildDir = task.project.layout.buildDirectory.get().asFile
+    task.environment('PWTEST_CACHE_DIR', new File(buildDir, 'playwright-transform-cache').path)
+  }
+}
+
 tasks.register('npmTest') {
   group = 'verification'
   description = 'Runs all UI tests sequentially (component then app)'
