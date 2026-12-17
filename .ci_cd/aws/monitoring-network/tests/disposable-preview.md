@@ -56,14 +56,14 @@ outputs. The normal main route table is not one of the two test tables.
 
 For this test reserve these separate names:
 
-| Account | Purpose | Name |
-| --- | --- | --- |
-| Both, separately | VPC fixture | `monitoring-preview-check-vpc` |
-| Central | Acceptance IAM stack | `monitoring-preview-check-acceptance` |
-| Customer | Provisioning IAM stack | `monitoring-preview-check-customer-role` |
-| Central | Route IAM stack | `monitoring-preview-check-central-role` |
-| Customer | Future network stack (do not create manually) | `monitoring-preview-check-customer` |
-| Central | Future route stack (do not create manually) | `monitoring-preview-check-central` |
+| Account          | Purpose                                       | Name                                     |
+| ---------------- | --------------------------------------------- | ---------------------------------------- |
+| Both, separately | VPC fixture                                   | `monitoring-preview-check-vpc`           |
+| Central          | Acceptance IAM stack                          | `monitoring-preview-check-acceptance`    |
+| Customer         | Provisioning IAM stack                        | `monitoring-preview-check-customer-role` |
+| Central          | Route IAM stack                               | `monitoring-preview-check-central-role`  |
+| Customer         | Future network stack (do not create manually) | `monitoring-preview-check-customer`      |
+| Central          | Future route stack (do not create manually)   | `monitoring-preview-check-central`       |
 
 ## 3. Bootstrap test-scoped roles
 
@@ -78,12 +78,12 @@ First, in the **central account**, upload infrastructure's
 `grafana/networking/cloudformation-peering-acceptance.yml` as
 `monitoring-preview-check-acceptance` (acknowledge `CAPABILITY_IAM`):
 
-| Parameter | Value |
-| --- | --- |
-| `MonitoringVpcId` | Central **fixture** `VpcId` |
-| `RequesterAccountId` | Customer account ID |
-| `RequesterVpcId` | Customer **fixture** `VpcId` |
-| `RequesterRoleName` | `monitoring-preview-check-customer` |
+| Parameter            | Value                               |
+| -------------------- | ----------------------------------- |
+| `MonitoringVpcId`    | Central **fixture** `VpcId`         |
+| `RequesterAccountId` | Customer account ID                 |
+| `RequesterVpcId`     | Customer **fixture** `VpcId`        |
+| `RequesterRoleName`  | `monitoring-preview-check-customer` |
 
 Save `PeeringAcceptanceRoleArn`. The exact requester role may be created next; the
 account-plus-role-ARN trust supports this order.
@@ -92,16 +92,16 @@ In the **customer account**, upload core's
 `.ci_cd/aws/monitoring-network/cloudformation-customer-role.yml` as
 `monitoring-preview-check-customer-role` (acknowledge `CAPABILITY_NAMED_IAM`):
 
-| Parameter | Value |
-| --- | --- |
-| `RoleName` | `monitoring-preview-check-customer` |
-| `GitHubRepository` | `openremote@4995595/core@50994619` |
-| `GitHubEnvironment` | `monitoring-network` |
-| `NetworkStackName` | `monitoring-preview-check-customer` |
-| `CustomerVpcId` | Customer **fixture** `VpcId` |
+| Parameter               | Value                                                        |
+| ----------------------- | ------------------------------------------------------------ |
+| `RoleName`              | `monitoring-preview-check-customer`                          |
+| `GitHubRepository`      | `openremote@4995595/core@50994619`                           |
+| `GitHubEnvironment`     | `monitoring-network`                                         |
+| `NetworkStackName`      | `monitoring-preview-check-customer`                          |
+| `CustomerVpcId`         | Customer **fixture** `VpcId`                                 |
 | `CustomerRouteTableIds` | Customer **fixture** `RouteTableIds` (both, comma-separated) |
-| `MonitoringVpcArn` | Central **fixture** `VpcArn` |
-| `AcceptanceRoleArn` | Output from the test acceptance stack |
+| `MonitoringVpcArn`      | Central **fixture** `VpcArn`                                 |
+| `AcceptanceRoleArn`     | Output from the test acceptance stack                        |
 
 Save `CustomerNetworkRoleArn`. Its `TrustedGitHubSubject` must match the subject used
 successfully by the existing workflow.
@@ -110,11 +110,11 @@ In the **central account**, upload infrastructure's
 `grafana/networking/cloudformation-central-route-role.yml` as
 `monitoring-preview-check-central-role` (acknowledge `CAPABILITY_IAM`):
 
-| Parameter | Value |
-| --- | --- |
-| `GitHubEnvironment` | `monitoring-network` |
-| `NetworkStackName` | `monitoring-preview-check-central` |
-| `MonitoringVpcId` | Central **fixture** `VpcId` |
+| Parameter                 | Value                                                       |
+| ------------------------- | ----------------------------------------------------------- |
+| `GitHubEnvironment`       | `monitoring-network`                                        |
+| `NetworkStackName`        | `monitoring-preview-check-central`                          |
+| `MonitoringVpcId`         | Central **fixture** `VpcId`                                 |
 | `MonitoringRouteTableIds` | Central **fixture** `RouteTableIds` (both, comma-separated) |
 
 Save `CentralRouteRoleArn`. Verify that the role scopes refer only to the fixture
