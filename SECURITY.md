@@ -100,6 +100,6 @@ If your report turns out to describe the same vulnerability as another one, the 
 
 If a fix is planned, the advisory is published once a release containing it is publicly available. If we do not intend to fix the vulnerability, the advisory is published anyway, with the mitigations documented.
 
-If you would like to write the fix yourself, say so on the advisory and we will add you as a collaborator on its temporary private fork. Your fix must include a test that fails without it, and must not mention the vulnerability anywhere in the code, including GHSA or CVE IDs. We review it before it is merged.
+If you would like to write the fix yourself, say so on the advisory and we will add you as a collaborator on its temporary private fork. Your fix must include a test that fails without it, and must not mention the vulnerability anywhere in the code, including GHSA or CVE IDs. We review it in comments on the advisory, not on the fork's commits, because the fork is deleted when the advisory is published.
 
 The process behind all of this is documented in section 6 of the OpenRemote handbook, [Vulnerability Management and Coordinated Disclosure](https://handbook.openremote.io/docs/vulnerability-management-and-coordinated-disclosure).
