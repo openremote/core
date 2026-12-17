@@ -361,21 +361,11 @@ public class RulesEngine<T extends Ruleset> {
     publishRulesEngineStatus();
     scheduleFire(true);
 
-    // Start a background stats printer if INFO level logging is enabled
-    if (STATS_LOG.isLoggable(Level.FINE) || STATS_LOG.isLoggable(Level.FINEST)) {
-      if (STATS_LOG.isLoggable(Level.FINEST)) {
-        LOG.info(
-            "Enabling periodic statistics output at FINEST level every 30 seconds on category: "
-                + STATS_LOG.getName());
-      } else {
-        LOG.info(
-            "Enabling periodic full memory dump at FINE level every 30 seconds on category: "
-                + STATS_LOG.getName());
-      }
-      statsTimer =
-          scheduledExecutorService.scheduleAtFixedRate(
-              this::printSessionStats, 3, 30, TimeUnit.SECONDS);
-    }
+    // Always schedule the stats printer; it checks the level on each run so a runtime log level
+    // change on STATS_LOG takes effect without restarting the engine
+    statsTimer =
+        scheduledExecutorService.scheduleAtFixedRate(
+            this::printSessionStats, 3, 30, TimeUnit.SECONDS);
   }
 
   protected void trackLocationPredicates(boolean track) {
@@ -706,6 +696,9 @@ public class RulesEngine<T extends Ruleset> {
   }
 
   protected synchronized void printSessionStats() {
+    if (!STATS_LOG.isLoggable(Level.FINE)) {
+      return;
+    }
     Collection<AttributeInfo> assetStateFacts = facts.getAssetStates();
     Map<String, Object> namedFacts = facts.getNamedFacts();
     Collection<Object> anonFacts = facts.getAnonymousFacts();
