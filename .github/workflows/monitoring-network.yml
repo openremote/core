@@ -59,7 +59,7 @@ jobs:
           echo "account=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
 
       - name: Authenticate configuration reader through OIDC
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ vars.MONITORING_NETWORK_CONFIG_ROLE_ARN }}
@@ -105,7 +105,7 @@ jobs:
           retention-days: 7
 
       - name: Authenticate customer inspection through OIDC
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.customer_role }}
@@ -121,7 +121,7 @@ jobs:
             > "$RUNNER_TEMP/monitoring-customer.json"
 
       - name: Authenticate central inspection through OIDC
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
@@ -172,7 +172,7 @@ jobs:
 
       - name: Authenticate customer preview through OIDC
         if: ${{ inputs.ACTION == 'preview' }}
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.customer_role }}
@@ -190,7 +190,7 @@ jobs:
 
       - name: Authenticate central preview through OIDC
         if: ${{ inputs.ACTION == 'preview' }}
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
@@ -241,7 +241,7 @@ jobs:
 
       - name: Authenticate customer Apply through OIDC
         if: ${{ inputs.ACTION == 'apply' }}
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.customer_role }}
@@ -259,7 +259,7 @@ jobs:
 
       - name: Authenticate central Apply through OIDC
         if: ${{ inputs.ACTION == 'apply' }}
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: eu-west-1
           role-to-assume: ${{ steps.connection.outputs.monitoring_role }}
