@@ -175,7 +175,8 @@ export const getValueHolderInputTemplateProvider: ValueInputProviderGenerator = 
           step = 1;
           min = 0;
           max = 1;
-          valueConverter = (v) => !!v;
+          // The number field reports a string, so "0" cannot simply be cast to a boolean
+          valueConverter = (v) => (v === "" || v === undefined || v === null ? null : Number(v) === 1);
           break;
         }
         if (format && (format.asOnOff || format.asOpenClosed)) {
@@ -417,6 +418,9 @@ export const getValueHolderInputTemplateProvider: ValueInputProviderGenerator = 
         value = undefined;
       } else if (inputType === InputType.DATETIME && value !== undefined && value !== null) {
         value = OrVaadinDateTimePicker.getLocalizedISOString(new Date(value), step);
+      } else if (inputType === InputType.NUMBER && typeof value === "boolean") {
+        // A boolean formatted as a number is shown as 1 or 0, which the number field cannot parse from "true" or "false"
+        value = value ? 1 : 0;
       }
 
       // The step is set before the value, so that a date time picker does not trim the value to its default precision.
