@@ -28,6 +28,7 @@ import {
   optionalLightTemplate,
   partlyImportableTemplate,
   pumpTemplate,
+  sharedAgentLightTemplate,
   targetLight,
 } from "./fixtures/data/configuration-template.js";
 
@@ -216,6 +217,41 @@ test("should add the optional attributes of a template that stay selected", asyn
 });
 
 /**
+ * @given A light to import into is set up in the "smartcity" realm, without its optional manufacturer and model
+ * @when Importing a template holding both
+ * @then Select all is checked
+ * @when Clearing select all
+ * @then Both are cleared
+ * @when Selecting one of them
+ * @then Select all shows that only some are selected
+ * @when Checking select all
+ * @then Both are selected again
+ */
+test("should select and clear all optional attributes at once", async ({ page, manager, assetsPage, assetViewer }) => {
+  await manager.setup("smartcity", { assets: [targetLight] });
+  await assetsPage.gotoAssetId("smartcity", manager.assets[0].id!, true);
+  await selectTemplateFile(page, assetViewer, "optional.json", JSON.stringify(optionalLightTemplate));
+
+  const optional = assetViewer.getConfigurationTemplateSection("Add optional attributes");
+  const selectAll = optional.getByRole("checkbox", { name: "Select all" });
+  const [brand, model] = ["Brand", "Model number"].map((label) =>
+    optional.getByRole("checkbox", { name: new RegExp(`^${label}`) })
+  );
+  await expect(selectAll).toBeChecked();
+
+  await selectAll.uncheck();
+  await expect(brand).not.toBeChecked();
+  await expect(model).not.toBeChecked();
+
+  await brand.check();
+  await expect(selectAll).toBeChecked({ indeterminate: true });
+
+  await selectAll.check();
+  await expect(brand).toBeChecked();
+  await expect(model).toBeChecked();
+});
+
+/**
  * @given A light to import into is set up in the "smartcity" realm
  * @when Going back from what an import would do and cancelling it
  * @then The light has no unsaved changes
@@ -386,6 +422,48 @@ test("should block import until an agent of the link type exists", async ({
     await pickAgent(parameter, simulator);
   }
   await expect(importButton).toBeEnabled();
+});
+
+/**
+ * @given A light to import into is set up in the "smartcity" realm
+ * @when Importing a template whose agent links put four attributes on one agent and Power on another
+ * @then The agent of the four lists them on one line with their count, and offers to expand them
+ * @and The agent of Power lists it without offering to expand
+ * @when Expanding the four
+ * @then All of them show, without the count
+ * @when Clicking the attributes
+ * @then They collapse to one line again
+ */
+test("should list the attributes of a parameter on one line until expanded", async ({
+  page,
+  manager,
+  assetsPage,
+  assetViewer,
+}) => {
+  await manager.setup("smartcity", { assets: [targetLight] });
+  await assetsPage.gotoAssetId("smartcity", manager.assets[0].id!, true);
+  await selectTemplateFile(page, assetViewer, "shared.json", JSON.stringify(sharedAgentLightTemplate));
+  await continueToParameters(page, assetViewer);
+
+  const shared = assetViewer.getConfigurationTemplateParameter("Dimmer");
+  const single = assetViewer.getConfigurationTemplateParameter("Power");
+  const attributes = assetViewer.getConfigurationTemplateParameterAttributes(shared);
+  const count = shared.getByText("4", { exact: true });
+  const expander = assetViewer.getConfigurationTemplateParameterExpander(shared);
+  await expect(attributes).toHaveCount(4);
+  await expect(count).toBeVisible();
+  await expect(attributes.last()).not.toBeInViewport({ ratio: 1 });
+  await expect(expander).toBeVisible();
+  await expect(assetViewer.getConfigurationTemplateParameterAttributes(single)).toBeInViewport({ ratio: 1 });
+  await expect(assetViewer.getConfigurationTemplateParameterExpander(single)).toBeHidden();
+
+  await expander.click();
+  await expect(attributes.last()).toBeInViewport({ ratio: 1 });
+  await expect(count).toBeHidden();
+
+  await attributes.first().click();
+  await expect(attributes.last()).not.toBeInViewport({ ratio: 1 });
+  await expect(count).toBeVisible();
 });
 
 /**

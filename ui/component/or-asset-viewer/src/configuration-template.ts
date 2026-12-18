@@ -301,10 +301,40 @@ const dialogStyle = html`
     .ac-parameter or-vaadin-select {
       width: 100%;
     }
+    .ac-parameter-header {
+      display: flex;
+      align-items: center;
+      gap: var(--lumo-space-xs);
+    }
+    .ac-parameter:is(.ac-overflow, .ac-expanded) > .ac-parameter-header {
+      cursor: pointer;
+    }
+    .ac-parameter-header > .ac-counter,
+    .ac-parameter-header > .ac-expander {
+      flex: none;
+    }
+    /* Hidden rather than removed, so that showing it leaves the width of the attributes as measured */
+    .ac-parameter:not(.ac-overflow, .ac-expanded) > .ac-parameter-header > .ac-expander {
+      visibility: hidden;
+    }
+    .ac-parameter.ac-expanded > .ac-parameter-header > .ac-counter {
+      display: none;
+    }
+    .ac-parameter.ac-expanded > .ac-parameter-header {
+      align-items: flex-start;
+    }
     .ac-badges {
       display: flex;
-      flex-wrap: wrap;
+      flex: 1;
+      min-width: 0;
       gap: var(--lumo-space-xs);
+      overflow: hidden;
+    }
+    .ac-badges > or-vaadin-badge {
+      flex: none;
+    }
+    .ac-parameter.ac-expanded .ac-badges {
+      flex-wrap: wrap;
     }
   </style>
 `;
@@ -381,17 +411,11 @@ export function showExportConfigurationTemplateDialog(host: Node, asset: Asset) 
         </div>
         <div class="ac-card">
           <or-translate class="ac-card-title" value="configurationTemplate.selectAttributes"></or-translate>
-          <or-vaadin-checkbox
-            class="ac-select-all"
-            label=${i18next.t("configurationTemplate.selectAll")}
-            ?checked=${live(selected.size === attributes.length)}
-            ?indeterminate=${live(selected.size > 0 && selected.size < attributes.length)}
-            @change=${(ev: Event) =>
-              onToggle(
-                attributes.map((attribute) => attribute.name!),
-                (ev.currentTarget as OrVaadinCheckbox).checked
-              )}
-          ></or-vaadin-checkbox>
+          ${getSelectAllTemplate(
+            attributes.map((attribute) => attribute.name!),
+            selected,
+            onToggle
+          )}
           <div class="ac-rows">
             ${attributes.map((attribute) =>
               getAttributeRowTemplate(
@@ -559,12 +583,8 @@ function showImportPreviewDialog(
     }
   };
 
-  const onToggle = (name: string, checked: boolean) => {
-    if (checked) {
-      selected.add(name);
-    } else {
-      selected.delete(name);
-    }
+  const onToggle = (names: string[], checked: boolean) => {
+    names.forEach((name) => (checked ? selected.add(name) : selected.delete(name)));
     update();
   };
 
@@ -608,6 +628,11 @@ function showImportPreviewDialog(
               ? html`
                   <div class="ac-card">
                     <or-translate value="configurationTemplate.optionalAttributes"></or-translate>
+                    ${getSelectAllTemplate(
+                      optional.map((summary) => summary.name!),
+                      selected,
+                      onToggle
+                    )}
                     <div class="ac-rows">
                       ${optional.map((summary) => {
                         const attribute = { ...patchedAttributes[summary.name!], name: summary.name };
@@ -618,7 +643,7 @@ function showImportPreviewDialog(
                             <or-vaadin-checkbox
                               ?checked=${live(selected.has(summary.name!))}
                               @change=${(ev: Event) =>
-                                onToggle(summary.name!, (ev.currentTarget as OrVaadinCheckbox).checked)}
+                                onToggle([summary.name!], (ev.currentTarget as OrVaadinCheckbox).checked)}
                             >
                               <label slot="label" class="ac-name">${getAttributeNameTemplate(asset, attribute)}</label>
                             </or-vaadin-checkbox>
@@ -785,13 +810,27 @@ function showImportParametersDialog(
 
   showDialog(host, getDialogTemplate());
 
+  // A parameter offers to expand its attributes only while they do not fit on one line
+  const overflowObserver = new ResizeObserver((entries) =>
+    entries.forEach(({ target }) =>
+      target.closest(".ac-parameter")?.classList.toggle("ac-overflow", target.scrollWidth > target.clientWidth)
+    )
+  );
+  dialog.value?.querySelectorAll(".ac-badges").forEach((badges) => overflowObserver.observe(badges));
+
   // Agents added or removed elsewhere, such as in another tab, update the options while the step is open
   const removeListener = addAgentsChangedListener(() => refreshAgents());
-  dialog.value?.addEventListener("closed", () => removeListener());
+  dialog.value?.addEventListener("closed", () => {
+    removeListener();
+    overflowObserver.disconnect();
+  });
   refreshAgents();
 }
 
-/** The input of a shared parameter, with the attributes to import that it applies to. */
+/**
+ * The input of a shared parameter, with the attributes to import that it applies to. The attributes take one line and
+ * a count, and expand to show all of them.
+ */
 function getParameterTemplate(
   asset: Asset,
   attributes: AssetAttributes,
@@ -801,13 +840,20 @@ function getParameterTemplate(
   onChange: () => void
 ): TemplateResult {
   const label = fieldLabel(parameter.property, parameter.schema);
+  const parameterAttributes = parameter.attributes.filter((attribute) => attribute.name! in attributes);
 
   return html`
     <div class="ac-parameter">
-      <div class="ac-badges">
-        ${parameter.attributes
-          .filter((attribute) => attribute.name! in attributes)
-          .map((attribute) => html`<or-vaadin-badge>${attributeLabel(asset, attribute)}</or-vaadin-badge>`)}
+      <div class="ac-parameter-header" @click=${toggleParameterAttributes}>
+        <or-vaadin-badge class="ac-counter" theme="counter">${parameterAttributes.length}</or-vaadin-badge>
+        <div class="ac-badges">
+          ${parameterAttributes.map(
+            (attribute) => html`<or-vaadin-badge>${attributeLabel(asset, attribute)}</or-vaadin-badge>`
+          )}
+        </div>
+        <or-vaadin-button class="ac-expander" theme="tertiary-inline icon contrast">
+          <or-icon icon="chevron-down"></or-icon>
+        </or-vaadin-button>
       </div>
       ${
         isAgentIdParameter(parameter)
@@ -1079,6 +1125,25 @@ function getFailureLocation(
   return `${Util.capitaliseFirstLetter(parts.join(", "))}.`;
 }
 
+/** Selects or clears all of the given names, and shows as indeterminate while only some of them are selected. */
+function getSelectAllTemplate(
+  names: string[],
+  selected: Set<string>,
+  onToggle: (names: string[], checked: boolean) => void
+): TemplateResult {
+  const count = names.filter((name) => selected.has(name)).length;
+
+  return html`
+    <or-vaadin-checkbox
+      class="ac-select-all"
+      label=${i18next.t("configurationTemplate.selectAll")}
+      ?checked=${live(count === names.length)}
+      ?indeterminate=${live(count > 0 && count < names.length)}
+      @change=${(ev: Event) => onToggle(names, (ev.currentTarget as OrVaadinCheckbox).checked)}
+    ></or-vaadin-checkbox>
+  `;
+}
+
 function getHeaderTemplate(titleKey: string, onClose: () => void): TemplateResult {
   return html`
     <div slot="header-content" class="ac-dialog-header">
@@ -1184,6 +1249,13 @@ function toggleExpanded(ev: Event) {
 
   if (icon) {
     icon.icon = section.classList.contains("ac-expanded") ? "chevron-up" : "chevron-down";
+  }
+}
+
+/** Expands or collapses the attributes of a parameter, unless they all fit on one line. */
+function toggleParameterAttributes(ev: Event) {
+  if ((ev.currentTarget as HTMLElement).parentElement?.matches(".ac-overflow, .ac-expanded")) {
+    toggleExpanded(ev);
   }
 }
 

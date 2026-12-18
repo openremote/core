@@ -147,3 +147,34 @@ export const optionalLightTemplate = {
     },
   },
 };
+
+/**
+ * A template whose agent links put four attributes on one agent of another instance, more than fit on one line in the
+ * import, and Power on another agent alone.
+ */
+export const sharedAgentLightTemplate = {
+  version: 1,
+  assetType: "LightAsset",
+  attributes: {
+    brightness: {
+      type: "positiveInteger",
+      meta: { label: "Dimmer", agentLink: { type: "SimulatorAgentLink", id: "templateAgentA00000001" } },
+    },
+    colourTemperature: {
+      type: "positiveInteger",
+      meta: { label: "White tone", agentLink: { type: "SimulatorAgentLink", id: "templateAgentA00000001" } },
+    },
+    colourRGB: {
+      type: "colourRGB",
+      meta: { label: "Colour", agentLink: { type: "SimulatorAgentLink", id: "templateAgentA00000001" } },
+    },
+    notes: {
+      type: "text",
+      meta: { label: "Installation notes", agentLink: { type: "SimulatorAgentLink", id: "templateAgentA00000001" } },
+    },
+    onOff: {
+      type: "boolean",
+      meta: { label: "Power", agentLink: { type: "SimulatorAgentLink", id: "templateAgentB00000001" } },
+    },
+  },
+};

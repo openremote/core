@@ -163,6 +163,23 @@ export class AssetViewer {
     // A parameter lists the attributes it applies to by label and value type, e.g. "Dimmer (Positive integer)"
     return this.page.getByRole("dialog").locator(".ac-parameter", { hasText: new RegExp(`${attributeLabel} \\(`) });
   }
+
+  /**
+   * Get a locator to the attributes that a parameter of the configuration template import applies to.
+   * @param parameter The parameter
+   */
+  getConfigurationTemplateParameterAttributes(parameter: Locator): Locator {
+    return parameter.locator(".ac-badges > or-vaadin-badge");
+  }
+
+  /**
+   * Get a locator to the button that expands and collapses the attributes of a parameter of the configuration template
+   * import.
+   * @param parameter The parameter
+   */
+  getConfigurationTemplateParameterExpander(parameter: Locator): Locator {
+    return parameter.locator(".ac-parameter-header > .ac-expander");
+  }
 }
 
 interface ComponentFixtures extends SharedComponentTestFixtures {
