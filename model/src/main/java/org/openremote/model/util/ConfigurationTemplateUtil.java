@@ -49,6 +49,7 @@ import org.openremote.model.attribute.Attribute;
 import org.openremote.model.attribute.AttributeMap;
 import org.openremote.model.attribute.MetaItem;
 import org.openremote.model.attribute.MetaMap;
+import org.openremote.model.value.AttributeDescriptor;
 
 /**
  * Reads and writes {@link ConfigurationTemplate}s. Callers are responsible for enforcing realm
@@ -110,9 +111,11 @@ public final class ConfigurationTemplateUtil {
    * changing the draft. The returned {@link
    * ConfigurationTemplateImportPreview#getPatchedAttributes()} holds the draft attributes with the
    * metadata of every importable attribute replaced, except for {@link #ASSET_BOUND_META_ITEMS},
-   * which keep the values of the draft. Attributes added to the draft alone, rather than defined by
-   * its asset type, are skipped as export leaves them out. A document that the patched draft would
-   * fail validation on when saved is rejected too.
+   * which keep the values of the draft. Optional attributes of the asset type that the draft lacks
+   * are added as the asset type describes them, with their metadata replaced in the same way.
+   * Attributes added to the draft alone, rather than defined by its asset type, are skipped as
+   * export leaves them out. A document that the patched draft would fail validation on when saved
+   * is rejected too.
    *
    * <p>The document is read as a JSON tree, so that its fields are checked as written: binding
    * reads a version of 1.5 as 1, and an agent link of a type that is not installed as a default
@@ -180,27 +183,30 @@ public final class ConfigurationTemplateUtil {
     AttributeMap targetAttributes =
         draft.getAttributes() != null ? draft.getAttributes() : new AttributeMap();
     List<AttributeConfigurationSummary> importable = new ArrayList<>();
+    List<AttributeConfigurationSummary> optional = new ArrayList<>();
     List<AttributeConfigurationSummary> missing = new ArrayList<>();
     List<AttributeConfigurationTypeMismatch> typeMismatches = new ArrayList<>();
     List<AttributeConfigurationSummary> custom = new ArrayList<>();
-    Set<String> definedNames = definedAttributeNames(draft.getType());
+    Map<String, AttributeDescriptor<?>> descriptors = attributeDescriptors(draft.getType());
 
     imported.forEach(
         (name, configuration) -> {
           Optional<Attribute<?>> target = targetAttributes.get(name);
+          AttributeDescriptor<?> descriptor = descriptors.get(name);
 
-          if (target.isEmpty()) {
+          if (target.isEmpty() && (descriptor == null || !descriptor.isOptional())) {
             missing.add(new AttributeConfigurationSummary(name, configuration.type()));
             return;
           }
 
           // An attribute added to the asset alone takes no configuration, as export leaves it out
-          if (!definedNames.contains(name)) {
+          if (descriptor == null) {
             custom.add(new AttributeConfigurationSummary(name, configuration.type()));
             return;
           }
 
-          String targetType = typeName(target.get());
+          String targetType =
+              target.isPresent() ? typeName(target.get()) : descriptor.getType().getName();
 
           if (!Objects.equals(configuration.type(), targetType)) {
             typeMismatches.add(
@@ -208,17 +214,30 @@ public final class ConfigurationTemplateUtil {
             return;
           }
 
-          importable.add(new AttributeConfigurationSummary(name, configuration.type()));
+          (target.isPresent() ? importable : optional)
+              .add(new AttributeConfigurationSummary(name, configuration.type()));
         });
 
     // Report what was skipped even when that leaves nothing to import
-    if (importable.isEmpty()) {
+    if (importable.isEmpty() && optional.isEmpty()) {
       return new ConfigurationTemplateImportPreview(
-          NO_IMPORTABLE_ATTRIBUTES, null, importable, missing, typeMismatches, custom, null);
+          NO_IMPORTABLE_ATTRIBUTES,
+          null,
+          importable,
+          optional,
+          missing,
+          typeMismatches,
+          custom,
+          null);
     }
 
     Asset<?> patchedDraft = ValueUtil.clone(draft);
-    importable.forEach(
+    optional.forEach(
+        summary -> patchedDraft.getAttributes().add(newAttribute(descriptors.get(summary.name()))));
+
+    List<AttributeConfigurationSummary> patchedSummaries = new ArrayList<>(importable);
+    patchedSummaries.addAll(optional);
+    patchedSummaries.forEach(
         summary -> {
           Attribute<?> patched = patchedDraft.getAttributes().get(summary.name()).orElseThrow();
           MetaMap meta = imported.get(summary.name()).getMeta();
@@ -230,10 +249,12 @@ public final class ConfigurationTemplateUtil {
           patched.setMeta(meta);
         });
 
-    Set<String> importableNames =
-        importable.stream().map(AttributeConfigurationSummary::name).collect(Collectors.toSet());
+    Set<String> patchedNames =
+        patchedSummaries.stream()
+            .map(AttributeConfigurationSummary::name)
+            .collect(Collectors.toSet());
     Optional<ConfigurationTemplateImportPreview> rejected =
-        rejectedOnSave(draft, patchedDraft, importableNames);
+        rejectedOnSave(draft, patchedDraft, patchedNames);
 
     return rejected.orElseGet(
         () ->
@@ -241,6 +262,7 @@ public final class ConfigurationTemplateUtil {
                 null,
                 null,
                 importable,
+                optional,
                 missing,
                 typeMismatches,
                 custom,
@@ -248,11 +270,11 @@ public final class ConfigurationTemplateUtil {
   }
 
   /**
-   * The rejection for a violation that patching adds to an importable attribute, as saving the
+   * The rejection for a violation that patching adds to an imported attribute, as saving the
    * patched draft would fail on it. Violations the draft already has are not the document's.
    */
   private static Optional<ConfigurationTemplateImportPreview> rejectedOnSave(
-      Asset<?> draft, Asset<?> patchedDraft, Set<String> importableNames) {
+      Asset<?> draft, Asset<?> patchedDraft, Set<String> patchedNames) {
     Set<String> existing =
         ValueUtil.validate(draft).stream()
             .map(ConfigurationTemplateUtil::describe)
@@ -263,7 +285,7 @@ public final class ConfigurationTemplateUtil {
         .map(violation -> violation.getPropertyPath().toString())
         .sorted()
         .map(ATTRIBUTE_VIOLATION_PATH::matcher)
-        .filter(matcher -> matcher.matches() && importableNames.contains(matcher.group(1)))
+        .filter(matcher -> matcher.matches() && patchedNames.contains(matcher.group(1)))
         .findFirst()
         .map(
             matcher ->
@@ -301,9 +323,19 @@ public final class ConfigurationTemplateUtil {
 
   /** The names of the attributes an asset type defines, none for a type that is not installed. */
   private static Set<String> definedAttributeNames(String assetType) {
+    return attributeDescriptors(assetType).keySet();
+  }
+
+  /** The attributes an asset type defines by name, none for a type that is not installed. */
+  private static Map<String, AttributeDescriptor<?>> attributeDescriptors(String assetType) {
     return ValueUtil.getAssetInfo(assetType)
-        .map(info -> info.getAttributeDescriptors().keySet())
-        .orElse(Set.of());
+        .map(info -> info.getAttributeDescriptors())
+        .orElse(Map.of());
+  }
+
+  /** A new attribute as the asset type describes it, including its default metadata. */
+  private static <T> Attribute<T> newAttribute(AttributeDescriptor<T> descriptor) {
+    return new Attribute<>(descriptor);
   }
 
   /**

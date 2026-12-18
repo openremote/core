@@ -130,3 +130,20 @@ export const linkedLightTemplate = {
     },
   },
 };
+
+/**
+ * A template holding the optional manufacturer and model of a light, which {@link targetLight} lacks. Only the model
+ * has an agent link, so only it asks for an agent.
+ */
+export const optionalLightTemplate = {
+  version: 1,
+  assetType: "LightAsset",
+  attributes: {
+    brightness: { type: "positiveInteger", meta: { label: "Dimmer" } },
+    manufacturer: { type: "text", meta: { label: "Brand" } },
+    model: {
+      type: "text",
+      meta: { label: "Model number", agentLink: { type: "SimulatorAgentLink", id: "templateAgentA00000001" } },
+    },
+  },
+};

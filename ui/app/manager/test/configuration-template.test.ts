@@ -25,6 +25,7 @@ import {
   configuredLight,
   lightTemplate,
   linkedLightTemplate,
+  optionalLightTemplate,
   partlyImportableTemplate,
   pumpTemplate,
   targetLight,
@@ -174,6 +175,79 @@ test("should list the attributes of a template that cannot be imported", async (
   await expect(assetViewer.getConfigurationTemplateAttribute(skipped, "Dim level")).toBeVisible();
   await expect(assetViewer.getConfigurationTemplateAttribute(skipped, "White tone")).toBeVisible();
   await expect(assetViewer.getConfigurationTemplateAttribute(matched, "White tone")).toHaveCount(0);
+});
+
+/**
+ * @given A light to import into is set up in the "smartcity" realm, without its optional manufacturer and model
+ * @when Importing a template holding both
+ * @then Both are offered to add and selected, and the agent link of the model asks for its agent
+ * @when Clearing the model, importing and saving the light
+ * @then The import skips the parameter step
+ * @and The light holds the manufacturer with the configuration items of the template, and no model
+ */
+test("should add the optional attributes of a template that stay selected", async ({
+  page,
+  manager,
+  assetsPage,
+  assetViewer,
+}) => {
+  await manager.setup("smartcity", { assets: [targetLight] });
+  const id = manager.assets[0].id!;
+  await assetsPage.gotoAssetId("smartcity", id, true);
+  await selectTemplateFile(page, assetViewer, "optional.json", JSON.stringify(optionalLightTemplate));
+
+  const dialog = page.getByRole("dialog");
+  const optional = assetViewer.getConfigurationTemplateSection("Add optional attributes");
+  for (const label of ["Brand", "Model number"]) {
+    await expect(optional.getByRole("checkbox", { name: new RegExp(`^${label}`) })).toBeChecked();
+  }
+  await expect(dialog.getByRole("button", { name: "Next", exact: true })).toBeVisible();
+
+  await optional.getByRole("checkbox", { name: /^Model number/ }).uncheck();
+  await expect(dialog.getByRole("button", { name: "Next", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  const saveButton = page.getByRole("button", { name: "Save" });
+  await saveButton.click();
+  await expect(saveButton).toBeDisabled();
+
+  const { data: light } = await manager.api.AssetResource.get(id, await manager.adminConfig());
+  expect(light.attributes!.manufacturer).toMatchObject({ type: "text", meta: { label: "Brand" } });
+  expect(light.attributes!.model).toBeUndefined();
+});
+
+/**
+ * @given A light to import into is set up in the "smartcity" realm, without its optional manufacturer and model
+ * @when Importing a template holding both
+ * @then Select all is checked
+ * @when Clearing select all
+ * @then Both are cleared
+ * @when Selecting one of them
+ * @then Select all shows that only some are selected
+ * @when Checking select all
+ * @then Both are selected again
+ */
+test("should select and clear all optional attributes at once", async ({ page, manager, assetsPage, assetViewer }) => {
+  await manager.setup("smartcity", { assets: [targetLight] });
+  await assetsPage.gotoAssetId("smartcity", manager.assets[0].id!, true);
+  await selectTemplateFile(page, assetViewer, "optional.json", JSON.stringify(optionalLightTemplate));
+
+  const optional = assetViewer.getConfigurationTemplateSection("Add optional attributes");
+  const selectAll = optional.getByRole("checkbox", { name: "Select all" });
+  const [brand, model] = ["Brand", "Model number"].map((label) =>
+    optional.getByRole("checkbox", { name: new RegExp(`^${label}`) })
+  );
+  await expect(selectAll).toBeChecked();
+
+  await selectAll.uncheck();
+  await expect(brand).not.toBeChecked();
+  await expect(model).not.toBeChecked();
+
+  await brand.check();
+  await expect(selectAll).toBeChecked({ indeterminate: true });
+
+  await selectAll.check();
+  await expect(brand).toBeChecked();
+  await expect(model).toBeChecked();
 });
 
 /**

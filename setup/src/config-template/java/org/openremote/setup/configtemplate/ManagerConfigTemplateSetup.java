@@ -68,13 +68,13 @@ import org.openremote.setup.configtemplate.model.PumpAsset;
 /**
  * Seeds one configured pump and three targets to copy its configuration onto, so exporting and
  * importing a configuration template can be tried end to end. Every target shows a different
- * outcome: a full import, an import that skips missing attributes, and an import into another asset
- * type that also skips an attribute of another value type and a custom attribute. Custom
- * attributes, added to an asset rather than defined by its asset type, take no part in a template,
- * so the pump's maintenance note is not exported. The pump's agent links follow the template
- * parameter concept: three Modbus links share an agent and two of them a unit id, and two simulator
- * links use different agents. A separate asset holds one attribute per agent link type, and another
- * holds every agent.
+ * outcome: a full import, an import that adds the optional attributes it misses, and an import into
+ * another asset type that skips a missing attribute, an attribute of another value type and a
+ * custom attribute. Custom attributes, added to an asset rather than defined by its asset type,
+ * take no part in a template, so the pump's maintenance note is not exported. The pump's agent
+ * links follow the template parameter concept: three Modbus links share an agent and two of them a
+ * unit id, and two simulator links use different agents. A separate asset holds one attribute per
+ * agent link type, and another holds every agent.
  */
 public class ManagerConfigTemplateSetup extends ManagerSetup {
 
@@ -167,7 +167,7 @@ public class ManagerConfigTemplateSetup extends ManagerSetup {
         new Attribute<>(PumpAsset.ERROR_CODE), new Attribute<>(PumpAsset.SERIAL_NUMBER));
     assetStorageService.merge(bare);
 
-    // Misses the optional errorCode and serialNumber, so the import reports both as skipped
+    // Misses the optional errorCode and serialNumber, so the import offers to add both
     PumpAsset partial = new PumpAsset("Pump 3 (partially compatible)");
     partial.setRealm(MASTER_REALM);
     assetStorageService.merge(partial);

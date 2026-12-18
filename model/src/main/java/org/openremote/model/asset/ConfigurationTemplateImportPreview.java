@@ -43,10 +43,19 @@ public class ConfigurationTemplateImportPreview {
   @Schema(description = "Attributes whose metadata will be replaced.")
   protected List<AttributeConfigurationSummary> importableAttributes;
 
-  @Schema(description = "Attributes skipped because the target asset does not have them.")
+  @Schema(
+      description =
+          "Optional attributes of the target asset type that the draft lacks, which the patched attributes add with the imported metadata. Leave out those that should not be added.")
+  protected List<AttributeConfigurationSummary> optionalAttributes;
+
+  @Schema(
+      description =
+          "Attributes skipped because the target asset does not have them and its asset type does not define them as optional.")
   protected List<AttributeConfigurationSummary> missingAttributes;
 
-  @Schema(description = "Attributes skipped because the target attribute has a different type.")
+  @Schema(
+      description =
+          "Attributes skipped because the target attribute, or the optional attribute of the target asset type, has a different type.")
   protected List<AttributeConfigurationTypeMismatch> typeMismatches;
 
   @Schema(
@@ -56,7 +65,7 @@ public class ConfigurationTemplateImportPreview {
 
   @Schema(
       description =
-          "The submitted draft attributes with the metadata of every importable attribute replaced, keyed by attribute name.")
+          "The submitted draft attributes with the metadata of every importable attribute replaced and every optional attribute added, keyed by attribute name.")
   protected AttributeMap patchedAttributes;
 
   @JsonCreator
@@ -64,6 +73,7 @@ public class ConfigurationTemplateImportPreview {
       ConfigurationTemplateImportFailure failure,
       ConfigurationTemplateImportFailureLocation failureLocation,
       List<AttributeConfigurationSummary> importableAttributes,
+      List<AttributeConfigurationSummary> optionalAttributes,
       List<AttributeConfigurationSummary> missingAttributes,
       List<AttributeConfigurationTypeMismatch> typeMismatches,
       List<AttributeConfigurationSummary> customAttributes,
@@ -71,6 +81,7 @@ public class ConfigurationTemplateImportPreview {
     this.failure = failure;
     this.failureLocation = failureLocation;
     this.importableAttributes = importableAttributes;
+    this.optionalAttributes = optionalAttributes;
     this.missingAttributes = missingAttributes;
     this.typeMismatches = typeMismatches;
     this.customAttributes = customAttributes;
@@ -86,7 +97,7 @@ public class ConfigurationTemplateImportPreview {
       ConfigurationTemplateImportFailure failure,
       ConfigurationTemplateImportFailureLocation failureLocation) {
     return new ConfigurationTemplateImportPreview(
-        failure, failureLocation, List.of(), List.of(), List.of(), List.of(), null);
+        failure, failureLocation, List.of(), List.of(), List.of(), List.of(), List.of(), null);
   }
 
   public ConfigurationTemplateImportFailure getFailure() {
@@ -99,6 +110,10 @@ public class ConfigurationTemplateImportPreview {
 
   public List<AttributeConfigurationSummary> getImportableAttributes() {
     return importableAttributes;
+  }
+
+  public List<AttributeConfigurationSummary> getOptionalAttributes() {
+    return optionalAttributes;
   }
 
   public List<AttributeConfigurationSummary> getMissingAttributes() {
