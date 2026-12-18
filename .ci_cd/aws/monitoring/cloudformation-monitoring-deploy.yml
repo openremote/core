@@ -1,0 +1,218 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Explicit monitoring plan/deploy from a reviewed versioned bundle
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    AllowedPattern: "[a-z0-9]+(-[a-z0-9]+)*"
+    MaxLength: 32
+  MonitoringRoleName:
+    Type: String
+    Description: Existing dedicated monitoring GitHub role
+    AllowedPattern: "[A-Za-z0-9+=,.@_-]+"
+    MaxLength: 64
+  EC2RoleName:
+    Type: String
+    Description: Expected instance role verified on the host
+    AllowedPattern: "[A-Za-z0-9+=,.@_-]+"
+    MaxLength: 64
+  InstanceId:
+    Type: AWS::EC2::Instance::Id
+  ProjectName:
+    Type: String
+    Description: Independent monitoring Compose project; never the application project
+    AllowedPattern: "[a-z0-9][a-z0-9_-]{1,62}"
+  ExpectedDataVolumeUUID:
+    Type: String
+    Description: Independently verified retained XFS filesystem UUID
+    AllowedPattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  MonitoringSecretArn:
+    Type: String
+    Description: Full existing Secrets Manager ARN; passwords are never parameters
+    AllowedPattern: "arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+"
+    MaxLength: 512
+
+Resources:
+  MonitoringDeploy:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub "openremote-monitoring-${EnvironmentName}-deploy"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Verify and unpack a reviewed bundle, then run the requested host action
+        parameters:
+          Action:
+            type: String
+            interpolationType: ENV_VAR
+            allowedValues: [plan, deploy]
+            default: plan
+          ReleaseId:
+            type: String
+            interpolationType: ENV_VAR
+            allowedPattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"
+          VersionId:
+            type: String
+            interpolationType: ENV_VAR
+            minChars: 1
+            maxChars: 1024
+            allowedPattern: "^[A-Za-z0-9._~+/=-]+$"
+          SHA256:
+            type: String
+            interpolationType: ENV_VAR
+            allowedPattern: "^[0-9a-f]{64}$"
+          CreateState:
+            type: String
+            interpolationType: ENV_VAR
+            allowedValues: ["false", "true"]
+            default: "false"
+          EnableTraces:
+            type: String
+            interpolationType: ENV_VAR
+            allowedValues: ["false", "true"]
+            default: "false"
+        mainSteps:
+          - name: monitoringDeploy
+            action: aws:runShellScript
+            precondition:
+              StringEquals: [platformType, Linux]
+            inputs:
+              timeoutSeconds: "1200"
+              runCommand:
+                - !Sub |
+                  set -eu
+                  exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=/root LC_ALL=C \
+                    AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_EC2_METADATA_DISABLED=false \
+                    AWS_PAGER= AWS_MAX_ATTEMPTS=2 AWS_RETRY_MODE=standard \
+                    /bin/bash -s -- "$SSM_Action" "$SSM_ReleaseId" "$SSM_VersionId" "$SSM_SHA256" \
+                    "$SSM_CreateState" "$SSM_EnableTraces" <<'BASH'
+                  set -euo pipefail
+                  umask 077
+                  fail() { printf 'FAIL %s\n' "$1" >&2; exit 1; }
+                  [[ $EUID == 0 && $OSTYPE == linux* ]] || fail "Run through SSM as root on Linux"
+                  action=$1 release=$2 version=$3 checksum=$4 create=$5 traces=$6
+                  [[ $action == plan || $action == deploy ]] || fail "Invalid action"
+                  [[ $release =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$ ]] || fail "Invalid release ID"
+                  [[ $version != null && $version =~ ^[A-Za-z0-9._~+/=-]+$ ]] || fail "Invalid version"
+                  (( $(printf %s "$version" | wc -c) <= 1024 )) || fail "Invalid version length"
+                  [[ $checksum =~ ^[0-9a-f]{64}$ ]] || fail "Invalid checksum"
+                  [[ $create =~ ^(true|false)$ && $traces =~ ^(true|false)$ ]] || fail "Invalid flags"
+
+                  account='${AWS::AccountId}'
+                  region='${AWS::Region}'
+                  caller='arn:${AWS::Partition}:sts::${AWS::AccountId}:assumed-role/${EC2RoleName}/${InstanceId}'
+                  secret='${MonitoringSecretArn}'
+                  project='${ProjectName}'
+                  bucket="openremote-monitoring-$account-$region"
+                  key="${EnvironmentName}/releases/$release/bundle.tar.gz"
+                  aws_json() {
+                      timeout -k 5 90 aws --region "$region" --output json --cli-connect-timeout 5 \
+                        --cli-read-timeout 30 "$@" 2>/dev/null || fail "AWS $1 $2 failed or timed out"
+                  }
+                  aws_json sts get-caller-identity | jq -e --arg caller "$caller" '.Arn == $caller' >/dev/null 2>&1 ||
+                      fail "Unexpected EC2 caller identity"
+                  [[ $secret == "arn:${AWS::Partition}:secretsmanager:$region:$account:secret:"* ]] ||
+                      fail "Secret must belong to this account and region"
+                  echo "PASS expected EC2 instance role"
+
+                  work=$(mktemp -d /tmp/openremote-monitoring-bundle-XXXXXXXX)
+                  trap 'rm -rf -- "$work"' EXIT
+                  trap 'exit 1' HUP INT TERM
+                  bundle=$work/bundle.tar.gz
+                  # Read one extra byte to detect a response over the 8 MiB limit.
+                  aws_json s3api get-object --expected-bucket-owner "$account" --bucket "$bucket" --key "$key" \
+                      --version-id "$version" --range bytes=0-8388608 "$bundle" |
+                      jq -e --arg version "$version" '.VersionId == $version' >/dev/null 2>&1 ||
+                      fail "Download failed or unexpected S3 version"
+                  [[ -s $bundle && $(stat -c %s "$bundle") -le 8388608 ]] || fail "Invalid download size"
+                  printf '%s  %s\n' "$checksum" "$bundle" | sha256sum --check --status ||
+                      fail "Artifact checksum mismatch"
+
+                  # Bound the uncompressed stream, including tar headers and padding.
+                  archive=$work/bundle.tar
+                  gzip -dc "$bundle" 2>/dev/null | head -c 5242881 > "$archive" || fail "Invalid or oversized gzip"
+                  (( $(stat -c %s "$archive") <= 5242880 )) || fail "Oversized tar archive"
+
+                  # Preserve absolute names and escape newlines during listing. Compare the
+                  # complete sorted list so extra, duplicate and missing entries all fail.
+                  set -- deploy.sh compose.yaml compose.traces.yaml customer.env \
+                      config/logs.alloy config/host-metrics.alloy config/traces.alloy
+                  names=$(tar -tf "$archive" --ignore-zeros --absolute-names --quoting-style=escape 2>/dev/null | sort) ||
+                      fail "Cannot list bundle"
+                  if [[ $names != "$(printf '%s\n' "$@" | sort)" ]]; then
+                      set -- "$@" image.override.yaml
+                      [[ $names == "$(printf '%s\n' "$@" | sort)" ]] || fail "Unexpected bundle contents"
+                  fi
+
+                  # Only regular files reach the command. USTAR excludes sparse extensions.
+                  # Write the bytes ourselves with umask 077, ignoring archive permissions.
+                  source_dir=$work/source
+                  mkdir -p "$source_dir/config"
+                  (
+                      cd "$source_dir" || exit 1
+                      # shellcheck disable=SC2016 # GNU tar sets TAR_* in the child shell.
+                      tar -xf "$archive" --ignore-zeros --to-command='
+                          set -eC
+                          test "$TAR_FORMAT" = ustar
+                          test "$TAR_SIZE" -le 1048576
+                          cat > "$TAR_FILENAME"
+                      '
+                  ) 2>/dev/null || fail "Invalid bundle file or size"
+                  total=0
+                  for name in "$@"; do
+                      [[ -f $source_dir/$name && ! -L $source_dir/$name ]] || fail "Expected regular bundle file"
+                      size=$(stat -c %s "$source_dir/$name")
+                      total=$((total + size))
+                  done
+                  (( total <= 4194304 )) || fail "Expanded bundle exceeds size limit"
+                  echo "PASS exact artifact version, checksum and file layout"
+                  jq -n --arg action "$action" --arg project "$project" --arg bucket "$bucket" --arg key "$key" \
+                      --arg version_id "$version" --arg sha256 "$checksum" \
+                      '{action:$action,project:$project,bucket:$bucket,key:$key,version_id:$version_id,sha256:$sha256}'
+                  set -- "$action" --project "$project" --root /opt/openremote/monitoring \
+                      --source "$source_dir" --env-file "$source_dir/customer.env" --data-uuid '${ExpectedDataVolumeUUID}'
+                  if [[ $action == deploy ]]; then set -- "$@" --secret-arn "$secret"; fi
+                  if [[ $create == true ]]; then set -- "$@" --create-state; fi
+                  if [[ $traces == true ]]; then set -- "$@" --traces; fi
+                  timeout -k 5 900 /bin/bash "$source_dir/deploy.sh" "$@" </dev/null ||
+                      fail "Host action failed or timed out. Inspect actual host status before retrying; no automatic rollback"
+                  rm -rf -- "$work"
+                  trap - EXIT
+                  echo "PASS host action completed; temporary bundle removed"
+                  BASH
+      Tags:
+        - Key: Component
+          Value: monitoring
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  MonitoringDeployAccess:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: !Ref MonitoringRoleName
+      PolicyName: !Sub "openremote-monitoring-${AWS::Region}-${EnvironmentName}-deploy"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ssm:SendCommand
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${MonitoringDeploy}"
+              - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${InstanceId}"
+          - Effect: Allow
+            Action: ssm:GetCommandInvocation
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: !Ref AWS::Region
+
+Outputs:
+  DeployDocumentName:
+    Value: !Ref MonitoringDeploy
+  DeployInstanceId:
+    Value: !Ref InstanceId
+  DeployProjectName:
+    Value: !Ref ProjectName
