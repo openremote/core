@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { expect } from "@openremote/test";
-import { test, userStatePath } from "./fixtures/manager";
+import { type Manager, test, userStatePath } from "./fixtures/manager";
 import { preparedAssetsForRules } from "./fixtures/data/assets";
 import type { AttributeEvent } from "@openremote/model";
 
@@ -152,4 +152,108 @@ test("Export datapoints successfully triggers download", async ({ page, manager 
   const response = await exportResponsePromise;
   expect(response.status()).toBe(200);
   await expect(page.locator("or-mwc-snackbar .mdc-snackbar--open")).not.toBeAttached({ timeout: 2000 });
+});
+
+/**
+ * Open the export page with one attribute of the first asset in the export table.
+ */
+async function openExportPageWithAttribute(page: import("@playwright/test").Page, manager: Manager) {
+  const asset = manager.assets[0];
+  await manager.goToRealmStartPage("smartcity");
+  await page.waitForLoadState("networkidle");
+  await manager.navigateToMenuItem("export");
+  await page.locator("text=Data export").waitFor({ state: "visible" });
+  await addAttributeViaPicker(page, asset.name!, exportAttributeName);
+  await page.locator("table tbody tr").first().waitFor({ state: "visible", timeout: 15000 });
+}
+
+/**
+ * @given Logged into the "smartcity" realm
+ * @and Navigated to the "Export" page with an attribute selected
+ * @when Clicking export while another export is running on the server
+ * @then The export button is disabled while the request is running
+ * @and A message says another export is in progress
+ */
+test("should allow one export request at a time and report an export already in progress", async ({
+  page,
+  manager,
+}) => {
+  const events = generateDatapointEvents(manager.assets[0].id!, exportAttributeName, 5);
+  await manager.api.AssetResource.writeAttributeEvents(events);
+  await openExportPageWithAttribute(page, manager);
+
+  let respond!: () => void;
+  const responded = new Promise<void>((resolve) => (respond = resolve));
+  await page.route("**/asset/datapoint/export**", async (route) => {
+    await responded;
+    await route.fulfill({ status: 429, headers: { "Retry-After": "300" }, body: "" });
+  });
+
+  const exportButton = page.getByRole("button", { name: "Export", exact: true });
+  await exportButton.click();
+  // The button used to stay enabled, so every click started another export on the server
+  await expect(exportButton).toBeDisabled();
+
+  respond();
+  await expect(page.locator("or-mwc-snackbar .mdc-snackbar--open")).toContainText("Another data export is in progress");
+  await expect(exportButton).toBeEnabled();
+});
+
+/**
+ * @given Logged into the "smartcity" realm
+ * @and Navigated to the "Export" page with an attribute selected
+ * @when Clicking export
+ * @and Leaving the page before the export has completed
+ * @then The export request is aborted
+ */
+test("should abort a running export when leaving the export page", async ({ page, manager }) => {
+  const events = generateDatapointEvents(manager.assets[0].id!, exportAttributeName, 5);
+  await manager.api.AssetResource.writeAttributeEvents(events);
+  await openExportPageWithAttribute(page, manager);
+
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/asset/datapoint/export**", async (route) => {
+    await released;
+    await route.abort().catch(() => {});
+  });
+
+  const exportRequest = page.waitForRequest((request) => request.url().includes("/asset/datapoint/export"));
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const request = await exportRequest;
+  const requestFailed = page.waitForEvent("requestfailed", (failed) => failed === request);
+
+  await page.goto(`${manager.getAppUrl("smartcity")}#/map`);
+
+  // The request used to keep running, and the server kept exporting for a client that had gone
+  await requestFailed;
+  release();
+});
+
+/**
+ * @given Logged into the "smartcity" realm
+ * @and Navigated to the "Export" page with an attribute selected
+ * @when Removing that attribute from the table
+ * @then The export and clear buttons are disabled
+ */
+test("should disable export and clear once the last attribute is removed", async ({ page, manager }) => {
+  const events = generateDatapointEvents(manager.assets[0].id!, exportAttributeName, 5);
+  await manager.api.AssetResource.writeAttributeEvents(events);
+  await openExportPageWithAttribute(page, manager);
+
+  const exportButton = page.getByRole("button", { name: "Export", exact: true });
+  const clearButton = page.getByRole("button", { name: "Clear", exact: true });
+  await expect(exportButton).toBeEnabled();
+  await expect(clearButton).toBeEnabled();
+
+  // The remove button only shows while hovering its row
+  const row = page.locator("table tbody tr").first();
+  await row.hover();
+  await row.locator("button.remove-button").click();
+
+  // The table keeps its "Add asset attribute" row, so count the attribute rows by their remove button
+  await expect(page.locator("table tbody button.remove-button")).toHaveCount(0);
+  // Export used to stay enabled, and exporting an empty selection failed with a generic error
+  await expect(exportButton).toBeDisabled();
+  await expect(clearButton).toBeDisabled();
 });

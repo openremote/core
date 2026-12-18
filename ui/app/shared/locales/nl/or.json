@@ -756,6 +756,7 @@
   "oldestDatapoint": "Oudste datapunt",
   "latestDatapoint": "Laatste datapunt",
   "exportTooLargeError": "Kon data niet exporteren: er is te veel data geselecteerd.",
+  "exportAlreadyRunning": "Er wordt al een data-export uitgevoerd, probeer het zo opnieuw",
   "arrayDimensions": "Array dimensies",
   "addParameter": "Voeg parameter toe",
   "addItem": "Voeg item toe",
