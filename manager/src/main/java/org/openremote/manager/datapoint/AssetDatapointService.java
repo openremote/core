@@ -22,6 +22,8 @@ import static org.openremote.model.syslog.SyslogCategory.DATA;
 import static org.openremote.model.util.MapAccess.getInteger;
 import static org.openremote.model.value.MetaItemType.STORE_DATA_POINTS;
 
+import jakarta.persistence.EntityManager;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.PipedInputStream;
@@ -45,7 +47,9 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
@@ -74,6 +78,8 @@ import org.openremote.model.value.MetaHolder;
 import org.openremote.model.value.MetaItemType;
 import org.postgresql.PGConnection;
 import org.postgresql.copy.CopyManager;
+import org.postgresql.jdbc.PgConnection;
+import org.postgresql.util.PSQLState;
 
 /**
  * Store and retrieve datapoints for asset attributes and periodically purge data points using
@@ -138,9 +144,11 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   public static final int OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT = 1000000;
 
   /**
-   * Maximum time in milliseconds a single statement of a datapoint export may run, including
-   * streaming the result to the client. Only one export runs at a time, so this bounds how long an
-   * export abandoned by its client can block other exports. A value of 0 or less disables it.
+   * Maximum time in milliseconds a datapoint export may run, from the request until its result has
+   * been written to the export stream, including the time spent waiting for the client to read it.
+   * When it expires, the manager cancels the export and the client receives an incomplete response.
+   * Only one export runs at a time, so this bounds how long an export, including one abandoned by
+   * its client, can block other exports. A value of 0 or less disables it.
    */
   public static final String OR_DATA_POINTS_EXPORT_TIMEOUT_MS = "OR_DATA_POINTS_EXPORT_TIMEOUT_MS";
 
@@ -158,7 +166,13 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   protected int chunkIntervalDays = -1;
   protected int datapointExportLimit;
   protected int datapointExportTimeoutMillis;
-  protected ExecutorService executorService;
+
+  /**
+   * Runs the export task. Only one export runs at a time, so one thread is enough, and a dedicated
+   * thread keeps exports independent of how the shared executors handle saturation.
+   */
+  protected ExecutorService exportExecutor;
+
   private final AtomicReference<DatapointExport> runningExport = new AtomicReference<>();
 
   @Override
@@ -233,7 +247,13 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
       LOG.log(Level.INFO, "Data point export timeout = " + datapointExportTimeoutMillis + " ms");
     }
 
-    executorService = container.getExecutor();
+    exportExecutor =
+        Executors.newSingleThreadExecutor(
+            runnable -> {
+              Thread thread = new Thread(runnable, "DatapointExport");
+              thread.setDaemon(true);
+              return thread;
+            });
   }
 
   @Override
@@ -255,6 +275,18 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
     clientEventService.addSubscription(AttributeEvent.class, null, this::onAttributeEvent);
     clientEventService.addSubscription(
         OutdatedAttributeEvent.class, null, this::onOutdatedAttributeEvent);
+  }
+
+  @Override
+  public void stop(Container container) throws Exception {
+    super.stop(container);
+    DatapointExport export = runningExport.get();
+    if (export != null) {
+      export.abort(new IOException("Datapoint export stopped, the manager is shutting down"));
+    }
+    if (exportExecutor != null) {
+      exportExecutor.shutdownNow();
+    }
   }
 
   public static boolean attributeIsStoreDatapoint(MetaHolder attributeInfo) {
@@ -473,6 +505,10 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
    * against {@link #OR_DATA_POINTS_EXPORT_LIMIT}, and throws {@link
    * DatapointQueryTooLargeException} if it exceeds it. The export ends when the returned stream has
    * been read to the end; closing the stream before that cancels the export in the database.
+   *
+   * <p>If the export fails or exceeds {@link #OR_DATA_POINTS_EXPORT_TIMEOUT_MS} after it has
+   * started, reading the returned stream throws an {@link IOException} instead of reaching its end,
+   * so a reader can tell an incomplete export from a complete one.
    */
   public PipedInputStream exportDatapoints(
       AttributeRef[] attributeRefs,
@@ -493,6 +529,8 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
       releaseExport(export);
       throw e;
     }
+
+    scheduleExportDeadline(export);
 
     try {
       export.awaitStarted();
@@ -525,65 +563,84 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
     // Execute query asynchronously
     Runnable exportTask =
         () -> {
-          boolean success = false;
+          Exception failure = null;
+          EntityManager em = null;
           try {
-            persistenceService.doTransaction(
-                em ->
-                    em.unwrap(Session.class)
-                        .doWork(
-                            connection -> {
-                              // Hold the connection only while this work runs, so a cancel can
-                              // never reach the connection once it is back in the pool
-                              export.attach(connection.unwrap(PGConnection.class));
-                              try {
-                                setExportStatementTimeout(connection);
-                                checkExportSize(
-                                    connection, attributeRefs, fromTimestamp, toTimestamp);
-                                export.markStarted();
-                                writeExport(
-                                    connection,
-                                    out,
-                                    attributeRefs,
-                                    fromTimestamp,
-                                    toTimestamp,
-                                    format);
-                              } finally {
-                                export.detach();
-                              }
-                            }));
-            success = true;
+            em = persistenceService.createEntityManager();
+            em.unwrap(Session.class)
+                .doWork(
+                    connection ->
+                        runExport(
+                            export,
+                            connection,
+                            out,
+                            attributeRefs,
+                            fromTimestamp,
+                            toTimestamp,
+                            format));
           } catch (Exception e) {
-            if (export.failStart(e)) {
-              // Reported to the caller of exportDatapoints, which is waiting for the start
-              DATA_EXPORT_LOG.log(Level.FINE, "Datapoint export did not start", e);
-            } else if (export.isCancelled()) {
-              DATA_EXPORT_LOG.log(Level.INFO, "Datapoint export cancelled");
-            } else {
-              DATA_EXPORT_LOG.log(Level.SEVERE, "Datapoint export failed", e);
-            }
+            failure = e;
           } finally {
-            // Unblocks the caller if the task ended without starting, e.g. when it was cancelled
-            export.failStart(new IllegalStateException("Datapoint export ended before it started"));
-            // Release before closing the pipe, so a reader that has reached the end of this export
-            // can start the next one straight away
-            releaseExport(export);
-            try {
-              out.close();
-            } catch (IOException e) {
-              DATA_EXPORT_LOG.log(Level.WARNING, "Failed to close output stream", e);
-            }
-            if (!success) {
+            if (em != null) {
               try {
-                in.close();
-              } catch (IOException e) {
-                DATA_EXPORT_LOG.log(Level.SEVERE, "Failed to close piped input stream", e);
+                em.close();
+              } catch (RuntimeException e) {
+                DATA_EXPORT_LOG.log(Level.FINE, "Failed to close datapoint export session", e);
               }
+            }
+          }
+
+          // Record the failure before the pipe is closed, so the reader gets an error instead of
+          // the end of the stream
+          if (failure != null) {
+            export.fail(failure);
+          }
+          export.end();
+          // Release before waking the caller of exportDatapoints and before closing the pipe, so
+          // the next export can start as soon as this one has failed or been read to the end
+          releaseExport(export);
+          // Unblocks the caller if the task ended without starting, e.g. when it was cancelled
+          boolean startFailed =
+              export.failStart(
+                  failure != null
+                      ? failure
+                      : new IllegalStateException("Datapoint export ended before it started"));
+
+          if (failure == null) {
+            DATA_EXPORT_LOG.log(Level.FINE, "Datapoint export written");
+          } else if (export.isTimedOut()) {
+            DATA_EXPORT_LOG.log(
+                Level.WARNING,
+                "Datapoint export cancelled after the export timeout of "
+                    + datapointExportTimeoutMillis
+                    + " ms");
+          } else if (export.isCancelled()) {
+            DATA_EXPORT_LOG.log(Level.INFO, "Datapoint export cancelled");
+          } else if (startFailed) {
+            // Reported to the caller of exportDatapoints, which is waiting for the start
+            DATA_EXPORT_LOG.log(Level.FINE, "Datapoint export did not start", failure);
+          } else if (failure != null) {
+            DATA_EXPORT_LOG.log(Level.SEVERE, "Datapoint export failed", failure);
+          }
+
+          try {
+            out.close();
+          } catch (IOException e) {
+            DATA_EXPORT_LOG.log(Level.WARNING, "Failed to close output stream", e);
+          }
+          if (startFailed) {
+            // The caller of exportDatapoints gets an exception instead of the stream, so nothing
+            // else will close it
+            try {
+              in.close();
+            } catch (IOException e) {
+              DATA_EXPORT_LOG.log(Level.SEVERE, "Failed to close piped input stream", e);
             }
           }
         };
 
     try {
-      executorService.execute(exportTask);
+      exportExecutor.execute(exportTask);
     } catch (RejectedExecutionException e) {
       out.close();
       in.close();
@@ -593,12 +650,123 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
     return in;
   }
 
-  /** Limits each statement of the export transaction to {@link #datapointExportTimeoutMillis}. */
+  /**
+   * Runs the database work of {@code export} in its own transaction on {@code connection}, and
+   * writes the result to {@code out}.
+   */
+  private void runExport(
+      DatapointExport export,
+      Connection connection,
+      PipedOutputStream out,
+      AttributeRef[] attributeRefs,
+      long fromTimestamp,
+      long toTimestamp,
+      DatapointExportFormat format)
+      throws SQLException {
+    // Hold the connection only while this work runs, so a cancel can never reach the connection
+    // once it is back in the pool
+    export.attach(connection.unwrap(PgConnection.class));
+    try {
+      try {
+        connection.setAutoCommit(false);
+        setExportStatementTimeout(connection);
+        checkExportSize(connection, attributeRefs, fromTimestamp, toTimestamp);
+        export.markStarted();
+        writeExport(connection, out, attributeRefs, fromTimestamp, toTimestamp, format);
+      } finally {
+        export.detach();
+      }
+      // A cancel may have reached the connection up until it was detached
+      if (export.isCancelled()) {
+        throw new SQLException("Datapoint export cancelled");
+      }
+      connection.commit();
+      connection.setAutoCommit(true);
+    } catch (SQLException | RuntimeException e) {
+      endFailedExport(export, connection, e);
+      throw e;
+    }
+  }
+
+  /**
+   * Rolls back a failed export, or discards its connection instead of returning it to the pool if
+   * the export was cancelled or timed out. PostgreSQL can receive a cancel or apply a statement
+   * timeout late, which would then end the next statement on that connection, such as the rollback
+   * or a statement of whoever uses the connection next, and leave pgjdbc out of step with the
+   * server.
+   */
+  private static void endFailedExport(DatapointExport export, Connection connection, Exception e) {
+    if (!export.isCancelled() && !isQueryCanceled(e)) {
+      try {
+        connection.rollback();
+        connection.setAutoCommit(true);
+        return;
+      } catch (SQLException rollbackException) {
+        e.addSuppressed(rollbackException);
+      }
+    }
+    discardConnection(connection);
+  }
+
+  private static boolean isQueryCanceled(Throwable e) {
+    for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SQLException sqlException
+          && PSQLState.QUERY_CANCELED.getState().equals(sqlException.getSQLState())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Closes the physical connection, so the pool removes it instead of handing it out again. */
+  private static void discardConnection(Connection connection) {
+    try {
+      connection.unwrap(PgConnection.class).abort(Runnable::run);
+    } catch (SQLException e) {
+      DATA_EXPORT_LOG.log(Level.WARNING, "Failed to close datapoint export connection", e);
+    }
+    try {
+      // Fails, as the connection is closed, which makes the pool evict it
+      connection.rollback();
+    } catch (SQLException expected) {
+      DATA_EXPORT_LOG.log(Level.FINEST, "Discarded datapoint export connection", expected);
+    }
+  }
+
+  /**
+   * Cancels {@code export} once {@link #datapointExportTimeoutMillis} has passed, wherever it is
+   * blocked: in the database, or writing to a pipe that its reader does not empty. The statement
+   * timeout alone does not cover the latter, as PostgreSQL only applies it while it executes the
+   * statement, not while it waits for the client to read.
+   */
+  private void scheduleExportDeadline(DatapointExport export) {
+    int timeoutMillis = datapointExportTimeoutMillis;
+    if (timeoutMillis <= 0) {
+      return;
+    }
+    export.setDeadline(
+        scheduledExecutorService.schedule(
+            () -> {
+              // An export that has already ended keeps its result for its reader
+              if (runningExport.get() == export) {
+                export.expire(timeoutMillis);
+              }
+            },
+            timeoutMillis,
+            TimeUnit.MILLISECONDS));
+  }
+
+  /**
+   * Limits each statement of the export transaction to {@link #datapointExportTimeoutMillis}, a
+   * backstop for {@link #scheduleExportDeadline} in case cancelling the query fails.
+   */
   private void setExportStatementTimeout(Connection connection) throws SQLException {
     if (datapointExportTimeoutMillis > 0) {
       // Applies to this transaction only
-      try (Statement statement = connection.createStatement()) {
-        statement.execute("set local statement_timeout = " + datapointExportTimeoutMillis);
+      try (PreparedStatement statement =
+          connection.prepareStatement("select set_config('statement_timeout', ?, true)")) {
+        statement.setString(1, Integer.toString(datapointExportTimeoutMillis));
+        statement.execute();
       }
     }
   }
@@ -688,7 +856,9 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
   }
 
   private void releaseExport(DatapointExport export) {
-    runningExport.compareAndSet(export, null);
+    if (runningExport.compareAndSet(export, null)) {
+      export.cancelDeadline();
+    }
   }
 
   /**
@@ -697,8 +867,90 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
    */
   protected static final class DatapointExport {
     private final CompletableFuture<Void> started = new CompletableFuture<>();
-    private PGConnection connection;
+    private PgConnection connection;
     private boolean cancelled;
+    private boolean timedOut;
+    private boolean ended;
+    private ScheduledFuture<?> deadline;
+    private Closeable stream;
+    // The first reason the export failed, kept for its reader
+    private volatile Throwable failure;
+
+    synchronized void setStream(Closeable stream) {
+      this.stream = stream;
+    }
+
+    synchronized void setDeadline(ScheduledFuture<?> deadline) {
+      this.deadline = deadline;
+    }
+
+    synchronized void cancelDeadline() {
+      if (deadline != null) {
+        deadline.cancel(false);
+      }
+    }
+
+    /**
+     * Records why the export failed, unless an earlier reason has been recorded already or the
+     * export task has ended, after which its outcome no longer changes.
+     */
+    synchronized void fail(Throwable e) {
+      if (failure == null && !ended) {
+        failure = e;
+      }
+    }
+
+    /** The export task has ended; its outcome is final. */
+    synchronized void end() {
+      ended = true;
+    }
+
+    /**
+     * Records {@code cause} as the reason the export failed and stops it: closing its stream
+     * cancels the query and makes a write to the pipe fail, wherever the export is blocked.
+     */
+    void abort(Throwable cause) {
+      fail(cause);
+      Closeable streamToClose;
+      synchronized (this) {
+        streamToClose = stream;
+      }
+      if (streamToClose == null) {
+        cancel();
+        return;
+      }
+      try {
+        streamToClose.close();
+      } catch (IOException e) {
+        DATA_EXPORT_LOG.log(Level.WARNING, "Failed to close datapoint export stream", e);
+      }
+    }
+
+    /** Stops the export because it has run for longer than {@code timeoutMillis}. */
+    void expire(int timeoutMillis) {
+      synchronized (this) {
+        timedOut = true;
+      }
+      abort(
+          new IOException(
+              "Datapoint export exceeded the export timeout of " + timeoutMillis + " ms"));
+    }
+
+    synchronized boolean isTimedOut() {
+      return timedOut;
+    }
+
+    /**
+     * Returns an exception that tells the reader the export failed, or {@code e} if it has not
+     * failed.
+     */
+    IOException failureOr(IOException e) {
+      Throwable reason = failure;
+      if (reason == null || e instanceof ExportFailedException) {
+        return e;
+      }
+      return new ExportFailedException(reason);
+    }
 
     /** The export passed its checks and is about to write its result. */
     void markStarted() {
@@ -718,20 +970,25 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
       try {
         started.get();
       } catch (ExecutionException e) {
+        // The first recorded failure, e.g. the export timeout, says more than the error it caused
+        Throwable reason = failure != null ? failure : e.getCause();
         // The export task's exceptions arrive unwrapped or wrapped by the persistence layer
-        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+        for (Throwable cause = reason; cause != null; cause = cause.getCause()) {
           if (cause instanceof DatapointQueryTooLargeException tooLarge) {
             throw tooLarge;
           }
         }
-        if (e.getCause() instanceof RuntimeException runtimeException) {
+        if (reason instanceof RuntimeException runtimeException) {
           throw runtimeException;
         }
-        throw new IOException("Datapoint export failed to start", e.getCause());
+        if (reason instanceof IOException ioException) {
+          throw ioException;
+        }
+        throw new IOException("Datapoint export failed to start", reason);
       }
     }
 
-    synchronized void attach(PGConnection connection) throws SQLException {
+    synchronized void attach(PgConnection connection) throws SQLException {
       if (cancelled) {
         throw new SQLException("Datapoint export cancelled");
       }
@@ -750,9 +1007,17 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
       cancelled = true;
       if (connection != null) {
         try {
+          // Ends a statement that is executing
           connection.cancelQuery();
         } catch (SQLException e) {
           DATA_EXPORT_LOG.log(Level.WARNING, "Failed to cancel datapoint export query", e);
+        }
+        try {
+          // Ends a statement that is blocked sending its result, which a cancel does not; the
+          // export task then discards the connection
+          connection.abort(Runnable::run);
+        } catch (SQLException e) {
+          DATA_EXPORT_LOG.log(Level.WARNING, "Failed to close datapoint export connection", e);
         }
       }
     }
@@ -768,12 +1033,60 @@ public class AssetDatapointService extends AbstractDatapointService<AssetDatapoi
     ExportInputStream(DatapointExport export, int pipeSize) {
       super(pipeSize);
       this.export = export;
+      export.setStream(this);
+    }
+
+    /**
+     * Throws if the export failed, at the latest where a complete export would have ended, so an
+     * export that ended early is never mistaken for a complete one. {@link
+     * PipedInputStream#read(byte[], int, int)} reads its first byte through this method.
+     */
+    @Override
+    public synchronized int read() throws IOException {
+      int b;
+      try {
+        b = super.read();
+      } catch (IOException e) {
+        throw export.failureOr(e);
+      }
+      if (b < 0) {
+        throwIfFailed();
+      }
+      return b;
+    }
+
+    @Override
+    public synchronized int read(byte[] b, int off, int len) throws IOException {
+      int count;
+      try {
+        count = super.read(b, off, len);
+      } catch (IOException e) {
+        throw export.failureOr(e);
+      }
+      if (count < 0) {
+        throwIfFailed();
+      }
+      return count;
+    }
+
+    private void throwIfFailed() throws IOException {
+      IOException failure = export.failureOr(null);
+      if (failure != null) {
+        throw failure;
+      }
     }
 
     @Override
     public void close() throws IOException {
       export.cancel();
       super.close();
+    }
+  }
+
+  /** Thrown to the reader of an export that failed after it had started. */
+  private static final class ExportFailedException extends IOException {
+    ExportFailedException(Throwable cause) {
+      super("Datapoint export did not complete: " + cause.getMessage(), cause);
     }
   }
 

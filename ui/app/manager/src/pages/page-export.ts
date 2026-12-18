@@ -253,8 +253,9 @@ export class PageExport extends Page<AppStateKeyed> {
   }
 
   disconnectedCallback() {
-    // Abort a running export when the user leaves the page, so the server stops the export and
-    // frees it for the next one. The request's finally handler resets the export state.
+    // Abort a running export when the user leaves the page. The server only notices once a write
+    // to this connection fails, and the export timeout ends the export if it never does. The
+    // request's finally handler resets the export state.
     this._exportAbortController?.abort();
     super.disconnectedCallback();
   }

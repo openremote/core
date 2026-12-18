@@ -44,7 +44,11 @@ import org.openremote.test.ManagerContainerTrait
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
+import java.time.Duration
 import java.sql.Connection
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -853,6 +857,121 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     if (assetDatapointService != null) {
       assetDatapointService.@runningExport.set(null)
       assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
+    }
+    if (asset != null) {
+      deleteDatapoints(persistenceService, asset.id, [attributeName])
+      def currentAsset = assetStorageService.find(asset.id, true)
+      if (currentAsset != null) {
+        currentAsset.getAttributes().remove(attributeName)
+        assetStorageService.merge(currentAsset)
+      }
+    }
+  }
+
+  def "A datapoint export whose reader stops reading is ended by the export timeout"() {
+
+    given: "expected conditions"
+    def conditions = new PollingConditions(timeout: 30, delay: 0.2)
+
+    and: "the container is started"
+    def container = startContainer(defaultConfig(), defaultServices())
+    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
+    def assetStorageService = container.getService(AssetStorageService.class)
+    def assetDatapointService = container.getService(AssetDatapointService.class)
+    def persistenceService = container.getService(PersistenceService.class)
+    assetDatapointService.datapointExportLimit = 0
+
+    and: "an attribute has more datapoints than fit in the export pipe and the network buffers"
+    def asset = assetStorageService.find(
+            new AssetQuery()
+            .types(LightAsset.class)
+            .realm(new RealmPredicate(keycloakTestSetup.realmCity.name))
+            .names("Light 1")
+    )
+    assert asset != null
+    def attributeName = "exportTimeout"
+    // The REST API only exports attributes the asset has
+    asset.getAttributes().addOrReplace(new Attribute<>(attributeName, NUMBER, 0d))
+    asset = assetStorageService.merge(asset)
+    def datapointCount = 400000
+    persistenceService.doTransaction { em ->
+      em.createNativeQuery(
+              "insert into asset_datapoint (timestamp, entity_id, attribute_name, value) " +
+              "select localtimestamp - g * interval '100 milliseconds', ?1, ?2, to_jsonb(g) " +
+              "from generate_series(1, ?3) g")
+              .setParameter(1, asset.id)
+              .setParameter(2, attributeName)
+              .setParameter(3, datapointCount)
+              .executeUpdate()
+    }
+    def fromTimestamp = System.currentTimeMillis() - Duration.ofDays(1).toMillis()
+    def toTimestamp = System.currentTimeMillis() + Duration.ofDays(1).toMillis()
+    def attributeRefs = [new AttributeRef(asset.id, attributeName)] as AttributeRef[]
+    def export = {
+      ->
+      assetDatapointService.exportDatapoints(attributeRefs, fromTimestamp, toTimestamp, DatapointExportFormat.CSV)
+    }
+
+    when: "the export timeout is short and an export is started but not read"
+    assetDatapointService.datapointExportTimeoutMillis = 2000
+    def unreadExport = export()
+
+    then: "the export is ended by the timeout although it is blocked writing to the pipe"
+    conditions.eventually {
+      assert assetDatapointService.@runningExport.get() == null
+    }
+
+    when: "the reader reads the export after all"
+    unreadExport.withCloseable { it.bytes }
+
+    then: "it is told the export is incomplete instead of reaching its end"
+    thrown(IOException)
+
+    when: "the export timeout is long enough"
+    assetDatapointService.datapointExportTimeoutMillis = AssetDatapointService.OR_DATA_POINTS_EXPORT_TIMEOUT_MS_DEFAULT
+
+    then: "the next export is complete"
+    export().withCloseable {
+      it.getText(StandardCharsets.UTF_8.name()).readLines().size()
+    } == datapointCount + 1
+
+    when: "the export timeout is short and an export is requested through the REST API by a client that does not read the response"
+    assetDatapointService.datapointExportTimeoutMillis = 2000
+    def accessToken = authenticate(
+            container,
+            keycloakTestSetup.realmCity.name,
+            KEYCLOAK_CLIENT_ID,
+            "smartcity",
+            "smartcity"
+    )
+    def attributeRefsJson = URLEncoder.encode("[{\"id\":\"${asset.id}\",\"name\":\"${attributeName}\"}]", StandardCharsets.UTF_8)
+    def exportUri = URI.create(
+            serverUri(serverPort).replacePath(ManagerWebService.API_PATH).path(keycloakTestSetup.realmCity.name).path("asset/datapoint/export").build().toString() +
+            "?attributeRefs=${attributeRefsJson}&fromTimestamp=${fromTimestamp}&toTimestamp=${toTimestamp}&format=CSV")
+    def httpClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+    def response = httpClient.send(
+            HttpRequest.newBuilder(exportUri).header(HttpHeaders.AUTHORIZATION, "Bearer ${accessToken}").GET().build(),
+            HttpResponse.BodyHandlers.ofInputStream())
+
+    then: "the response has started"
+    response.statusCode() == 200
+
+    and: "the export is ended by the timeout while the client is not reading"
+    conditions.eventually {
+      assert assetDatapointService.@runningExport.get() == null
+    }
+
+    when: "the client reads the response after all"
+    response.body().withCloseable { it.bytes }
+
+    then: "the response is cut off, so the client cannot mistake it for a complete export"
+    thrown(IOException)
+
+    cleanup:
+    if (assetDatapointService != null) {
+      assetDatapointService.@runningExport.set(null)
+      assetDatapointService.datapointExportLimit = AssetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
+      assetDatapointService.datapointExportTimeoutMillis = AssetDatapointService.OR_DATA_POINTS_EXPORT_TIMEOUT_MS_DEFAULT
     }
     if (asset != null) {
       deleteDatapoints(persistenceService, asset.id, [attributeName])

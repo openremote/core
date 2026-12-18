@@ -377,6 +377,11 @@ services:
       # Configure the limit of data points that can be exported to CSV. Defaults to 1 million data points.
       # OR_DATA_POINTS_EXPORT_LIMIT: 10000000
 
+      # Configure the maximum time in milliseconds a data point export may run, including the time the
+      # client takes to download it. Only one export runs at a time; this bounds how long one export can
+      # block the next. Defaults to 300000 (5 minutes). When set to 0, it disables the limit.
+      # OR_DATA_POINTS_EXPORT_TIMEOUT_MS: 300000
+
       # App id for the API of OpenWeather: https://openweathermap.org
       # OR_OPEN_WEATHER_API_APP_ID
 
