@@ -135,13 +135,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
                 .select(
                     new AssetQuery.Select().attributes(ConsoleAsset.CONSOLE_PROVIDERS.getName()))
                 .types(ConsoleAsset.class)
-                .attributes(
-                    new AttributePredicate(
-                        ConsoleAsset.CONSOLE_PROVIDERS,
-                        new ValueEmptyPredicate().negate(true),
-                        false,
-                        new NameValuePredicate.Path(
-                            PushNotificationMessage.TYPE, "data", "token"))))
+                .attributes(nonEmptyFcmToken()))
         .stream()
         .map(asset -> (ConsoleAsset) asset)
         .filter(PushNotificationHandler::isLinkedToFcmProvider)
@@ -190,6 +184,14 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
     }
 
     return true;
+  }
+
+  private static AttributePredicate nonEmptyFcmToken() {
+    return new AttributePredicate(
+        ConsoleAsset.CONSOLE_PROVIDERS,
+        new ValueEmptyPredicate().negate(true),
+        false,
+        new NameValuePredicate.Path(PushNotificationMessage.TYPE, "data", "token"));
   }
 
   @Override
@@ -273,13 +275,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
                 new AssetQuery()
                     .select(new AssetQuery.Select().excludeAttributes())
                     .types(ConsoleAsset.class)
-                    .attributes(
-                        new AttributePredicate(
-                            ConsoleAsset.CONSOLE_PROVIDERS,
-                            new ValueEmptyPredicate().negate(true),
-                            false,
-                            new NameValuePredicate.Path(
-                                PushNotificationMessage.TYPE, "data", "token")));
+                    .attributes(nonEmptyFcmToken());
 
             switch (targetType) {
               case REALM ->
@@ -401,6 +397,15 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
       AbstractNotificationMessage message)
       throws Exception {
 
+    Notification.TargetType targetType = target.getType();
+
+    if (targetType != Notification.TargetType.ASSET
+        && targetType != Notification.TargetType.CUSTOM) {
+      String msg = "Target type not supported: " + targetType;
+      LOG.warning(msg);
+      throw new Exception(msg);
+    }
+
     if (devMode && !valid) {
       // FCM not configured; log the notification instead of sending so the sent record is still
       // created
@@ -414,16 +419,7 @@ public class PushNotificationHandler extends RouteBuilder implements Notificatio
       return;
     }
 
-    Notification.TargetType targetType = target.getType();
     String targetId = target.getId();
-
-    if (targetType != Notification.TargetType.ASSET
-        && targetType != Notification.TargetType.CUSTOM) {
-      String msg = "Target type not supported: " + targetType;
-      LOG.warning(msg);
-      throw new Exception(msg);
-    }
-
     // Check this asset has an FCM token (i.e. it is registered for push notifications)
     String fcmToken = consoleFCMTokenMap.get(targetId);
 
