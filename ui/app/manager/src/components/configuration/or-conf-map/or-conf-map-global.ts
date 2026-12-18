@@ -18,7 +18,7 @@
  */
 import type { MapConfig } from "@openremote/model";
 import { InputType, type OrInputChangedEvent } from "@openremote/or-mwc-components/or-mwc-input";
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import { when } from "lit/directives/when.js";
@@ -118,7 +118,7 @@ export class OrConfMapGlobal extends OrElement {
 
   /* -------------- */
 
-  protected render() {
+  protected render(): TemplateResult {
     const isCustom = this.config.sources?.vector_tiles?.custom;
     const hasExternalSource = Object.keys(this.config.sources).length > 1;
     return html`

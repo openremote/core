@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type PropertyValues } from "lit";
+import { css, html, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import { ErrorObject } from "ajv";
@@ -210,7 +210,7 @@ export class OrJSONForms extends translate(i18next)(OrElement) implements OwnPro
     return coreAction;
   }
 
-  render() {
+  render(): TemplateResult {
     if (!this.contextValue) {
       return html``;
     }

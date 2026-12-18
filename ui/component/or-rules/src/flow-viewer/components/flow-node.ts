@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { type Node, type NodeInternal, NodeInternalBreakType } from "@openremote/model";
 import { IdentityDomLink } from "../node-structure";
@@ -105,7 +105,7 @@ export class FlowNode extends SelectableElement {
     this.dispatchEvent(new CustomEvent("updated"));
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (this.minimal) {
       this.style.background = `var(--${this.node.type!.toLowerCase()}-color)`;
     } else {

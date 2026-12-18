@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { customElement } from "lit/decorators.js";
-import { html, type LitElement } from "lit";
+import { html, type LitElement, type TemplateResult } from "lit";
 import { RadioButton } from "@vaadin/radio-group/vaadin-radio-button.js";
 import { registerStyles, css } from "@vaadin/vaadin-themable-mixin/register-styles.js";
 import type { OrVaadinComponent } from "./util";
@@ -127,7 +127,7 @@ export class OrVaadinRadioCard
     return "or-vaadin-radio-card";
   }
 
-  protected override render() {
+  protected override render(): TemplateResult {
     return html`
       <div part="radio" aria-hidden="true"></div>
       <slot name="icon"></slot>

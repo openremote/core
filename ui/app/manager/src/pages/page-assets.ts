@@ -45,7 +45,7 @@ import {
 } from "@openremote/or-asset-tree";
 import manager, { DefaultBoxShadow, Util } from "@openremote/core";
 import { type AppStateKeyed, Page, type PageProvider, router } from "@openremote/or-app";
-import { createSlice, type Store } from "@reduxjs/toolkit";
+import { createSlice, type Reducer, type Store } from "@reduxjs/toolkit";
 import { type OrVaadinDialog, showDialog } from "@openremote/or-vaadin-components/or-vaadin-dialog";
 import { type Asset, AssetEventCause, WellknownAssets } from "@openremote/model";
 import "@openremote/or-json-forms";
@@ -68,7 +68,7 @@ const pageAssetsSlice = createSlice({
   initialState: INITIAL_STATE,
   reducers: {},
 });
-export const pageAssetsReducer = pageAssetsSlice.reducer;
+export const pageAssetsReducer: Reducer<AssetsState> = pageAssetsSlice.reducer;
 
 export const PAGE_ASSETS_CONFIG_DEFAULT: PageAssetsConfig = {
   tree: {

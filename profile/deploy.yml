@@ -34,6 +34,10 @@ services:
   proxy:
     image: openremote/proxy:${PROXY_VERSION:-develop}
     restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 256m
     #    volumes:
     #      - proxy-data:/deployment
     environment:
@@ -118,6 +122,10 @@ services:
     image: openremote/manager:${MANAGER_VERSION:-latest}
     #    privileged: true # Needed for dbus access when using Bluetooth
     restart: always
+    deploy:
+      resources:
+        limits:
+          memory: ${OR_RAM:-1g}
     # Map any custom content into the /deployment dir:
     #   /deployment/manager/app - contains custom web content
     #   /deployment/manager/extensions - contains JARS to be loaded on the classpath
@@ -407,6 +415,10 @@ services:
   keycloak:
     image: openremote/keycloak:${KEYCLOAK_VERSION:-develop}
     restart: always
+    deploy:
+      resources:
+        limits:
+          memory: ${OR_KC_RAM:-768m}
     #volumes:
     #   Map custom themes for theme development
     #  - /path/to/theme/src/main/resources/theme/openremote:/opt/keycloak/themes/dev
@@ -467,21 +479,11 @@ services:
     image: openremote/postgresql:${POSTGRESQL_VERSION:-develop-slim}
     restart: always
     # RAM limits and PostgreSQL memory settings should be set appropriately for the expected load (see documentation)
-    shm_size: ${OR_DB_SHM:-156mb}
+    shm_size: 156m
     deploy:
       resources:
         limits:
-          memory: ${OR_DB_RAM:-512M}
-    command:
-      - postgres
-      - -c
-      - shared_buffers=${OR_DB_SHARED_BUFFERS:-128MB}
-      - -c
-      - effective_cache_size=${OR_DB_CACHE_SIZE:-384MB}
-      - -c
-      - maintenance_work_mem=${OR_DB_MAINTENANCE_WORK_MEM:-56MB}
-      - -c
-      - work_mem=${OR_DB_WORK_MEM:-4MB}
+          memory: ${OR_DB_RAM:-768m}
     # Docker volume for persistent storage of DB; can alternatively map to host
     #volumes:
     #  - postgresql-data:/var/lib/postgresql/data
@@ -503,12 +505,21 @@ services:
       # Terminates sessions left idle in a transaction for longer than this, as they prevent autovacuum removing dead
       # rows and cause table bloat (set to 0 to disable)
       POSTGRES_IDLE_IN_TRANSACTION_SESSION_TIMEOUT: ${POSTGRES_IDLE_IN_TRANSACTION_SESSION_TIMEOUT:-10min}
+      # Memory settings are sized from the memory limit; set any of these (with a unit) to override
+      #POSTGRES_SHARED_BUFFERS: 1GB
+      #POSTGRES_EFFECTIVE_CACHE_SIZE: 3GB
+      #POSTGRES_MAINTENANCE_WORK_MEM: 256MB
+      #POSTGRES_WORK_MEM: 16MB
 
   # Query Exporter - Prometheus metrics from PostgreSQL queries
   # Documentation: https://github.com/albertodonato/query-exporter
   query-exporter:
     image: adonato/query-exporter:${QUERY_EXPORTER_VERSION:-latest}
     restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 256m
     depends_on:
       postgresql:
         condition: service_healthy
@@ -533,15 +544,12 @@ services:
       POSTGRES_PASSWORD: ${OR_DB_PASSWORD:-postgres}
       QE_CONFIG: /deployment/query-exporter/config.yaml
 
-  # Map tile server
-  tileserver:
-    image: openremote/tileserver:${TILESERVER_VERSION:-latest}
-    restart: always
-    #ports:
-    #  - "8082:80" # Web server port
-
   sish:
     image: antoniomika/sish:${SISH_VERSION:-latest}
+    deploy:
+      resources:
+        limits:
+          memory: 128m
     depends_on:
       - proxy
     healthcheck:

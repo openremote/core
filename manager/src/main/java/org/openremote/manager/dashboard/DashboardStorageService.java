@@ -26,7 +26,6 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.apache.camel.builder.RouteBuilder;
-import org.hibernate.jpa.AvailableHints;
 import org.openremote.container.message.MessageBrokerService;
 import org.openremote.container.persistence.PersistenceService;
 import org.openremote.container.timer.TimerService;
@@ -130,12 +129,11 @@ public class DashboardStorageService extends RouteBuilder implements ContainerSe
     }
 
     return (Dashboard[])
-        persistenceService.doReturningTransaction(
+        persistenceService.doReadOnlyTransaction(
             (em) -> {
 
               // Create query object and apply parameters
               Query query = em.createNativeQuery(sql.toString(), Dashboard.class);
-              query.setHint(AvailableHints.HINT_READ_ONLY, true);
               parameters.forEach(query::setParameter);
 
               return query.getResultList().toArray(new Dashboard[0]);
