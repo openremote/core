@@ -161,6 +161,40 @@ ct("should round up a minimum that falls between two picker values", async ({ mo
   await expect.poll(() => values).toEqual([localTime(10, 31)]);
 });
 
+for (const readonly of [false, true]) {
+  ct(`should show a boolean formatted as a number as 1 or 0${readonly ? " when read-only" : ""}`, async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "boolean", value: true, format: { asNumber: true }, options: { readonly } },
+    });
+
+    // The boolean used to reach the number field as is, which then showed nothing for either value.
+    const numberField = component.getByRole("spinbutton", { name: "Attribute" });
+    await expect(numberField).toHaveValue("1");
+    await component.update({ props: { value: false } });
+    await expect(numberField).toHaveValue("0");
+  });
+}
+
+ct("should write back a boolean formatted as a number", async ({ mount }) => {
+  const values: unknown[] = [];
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "boolean", value: true, format: { asNumber: true } },
+    on: { "value-change": (value: unknown) => values.push(value) },
+  });
+
+  const numberField = component.getByRole("spinbutton", { name: "Attribute" });
+  await numberField.fill("2");
+  await numberField.press("Enter");
+  await numberField.fill("0");
+  await numberField.press("Enter");
+  await numberField.fill("1");
+  await numberField.press("Enter");
+
+  // Enter reports the value through both the submit and the change event. The field reports a string, and "0" used to
+  // be written back as true. The 2 is out of range, so it is not written at all.
+  await expect.poll(() => values).toEqual([false, false, true, true]);
+});
+
 ct("should keep a manually resizable text area at its min-rows height", async ({ mount }) => {
   const component = await mount(ValueInputProviderHarness, {
     props: {
