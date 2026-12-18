@@ -27,6 +27,7 @@ public class SetupTasks implements org.openremote.model.setup.SetupTasks {
 
   @Override
   public List<Setup> createTasks(Container container, String setupType, boolean keycloakEnabled) {
-    return List.of(new ManagerConfigTemplateSetup(container));
+    return List.of(
+        new ManagerConfigTemplateSetup(container), new ManagerManyAttributesSetup(container));
   }
 }

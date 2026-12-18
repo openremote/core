@@ -18,13 +18,28 @@
  */
 package org.openremote.setup.configtemplate.model;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import org.openremote.model.AssetModelProvider;
+import org.openremote.model.value.AttributeDescriptor;
 
-/** Adds the asset types of this source set to the asset model. */
+/**
+ * Adds the asset types of this source set to the asset model, and the attributes of {@link
+ * ManyAttributesAsset} to its asset type.
+ */
 public class ConfigTemplateAssetModelProvider implements AssetModelProvider {
 
   @Override
   public boolean useAutoScan() {
     return true;
+  }
+
+  @Override
+  public Map<String, Collection<AttributeDescriptor<?>>> getAttributeDescriptors() {
+    List<AttributeDescriptor<?>> descriptors = new ArrayList<>(ManyAttributesAsset.REQUIRED);
+    descriptors.addAll(ManyAttributesAsset.OPTIONAL);
+    return Map.of(ManyAttributesAsset.class.getSimpleName(), descriptors);
   }
 }
