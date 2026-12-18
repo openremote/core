@@ -2,8 +2,6 @@
   "name": "@openremote/manager",
   "version": "1.28.0-snapshot",
   "description": "OpenRemote Manager",
-  "author": "OpenRemote",
-  "license": "AGPL-3.0-or-later",
   "exports": {
     ".": "./build/lib/index.js",
     "./*": "./build/lib/*.js"
@@ -33,6 +31,9 @@
     "test": "npx tsc -p test && npx playwright test",
     "prepack": "npx tsc -b"
   },
+  "author": "OpenRemote",
+  "repository": "https://github.com/openremote/core",
+  "license": "AGPL-3.0-or-later",
   "dependencies": {
     "@lit/task": "^1.0.3",
     "@material/data-table": "^9.0.0",

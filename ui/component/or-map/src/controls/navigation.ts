@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, state } from "lit/decorators.js";
 import type { Map as MapGL } from "maplibre-gl";
@@ -69,7 +69,7 @@ export class OrMapNavigation extends OrElement {
     this._map?.off("rotate", this._onRotate);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       <or-vaadin-button theme="icon" title="${i18next.t("mapPage.zoomIn")}" @click="${() => this._map?.zoomIn()}">
         <or-icon icon="mdi:plus"></or-icon>

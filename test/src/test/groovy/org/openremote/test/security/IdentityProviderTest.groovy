@@ -18,9 +18,19 @@
  */
 package org.openremote.test.security
 
+import groovy.json.JsonSlurper
+import org.keycloak.admin.client.CreatedResponseUtil
+import org.keycloak.admin.client.Keycloak
+import org.keycloak.admin.client.resource.ClientResource
 import org.keycloak.admin.client.resource.IdentityProviderResource
 import org.keycloak.admin.client.resource.IdentityProvidersResource
+import org.keycloak.representations.idm.ClientRepresentation
+import org.keycloak.representations.idm.CredentialRepresentation
 import org.keycloak.representations.idm.IdentityProviderMapperRepresentation
+import org.keycloak.representations.idm.ProtocolMapperRepresentation
+import org.keycloak.representations.idm.RealmRepresentation
+import org.keycloak.representations.idm.RoleRepresentation
+import org.keycloak.representations.idm.UserRepresentation
 import org.openremote.manager.security.ManagerIdentityService
 import org.openremote.manager.security.ManagerKeycloakIdentityProvider
 import org.openremote.model.Constants
@@ -30,7 +40,14 @@ import org.openremote.test.ManagerContainerTrait
 import spock.lang.Shared
 import spock.lang.Specification
 
+import static org.openremote.container.security.IdentityProvider.OR_ADMIN_PASSWORD
+import static org.openremote.container.security.IdentityProvider.OR_ADMIN_PASSWORD_DEFAULT
+import static org.openremote.container.security.keycloak.KeycloakIdentityProvider.*
+
 class IdentityProviderTest extends Specification implements ManagerContainerTrait {
+
+  private static final String ROLE_RESTORER = "openremote-master-token-role-restorer"
+  private static final String ROLE_FILTER = "openremote-master-token-role-filter"
 
   @Shared
   static ManagerKeycloakIdentityProvider identityProvider
@@ -85,6 +102,169 @@ class IdentityProviderTest extends Specification implements ManagerContainerTrai
 
     and: "the realm cannot be retrieved"
     identityProvider.getRealm(realmName) == null
+  }
+
+  def "Master OpenRemote access tokens stay compact and retain custom client roles"() {
+    def suffix = UUID.randomUUID().toString()
+    String beforeUpgradeClient = "reports-$suffix"
+    String afterUpgradeClient = "analytics-$suffix"
+    def createdRealms = []
+    def createdClients = []
+    def filterRemoved = false
+    Keycloak tokenClient
+    def realms = identityProvider.getRealms { it }
+    def master = realms.realm(Constants.MASTER_REALM)
+    def client = master.clients().get(master.clients().findByClientId(Constants.KEYCLOAK_CLIENT_ID).first().id)
+    def admin = master.users().get(master.users().search(Constants.MASTER_REALM_ADMIN_USER, true).first().id)
+
+    expect: "clean setup attaches the filter and keeps the stock scope"
+    client.protocolMappers.mappers.count { it.protocolMapper == ROLE_FILTER } == 1
+    client.protocolMappers.mappers.count { it.protocolMapper == ROLE_RESTORER } == 1
+    client.protocolMappers.mappers.find {
+      it.protocolMapper == ROLE_FILTER
+    }.config["lightweight.claim"] == "true"
+    client.defaultClientScopes.any { it.name == "roles" }
+
+    when: "an existing installation still issues unfiltered tokens"
+    def filter = client.protocolMappers.mappers.find { it.protocolMapper == ROLE_FILTER }
+    client.protocolMappers.delete(filter.id)
+    filterRemoved = true
+    grantCustomClientRole(master, admin, beforeUpgradeClient, createdClients)
+    String firstRealm = "token-growth-first-$suffix"
+    realms.create(new RealmRepresentation(realm: firstRealm, enabled: true))
+    createdRealms << firstRealm
+    def unfiltered = jwtClaims(masterAccessToken())
+
+    then:
+    unfiltered.resource_access[beforeUpgradeClient].roles.contains("viewer")
+    (unfiltered.aud as List).contains(beforeUpgradeClient)
+    unfiltered.resource_access.containsKey("${firstRealm}-realm".toString())
+    (unfiltered.aud as List).contains("${firstRealm}-realm".toString())
+
+    when: "the Manager configures the filter on upgrade and retries at startup"
+    identityProvider.configureMasterAccessTokenMapper()
+    identityProvider.configureMasterAccessTokenMapper()
+    grantCustomClientRole(master, admin, afterUpgradeClient, createdClients)
+    tokenClient = masterTokenClient()
+    def before = tokenClient.tokenManager().getAccessToken().token
+    def beforeClaims = jwtClaims(before)
+
+    then:
+    client.protocolMappers.mappers.count { it.protocolMapper == ROLE_FILTER } == 1
+    client.protocolMappers.mappers.count { it.protocolMapper == ROLE_RESTORER } == 1
+    client.protocolMappers.mappers.find {
+      it.protocolMapper == ROLE_FILTER
+    }.config["lightweight.claim"] == "true"
+    client.defaultClientScopes.any { it.name == "roles" }
+    beforeClaims.realm_access.roles.contains(Constants.SUPER_USER_REALM_ROLE)
+    beforeClaims.resource_access.openremote.roles.contains(ClientRole.READ_ASSETS.value)
+    [beforeUpgradeClient, afterUpgradeClient].every {
+      beforeClaims.resource_access[it].roles.contains("viewer") && (beforeClaims.aud as List).contains(it)
+    }
+    !beforeClaims.resource_access.containsKey("${firstRealm}-realm".toString())
+    !(beforeClaims.aud as List).contains("${firstRealm}-realm".toString())
+
+    when: "more realms are added and the session refreshes"
+    (1..3).each {
+      String name = "token-growth-$it-$suffix"
+      realms.create(new RealmRepresentation(realm: name, enabled: true))
+      createdRealms << name
+    }
+    def refreshed = tokenClient.tokenManager().refreshToken().token
+    def afterClaims = jwtClaims(refreshed)
+
+    then:
+    (afterClaims.realm_access.roles as Set) == (beforeClaims.realm_access.roles as Set)
+    (afterClaims.aud as Set) == (beforeClaims.aud as Set)
+    afterClaims.resource_access == beforeClaims.resource_access
+    refreshed.length() == before.length()
+
+    cleanup:
+    tokenClient?.close()
+    if (filterRemoved) {
+      identityProvider.configureMasterAccessTokenMapper()
+    }
+    createdClients.each { master.clients().get(it).remove() }
+    createdRealms.each { realms.realm(it).remove() }
+  }
+
+  def "Mapper-supplied account roles retain their audience in master OpenRemote tokens"() {
+    def username = "token-account-${UUID.randomUUID()}"
+    def password = UUID.randomUUID().toString()
+    def master = identityProvider.getRealms { it.realm(Constants.MASTER_REALM) }
+    def client = master.clients().get(master.clients().findByClientId(Constants.KEYCLOAK_CLIENT_ID).first().id)
+    String userId
+    String mapperId
+
+    when: "a temporary user has no assigned account roles"
+    def account = new UserRepresentation(username: username, firstName: "Token", lastName: "Test",
+    email: "$username@example.com", emailVerified: true, enabled: true, requiredActions: [],
+    credentials: [
+      new CredentialRepresentation(type: CredentialRepresentation.PASSWORD,
+      value: password, temporary: false)
+    ])
+    master.users().create(account).withCloseable { userId = CreatedResponseUtil.getCreatedId(it) }
+    def realmRoles = master.users().get(userId).roles().realmLevel()
+    realmRoles.remove(realmRoles.listAll())
+    def beforeClaims = jwtClaims(masterTokenClient(username, password).withCloseable {
+      it.tokenManager().grantToken().token
+    })
+
+    then:
+    beforeClaims.resource_access?.account == null
+    beforeClaims.aud != "account"
+
+    when: "Keycloak hardcodes the account role into the token"
+    def mapper = new ProtocolMapperRepresentation(name: username, protocol: "openid-connect",
+    protocolMapper: "oidc-hardcoded-role-mapper", config: [role: "account.view-profile"])
+    client.protocolMappers.createMapper(mapper).withCloseable {
+      mapperId = CreatedResponseUtil.getCreatedId(it)
+    }
+    def claims = jwtClaims(masterTokenClient(username, password).withCloseable {
+      it.tokenManager().grantToken().token
+    })
+
+    then:
+    claims.resource_access.account.roles.contains("view-profile")
+    claims.aud == "account"
+
+    cleanup:
+    if (mapperId != null) {
+      client.protocolMappers.delete(mapperId)
+    }
+    if (userId != null) {
+      master.users().get(userId).remove()
+    }
+  }
+
+  private static void grantCustomClientRole(def master, def user, String clientId, List<String> createdClients) {
+    String id
+    master.clients().create(new ClientRepresentation(clientId: clientId, protocol: "openid-connect", enabled: true))
+    .withCloseable {
+      id = CreatedResponseUtil.getCreatedId(it)
+      createdClients << id
+    }
+    ClientResource client = master.clients().get(id)
+    client.roles().create(new RoleRepresentation(name: "viewer"))
+    user.roles().clientLevel(id).add([client.roles().get("viewer").toRepresentation()])
+  }
+
+  private String masterAccessToken() {
+    masterTokenClient().withCloseable { it.tokenManager().grantToken().token }
+  }
+
+  private Keycloak masterTokenClient(String username = Constants.MASTER_REALM_ADMIN_USER,
+          String password = defaultConfig().getOrDefault(OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)) {
+    def config = defaultConfig()
+    def host = config.getOrDefault(OR_KEYCLOAK_HOST, OR_KEYCLOAK_HOST_DEFAULT)
+    def port = config.getOrDefault(OR_KEYCLOAK_PORT, OR_KEYCLOAK_PORT_DEFAULT.toString())
+    def path = config.getOrDefault(OR_KEYCLOAK_PATH, OR_KEYCLOAK_PATH_DEFAULT)
+    def serverUrl = "http://$host:$port/${path.replaceFirst('^/+', '')}"
+    Keycloak.getInstance(serverUrl, Constants.MASTER_REALM, username, password, Constants.KEYCLOAK_CLIENT_ID)
+  }
+
+  private static Map jwtClaims(String token) {
+    new JsonSlurper().parse(Base64.urlDecoder.decode(token.split("\\.")[1])) as Map
   }
 
   def "Configure Keycloak chaining"() {

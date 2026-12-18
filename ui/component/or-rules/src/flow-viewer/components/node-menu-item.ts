@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import { type Node, NodeType } from "@openremote/model";
@@ -80,7 +80,7 @@ export class NodeMenuItem extends translate(i18next)(OrElement) {
     `;
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     switch (this.node.type) {
       case NodeType.INPUT:
         this.classList.add("input-node");

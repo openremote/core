@@ -130,7 +130,7 @@ public class ProvisioningService extends RouteBuilder implements ContainerServic
 
   protected void updateProvisioningConfigs() {
     provisioningConfigs =
-        persistenceService.doReturningTransaction(
+        persistenceService.doReadOnlyTransaction(
             entityManager ->
                 entityManager
                     .createQuery(

@@ -25,7 +25,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
-import java.util.Objects;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.openremote.model.util.HibernateUniqueIdentifierType;
@@ -153,24 +152,5 @@ public class Dashboard {
 
   public DashboardTemplate getTemplate() {
     return this.template;
-  }
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof Dashboard dashboard)) return false;
-    return Objects.equals(id, dashboard.id)
-        && Objects.equals(createdOn, dashboard.createdOn)
-        && Objects.equals(realm, dashboard.realm)
-        && Objects.equals(version, dashboard.version)
-        && Objects.equals(ownerId, dashboard.ownerId)
-        && access == dashboard.access
-        && Objects.equals(displayName, dashboard.displayName)
-        && Objects.equals(template, dashboard.template);
-  }
-
-  @Override
-  public int hashCode() {
-    return Objects.hash(id, createdOn, realm, version, ownerId, access, displayName, template);
   }
 }

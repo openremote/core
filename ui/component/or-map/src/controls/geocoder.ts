@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import { type Map as MapGL, Marker } from "maplibre-gl";
@@ -135,7 +135,7 @@ export class OrMapGeocoder extends OrElement {
     this._map = map;
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (this._collapsed) {
       return html`
         <or-vaadin-button theme="icon" .title="${i18next.t("mapPage.searchLocation")}" @click="${this._expand}">

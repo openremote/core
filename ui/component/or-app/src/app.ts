@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { createSlice, type PayloadAction, type Reducer } from "@reduxjs/toolkit";
 
 export interface AppState {
   page: string;
@@ -94,4 +94,4 @@ const appSlice = createSlice({
 });
 
 export const { updatePage, updateDrawer, scrollToTop, updateRealm, setOffline, setVisibility } = appSlice.actions;
-export const appReducer = appSlice.reducer;
+export const appReducer: Reducer<AppState> = appSlice.reducer;

@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { customElement } from "lit/decorators.js";
-import { html, type LitElement } from "lit";
+import { html, type LitElement, type TemplateResult } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
 import { Tabs } from "@vaadin/tabs/vaadin-tabs.js";
 import { registerStyles, css } from "@vaadin/vaadin-themable-mixin/register-styles.js";
@@ -148,7 +148,7 @@ export class OrVaadinTabs extends (Tabs as new () => Tabs & LitElement) implemen
     return "or-vaadin-tabs";
   }
 
-  protected override render() {
+  protected override render(): TemplateResult {
     const items = this.items ?? [];
     const visible = items.filter((item) => !(item as HTMLElement).hidden);
     const selected = this.selected == null ? undefined : items[this.selected];

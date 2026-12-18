@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html } from "lit";
+import { html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query } from "lit/decorators.js";
 import type { AssetDescriptor, AttributePredicate, AssetQuery, RadialGeofencePredicate } from "@openremote/model";
@@ -93,7 +93,7 @@ export class OrRuleRadialModal extends translate(i18next)(OrElement) {
     this.requestUpdate();
   }
 
-  getDialogHTML(value: RadialGeofencePredicate) {
+  getDialogHTML(value: RadialGeofencePredicate): TemplateResult {
     return html` <div style="display:grid">
       <or-map class="or-map" type="VECTOR" style="border: 1px solid #d5d5d5; aspect-ratio: 1/1;">
         <or-map-marker
@@ -143,7 +143,7 @@ export class OrRuleRadialModal extends translate(i18next)(OrElement) {
     </div>`;
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (!this.attributePredicate) return html``;
     if (!this.query) return html``;
 

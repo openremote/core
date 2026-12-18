@@ -255,8 +255,6 @@ jobs:
     uses: "./.github/workflows/publish-npm.yml"
     with:
       tag: ${{ needs.install-dist.outputs.npmTag }}
-    secrets:
-      NPM_AUTH_TOKEN: ${{ secrets._TEMP_NPM_AUTH_TOKEN }}
 
   extensions:
     name: Extensions

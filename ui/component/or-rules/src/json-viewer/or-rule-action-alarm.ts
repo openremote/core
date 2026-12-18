@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query } from "lit/decorators.js";
 import type { ActionType, RulesConfig } from "../index";
@@ -88,7 +88,7 @@ export class OrRuleActionAlarm extends OrElement {
     this._loadedUsers = usersResponse.data.filter((user) => user.enabled && !user.serviceAccount);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (!this.action.alarm || !this.action.alarm.title) {
       return html``;
     }

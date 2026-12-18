@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type PropertyValues } from "lit";
+import { css, html, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import "./or-loading-indicator";
@@ -227,7 +227,7 @@ export class OrIframe extends OrElement {
     }
   }
 
-  render() {
+  render(): TemplateResult {
     return html`
       <div class="wrapper">
         ${this.loading ? html`<or-loading-indicator></or-loading-indicator>` : html``}
