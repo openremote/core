@@ -32,6 +32,7 @@ public interface ProtocolPredictedDatapointService extends ContainerService {
 
   void updateValue(String assetId, String attributeName, Object value, LocalDateTime timestamp);
 
+  /** Upserts the values, so a later value for the same timestamp replaces an earlier one. */
   void updateValues(
       String assetId, String attributeName, List<ValueDatapoint<?>> valuesAndTimestamps);
 
