@@ -10,6 +10,11 @@ tasks.register('npmBuild', Exec) {
   commandLine npmCommand("yarn"), "run", "build"
 }
 
+tasks.register('npmTest', Exec) {
+  dependsOn getYarnInstallTask()
+  commandLine npmCommand("yarn"), "run", "test"
+}
+
 tasks.register('prepareUi') {
   dependsOn clean, npmAnalyze, npmPrepare
 }
