@@ -147,24 +147,22 @@ jobs:
           import json
 
           # Overlay all inputs and secrets onto this jobs outputs
-          callerInputs = os.getenv("CALLER_INPUTS")
           inputs = os.getenv("INPUTS")
-          eventName = os.getenv("GITHUB_EVENT_NAME")
 
           if inputs is not None and inputs != '':
             inputs = json.loads(inputs)
-          if eventName == 'workflow_call' and callerInputs is not None and callerInputs != 'null':
-            os.system(f"echo 'Processing caller inputs'")
-            inputs = json.loads(callerInputs)
 
-          if inputs is not None and 'INPUTS' in inputs:
+          if isinstance(inputs, dict) and 'INPUTS' in inputs:
             os.system("echo 'Processing inputs from caller'")
-            inputs = json.loads(inputs['INPUTS'])
+            inputs = json.loads(inputs['INPUTS'] or 'null')
 
           # Iterate over inputs and assign them as outputs on this step
 
-          if inputs is not None and inputs != 'null':
+          if isinstance(inputs, dict):
             for key, value in inputs.items():
+              # Output booleans and numbers as JSON, e.g. 'true' rather than 'True'
+              if not isinstance(value, str):
+                value = json.dumps(value)
               os.system(f"echo 'Outputting input: {key}'")
               lines = len(value.split("\n"))
               if lines > 1:
@@ -172,8 +170,7 @@ jobs:
               else:
                   os.system(f"echo '{key}={value}' >> $GITHUB_OUTPUT")
         env:
-          CALLER_INPUTS: ${{ inputs.INPUTS }}
-          INPUTS: ${{ toJSON(github.event.inputs) }}
+          INPUTS: ${{ inputs.INPUTS }}
 
       - name: Public IP
         id: ip-address
