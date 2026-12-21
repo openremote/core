@@ -37,3 +37,13 @@ export const invalidAsset: Asset = {
   type: "ThingAsset",
   attributes: { ...commonAttrs, invalid: { name: "invalid", type: "integer" } },
 };
+export const formattedAsset: Asset = {
+  id: "formattedAsset",
+  name: "Thing",
+  realm: "master",
+  type: "ThingAsset",
+  attributes: {
+    ...commonAttrs,
+    power: { name: "power", type: "number", value: 12.34567, meta: { format: { maximumFractionDigits: 2 } } },
+  },
+};

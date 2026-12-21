@@ -177,3 +177,261 @@ ct("should keep a manually resizable text area at its min-rows height", async ({
   await expect(textArea).toHaveAttribute("rows", "5");
   await expect.poll(() => textArea.evaluate((el: HTMLTextAreaElement) => el.scrollHeight > el.clientHeight)).toBe(true);
 });
+
+ct.describe("Number format", () => {
+  const FORMATS = [
+    {
+      name: "fraction digits",
+      value: 12.34567,
+      format: { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+      shown: "12.35",
+    },
+    { name: "maximum significant digits", value: 12.34567, format: { maximumSignificantDigits: 4 }, shown: "12.35" },
+    { name: "minimum significant digits", value: 12.3, format: { minimumSignificantDigits: 5 }, shown: "12.300" },
+    // Intl.NumberFormat lets significant digits take precedence over fraction digits.
+    {
+      name: "significant and fraction digits",
+      value: 12.34567,
+      format: { maximumFractionDigits: 0, maximumSignificantDigits: 4 },
+      shown: "12.35",
+    },
+    { name: "minimum integer digits", value: 1.5, format: { minimumIntegerDigits: 3 }, shown: "001.5" },
+    { name: "grouping", value: 1234.5, format: { maximumFractionDigits: 1 }, shown: "1,234.5" },
+    { name: "no grouping", value: 1234.56, format: { maximumFractionDigits: 1, useGrouping: false }, shown: "1234.6" },
+    // A format without fraction or significant digits shows up to 20 fraction digits instead of Intl's default of 3.
+    { name: "resolution", value: 0.00012, format: { resolution: 0.00001 }, shown: "0.00012" },
+    { name: "grouping option", value: 51.441642, format: { useGrouping: false }, shown: "51.441642" },
+  ];
+
+  for (const { name, value, format, shown } of FORMATS) {
+    ct(`should show the value with the ${name} of the format`, async ({ mount }) => {
+      const component = await mount(ValueInputProviderHarness, { props: { valueType: "number", value, format } });
+
+      // The format used to be ignored, showing the value at full precision.
+      await expect(component.getByLabel("Attribute")).toHaveValue(shown);
+    });
+  }
+
+  ct("should show the full precision value while editing", async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 12.34567, format: { maximumFractionDigits: 2 } },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await expect(input).toHaveValue("12.35");
+    await input.focus();
+    await expect(input).toHaveValue("12.34567");
+    await input.blur();
+    await expect(input).toHaveValue("12.35");
+  });
+
+  ct("should keep showing the formatted value of a read-only field", async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: {
+        valueType: "number",
+        value: 12.34567,
+        format: { maximumFractionDigits: 2 },
+        options: { readonly: true },
+      },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await expect(input).toHaveValue("12.35");
+    await input.focus();
+    await expect(input).toHaveValue("12.35");
+  });
+
+  ct("should format an updated value and an updated format", async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 12.34567, format: { maximumFractionDigits: 2 } },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await component.update({ props: { value: 3.14159 } });
+    await expect(input).toHaveValue("3.14");
+    await component.update({ props: { format: { maximumFractionDigits: 3 } } });
+    await expect(input).toHaveValue("3.142");
+  });
+
+  ct("should write back the full precision value when Enter is pressed without an edit", async ({ mount }) => {
+    const values: unknown[] = [];
+    const component = await mount(ValueInputProviderHarness, {
+      props: {
+        valueType: "number",
+        value: 1240.006,
+        format: { maximumFractionDigits: 2 },
+        constraints: [{ type: "max", max: 1240.006 }],
+      },
+      on: { "value-change": (value: unknown) => values.push(value) },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await expect(input).toHaveValue("1,240.01");
+    await input.press("Enter");
+
+    // In the legacy or-mwc-input the input held the formatted value, so 1240.01 was written back and failed the maximum.
+    await expect.poll(() => values).toEqual(["1240.006"]);
+  });
+
+  ct("should validate the value against the bounds at full precision", async ({ mount }) => {
+    const values: unknown[] = [];
+    const component = await mount(ValueInputProviderHarness, {
+      props: {
+        valueType: "number",
+        value: 1240.006,
+        format: { maximumFractionDigits: 2 },
+        constraints: [{ type: "max", max: 1240.006 }],
+      },
+      on: { "value-change": (value: unknown) => values.push(value) },
+    });
+
+    const input = component.getByLabel("Attribute");
+    // Focus first so the field holds its raw value before fill replaces it.
+    await input.focus();
+    await input.fill("1240.008");
+    await input.press("Enter");
+    await input.blur();
+    await expect(input).toHaveValue("1,240.01");
+
+    // In the legacy or-mwc-input the maximum was rounded with the value, which allowed 1240.008 as 1240.01.
+    expect(await component.locator("or-vaadin-input").evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(
+      false
+    );
+    expect(values).toEqual([]);
+  });
+
+  ct("should write back an edited value when the field is left", async ({ mount }) => {
+    const values: unknown[] = [];
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 12.34567, format: { maximumFractionDigits: 2 } },
+      on: { "value-change": (value: unknown) => values.push(value) },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await input.focus();
+    await input.fill("5.678");
+    await input.blur();
+    await expect(input).toHaveValue("5.68");
+
+    await expect.poll(() => values).toEqual(["5.678"]);
+  });
+
+  ct("should replace the value when typing after tabbing into the field", async ({ mount, page }) => {
+    const values: unknown[] = [];
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 12.34567, format: { maximumFractionDigits: 2 } },
+      on: { "value-change": (value: unknown) => values.push(value) },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await expect(input).toHaveValue("12.35");
+    await page.keyboard.press("Tab");
+    await expect(input).toBeFocused();
+    await page.keyboard.type("7");
+    await input.blur();
+
+    // The select-all of keyboard focus has to survive the switch to the number input, so the typed digit replaces the value.
+    await expect.poll(() => values).toEqual(["7"]);
+  });
+
+  ct("should keep the value when the field is left without an edit", async ({ mount }) => {
+    const values: unknown[] = [];
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 12.34567, format: { maximumFractionDigits: 2 } },
+      on: { "value-change": (value: unknown) => values.push(value) },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await input.focus();
+    await expect(input).toHaveValue("12.34567");
+    await input.blur();
+    await expect(input).toHaveValue("12.35");
+
+    expect(values).toEqual([]);
+  });
+
+  ct("should keep showing the formatted value when an invalid value is left", async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: {
+        valueType: "number",
+        value: 1240.006,
+        format: { maximumFractionDigits: 2 },
+        constraints: [{ type: "max", max: 1240.006 }],
+      },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await input.focus();
+    await input.fill("1240.008");
+    await input.blur();
+
+    await expect(component.locator("or-vaadin-number-field")).toHaveAttribute("invalid");
+    await expect(input).toHaveValue("1,240.01");
+  });
+
+  ct("should keep showing the formatted value when the field is marked invalid", async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 1234.5678, format: { maximumFractionDigits: 2 } },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await expect(input).toHaveValue("1,234.57");
+    await component
+      .locator("or-vaadin-number-field")
+      .evaluate((el: HTMLElement & { invalid: boolean }) => (el.invalid = true));
+
+    // Vaadin reset the input to a number input when the field turned invalid, which cannot show the formatted value.
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(input).toHaveValue("1,234.57");
+  });
+
+  ct("should keep the number input when the format cannot be applied", async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: {
+        valueType: "number",
+        value: 5,
+        format: { minimumFractionDigits: 3, maximumFractionDigits: 1 },
+        constraints: [{ type: "max", max: 10 }],
+      },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await expect(input).toHaveValue("5");
+    // A format that throws has to leave the number input in place, since a text input ignores the bounds.
+    await expect(input).toHaveAttribute("type", "number");
+    await input.fill("12");
+    await input.blur();
+
+    expect(await component.locator("or-vaadin-input").evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(
+      false
+    );
+  });
+
+  ct("should step by the resolution independently of the shown precision", async ({ mount }) => {
+    const values: unknown[] = [];
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 2.5, format: { resolution: 0.25, maximumFractionDigits: 0 } },
+      on: { "value-change": (value: unknown) => values.push(value) },
+    });
+
+    const input = component.getByLabel("Attribute");
+    await expect(input).toHaveValue("3");
+    await input.press("ArrowUp");
+    await expect(input).toHaveValue("2.75");
+
+    await expect.poll(() => values).toEqual(["2.75"]);
+  });
+});
+
+ct.describe("Number format in another language", () => {
+  // The shared formatter uses the app language, which falls back to the browser locale when none is set.
+  ct.use({ locale: "nl-NL" });
+
+  ct("should show the value with the separators of the language", async ({ mount }) => {
+    const component = await mount(ValueInputProviderHarness, {
+      props: { valueType: "number", value: 1234.5678, format: { maximumFractionDigits: 2 } },
+    });
+
+    await expect(component.getByLabel("Attribute")).toHaveValue("1.234,57");
+  });
+});
