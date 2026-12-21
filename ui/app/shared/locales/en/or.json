@@ -1367,6 +1367,7 @@
     "overwriteWarning": "You are about to import the following attribute configuration data. This will overwrite existing metadata for matched attributes in your current draft.",
     "matchedAttributes": "Matched attributes",
     "optionalAttributes": "Add optional attributes that are currently not in your asset instance.",
+    "valueRequiredAttributes": "Optional attributes that need a value before they can be added (these will not be imported)",
     "skippedAttributes": "Attribute name or type not found (these will not be imported)",
     "back": "Back",
     "next": "Next",

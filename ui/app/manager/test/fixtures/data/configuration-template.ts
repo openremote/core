@@ -88,7 +88,10 @@ export const lightTemplate = {
   },
 };
 
-/** A hand edited template with an attribute that a light misses and one of another value type. */
+/**
+ * A hand edited template with an attribute that a light misses, one of another value type and an optional one whose
+ * constraint rejects it without a value.
+ */
 export const partlyImportableTemplate = {
   version: 1,
   assetType: "LightAsset",
@@ -96,6 +99,7 @@ export const partlyImportableTemplate = {
     brightness: { type: "positiveInteger", meta: { label: "Dimmer" } },
     colourTemperature: { type: "text", meta: { label: "White tone" } },
     dimLevel: { type: "number", meta: { label: "Dim level" } },
+    model: { type: "text", meta: { label: "Model number", constraints: [{ type: "notBlank" }] } },
   },
 };
 

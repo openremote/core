@@ -393,7 +393,7 @@ public interface AssetResource {
       operationId = "previewConfigurationTemplateImport",
       summary = "Preview a configuration template import",
       description =
-          "Validates the document, matches its attributes against the draft by name and type, and returns the compatibility report together with the draft attributes holding the imported metadata. Optional attributes of the asset type that the draft lacks are added with the imported metadata, for the client to keep or leave out. Metadata that grants access or links attributes is ignored, and the draft keeps its own. Nothing is stored; the client applies the patch after the user confirms.")
+          "Validates the document, matches its attributes against the draft by name and type, and returns the compatibility report together with the draft attributes holding the imported metadata. Optional attributes of the asset type that the draft lacks are returned apart from the patched attributes, for the client to add. Metadata that grants access or links attributes is ignored, and the draft keeps its own. Nothing is stored; the client applies the patch after the user confirms.")
   @OpenApiResponses.Ok
   @OpenApiResponses.Authenticated
   @ApiResponse(

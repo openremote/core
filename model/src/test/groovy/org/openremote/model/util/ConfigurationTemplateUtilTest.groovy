@@ -19,6 +19,7 @@
 package org.openremote.model.util
 
 import org.openremote.model.asset.ConfigurationTemplate
+import org.openremote.model.asset.ConfigurationTemplateImportPreview
 import org.openremote.model.asset.impl.RoomAsset
 import org.openremote.model.asset.impl.ThingAsset
 import org.openremote.model.asset.impl.WeatherAsset
@@ -264,7 +265,7 @@ class ConfigurationTemplateUtilTest extends Specification {
     !preview.patchedAttributes.has("humidity")
   }
 
-  def "an optional attribute that the asset lacks is added with the imported metadata"() {
+  def "an optional attribute that the asset lacks is offered with the imported metadata"() {
     given: "a weather asset without its optional atmospheric pressure"
     def asset = weatherAsset([temperature: attribute("temperature", ValueType.NUMBER, [(MetaItemType.LABEL.name): "Temperature"])])
 
@@ -277,19 +278,24 @@ class ConfigurationTemplateUtilTest extends Specification {
     then: "the atmospheric pressure is reported as optional rather than missing"
     preview.failure == null
     preview.importableAttributes*.name == ["temperature"]
-    preview.optionalAttributes*.name == ["atmosphericPressure"]
+    preview.optionalAttributes.keySet() == ["atmosphericPressure"] as Set
     !preview.missingAttributes
 
-    and: "it is added with the type of the asset type and no value"
-    def added = preview.patchedAttributes.get("atmosphericPressure").get()
-    added.type == ValueType.POSITIVE_NUMBER
-    added.value.isEmpty()
+    and: "it has the type of the asset type and no value"
+    def offered = preview.optionalAttributes.atmosphericPressure
+    offered.type == ValueType.POSITIVE_NUMBER
+    offered.value.isEmpty()
 
     and: "the imported metadata replaces that of the asset type, without the access metadata of the document"
-    added.meta.keySet() == [MetaItemType.LABEL.name] as Set
+    offered.meta.keySet() == [MetaItemType.LABEL.name] as Set
 
-    and: "the asset itself is not modified"
+    and: "adding it is up to the client"
+    !preview.patchedAttributes.has("atmosphericPressure")
     !asset.hasAttribute("atmosphericPressure")
+
+    and: "it survives the JSON that the client gets"
+    def received = ValueUtil.JSON.readValue(ValueUtil.JSON.writeValueAsString(preview), ConfigurationTemplateImportPreview)
+    received.optionalAttributes.atmosphericPressure == offered
   }
 
   def "a document holding only optional attributes that the asset lacks can be imported"() {
@@ -301,11 +307,10 @@ class ConfigurationTemplateUtilTest extends Specification {
       model: '{"type": "text", "meta": {"label": "Model number"}}'
     ]))
 
-    then: "the model is added, although no attribute of the asset matches"
+    then: "the model is offered, although no attribute of the asset matches"
     preview.failure == null
     !preview.importableAttributes
-    preview.optionalAttributes*.name == ["model"]
-    preview.patchedAttributes.get("model").get().getMetaValue(MetaItemType.LABEL).orElse(null) == "Model number"
+    preview.optionalAttributes.model.getMetaValue(MetaItemType.LABEL).orElse(null) == "Model number"
   }
 
   def "an optional attribute of another type is skipped and reported as a type mismatch"() {
@@ -318,15 +323,35 @@ class ConfigurationTemplateUtilTest extends Specification {
       atmosphericPressure: '{"type": "number", "meta": {"label": "Pressure"}}'
     ]))
 
-    then: "the mismatch with the type of the asset type is reported and the attribute is not added"
+    then: "the mismatch with the type of the asset type is reported and the attribute is not offered"
     preview.typeMismatches*.name == ["atmosphericPressure"]
     preview.typeMismatches*.importedType == [ValueType.NUMBER.name]
     preview.typeMismatches*.targetType == [ValueType.POSITIVE_NUMBER.name]
     !preview.optionalAttributes
-    !preview.patchedAttributes.has("atmosphericPressure")
   }
 
-  def "constraints that an added optional attribute without a value breaks reject the import"() {
+  def "an optional attribute that a #constraint constraint rejects without a value is skipped on its own"() {
+    given: "a weather asset without its optional manufacturer and model"
+    def asset = weatherAsset([temperature: attribute("temperature", ValueType.NUMBER, [(MetaItemType.LABEL.name): "Temperature"])])
+
+    when: "a document holding the temperature, the manufacturer and a constrained model is previewed"
+    def preview = ConfigurationTemplateUtil.preview(asset, document(WeatherAsset.DESCRIPTOR.name, [
+      temperature : '{"type": "number", "meta": {"label": "Imported"}}',
+      manufacturer: '{"type": "text", "meta": {"label": "Brand"}}',
+      model       : """{"type": "text", "meta": {"constraints": [{"type": "${constraint}"}]}}"""
+    ]))
+
+    then: "the model is reported as needing a value, and the others can still be imported"
+    preview.failure == null
+    preview.valueRequiredAttributes*.name == ["model"]
+    preview.importableAttributes*.name == ["temperature"]
+    preview.optionalAttributes.keySet() == ["manufacturer"] as Set
+
+    where:
+    constraint << ["notNull", "notBlank", "notEmpty"]
+  }
+
+  def "a document holding only optional attributes that need a value is rejected"() {
     given: "an asset without its optional model"
     def asset = weatherAsset()
 
@@ -335,9 +360,9 @@ class ConfigurationTemplateUtilTest extends Specification {
       model: '{"type": "text", "meta": {"constraints": [{"type": "notBlank"}]}}'
     ]))
 
-    then: "the import is rejected for that attribute, as saving the asset would fail"
-    preview.failure == VALUE_VIOLATES_CONSTRAINTS
-    preview.failureLocation.attribute == "model"
+    then: "nothing can be imported, and the model is reported as needing a value"
+    preview.failure == NO_IMPORTABLE_ATTRIBUTES
+    preview.valueRequiredAttributes*.name == ["model"]
     preview.patchedAttributes == null
   }
 

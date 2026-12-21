@@ -1352,6 +1352,7 @@
     "overwriteWarning": "Je staat op het punt de volgende attribuutconfiguratie te importeren. Dit overschrijft de bestaande metadata van overeenkomende attributen in je huidige concept.",
     "matchedAttributes": "Overeenkomende attributen",
     "optionalAttributes": "Voeg optionele attributen toe die nu niet in je asset staan.",
+    "valueRequiredAttributes": "Optionele attributen die een waarde nodig hebben voordat ze toegevoegd kunnen worden (deze worden niet geïmporteerd)",
     "skippedAttributes": "Attribuutnaam of type niet gevonden (deze worden niet geïmporteerd)",
     "back": "Terug",
     "next": "Volgende",

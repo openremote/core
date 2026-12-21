@@ -539,11 +539,11 @@ function showImportPreviewDialog(
   parameters: ParameterGroup[],
   onImported: (attributes: AssetAttributes) => void,
   onBack: () => void,
-  selected = new Set<string>((preview.optionalAttributes || []).map((summary) => summary.name!))
+  selected = new Set<string>(Object.keys(preview.optionalAttributes || {}))
 ) {
   const patchedAttributes: AssetAttributes = preview.patchedAttributes || {};
   const importable = preview.importableAttributes || [];
-  const optional = preview.optionalAttributes || [];
+  const optional = Object.values(preview.optionalAttributes || {});
   const dialog: Ref<OrVaadinDialog> = createRef();
 
   // Renders the dialog again into the container that showDialog made for it
@@ -599,27 +599,26 @@ function showImportPreviewDialog(
                   <div class="ac-card">
                     <or-translate value="configurationTemplate.optionalAttributes"></or-translate>
                     ${getSelectAllTemplate(
-                      optional.map((summary) => summary.name!),
+                      optional.map((attribute) => attribute.name!),
                       selected,
                       onToggle
                     )}
                     <div class="ac-rows">
-                      ${optional.map((summary) => {
-                        const attribute = { ...patchedAttributes[summary.name!], name: summary.name };
-                        return getAttributeRowTemplate(
+                      ${optional.map((attribute) =>
+                        getAttributeRowTemplate(
                           asset,
                           attribute,
                           html`
                             <or-vaadin-checkbox
-                              ?checked=${live(selected.has(summary.name!))}
+                              ?checked=${live(selected.has(attribute.name!))}
                               @change=${(ev: Event) =>
-                                onToggle([summary.name!], (ev.currentTarget as OrVaadinCheckbox).checked)}
+                                onToggle([attribute.name!], (ev.currentTarget as OrVaadinCheckbox).checked)}
                             >
                               <label slot="label" class="ac-name">${getAttributeNameTemplate(asset, attribute)}</label>
                             </or-vaadin-checkbox>
                           `
-                        );
-                      })}
+                        )
+                      )}
                     </div>
                   </div>
                 `
@@ -673,14 +672,10 @@ function showImportPreviewDialog(
   showDialog(host, getDialogTemplate());
 }
 
-/** The patched attributes without the optional attributes that the user cleared. */
+/** The patched attributes with the optional attributes that the user selected. */
 function getImportedAttributes(preview: ConfigurationTemplateImportPreview, selected: Set<string>): AssetAttributes {
-  const attributes: AssetAttributes = { ...(preview.patchedAttributes || {}) };
-
-  (preview.optionalAttributes || [])
-    .filter((summary) => !selected.has(summary.name!))
-    .forEach((summary) => delete attributes[summary.name!]);
-  return attributes;
+  const optional = Object.entries(preview.optionalAttributes || {}).filter(([name]) => selected.has(name));
+  return { ...preview.patchedAttributes, ...Object.fromEntries(optional) };
 }
 
 /**
@@ -883,8 +878,11 @@ function getJsonFormsTemplate(parameter: SharedParameter, label: string, onChang
  */
 async function getParameterGroups(preview: ConfigurationTemplateImportPreview): Promise<ParameterGroup[]> {
   const patchedAttributes = (preview.patchedAttributes || {}) as AssetAttributes;
-  const links = [...(preview.importableAttributes || []), ...(preview.optionalAttributes || [])]
-    .map((summary) => ({ ...patchedAttributes[summary.name!], name: summary.name }))
+  const importable = (preview.importableAttributes || []).map((summary) => ({
+    ...patchedAttributes[summary.name!],
+    name: summary.name,
+  }));
+  const links = [...importable, ...Object.values(preview.optionalAttributes || {})]
     .map((attribute) => ({ attribute, link: attribute.meta?.[WellknownMetaItems.AGENTLINK] }))
     .filter(({ link }) => typeof link?.type === "string");
 
@@ -1104,42 +1102,47 @@ function getHeaderTemplate(titleKey: string, onClose: () => void): TemplateResul
   `;
 }
 
-/** The attributes of the file that are not imported, as the file holds them. */
+/** The attributes of the file that are not imported, by reason and as the file holds them. */
 function getSkippedTemplate(
   asset: Asset,
   preview: ConfigurationTemplateImportPreview,
   configuration: string
-): TemplateResult | string {
-  const skipped = [
-    ...(preview.missingAttributes || []).map((attribute) => attribute.name!),
-    ...(preview.typeMismatches || []).map((mismatch) => mismatch.name!),
-    ...(preview.customAttributes || []).map((attribute) => attribute.name!),
+): TemplateResult[] {
+  const fileAttributes = getFileAttributes(configuration);
+  const sections = [
+    { title: "configurationTemplate.valueRequiredAttributes", skipped: preview.valueRequiredAttributes || [] },
+    {
+      title: "configurationTemplate.skippedAttributes",
+      skipped: [
+        ...(preview.missingAttributes || []),
+        ...(preview.typeMismatches || []),
+        ...(preview.customAttributes || []),
+      ],
+    },
   ];
 
-  if (skipped.length === 0) {
-    return ``;
-  }
-
-  const fileAttributes = getFileAttributes(configuration);
-
-  return html`
-    <div class="ac-card">
-      <or-translate value="configurationTemplate.skippedAttributes"></or-translate>
-      <div class="ac-rows">
-        ${skipped.map((name) => {
-          const attribute = { ...fileAttributes[name], name };
-          return getAttributeRowTemplate(
-            asset,
-            attribute,
-            html`
-              <or-icon icon="close"></or-icon>
-              <span class="ac-name">${getAttributeNameTemplate(asset, attribute)}</span>
-            `
-          );
-        })}
-      </div>
-    </div>
-  `;
+  return sections
+    .filter(({ skipped }) => skipped.length > 0)
+    .map(
+      ({ title, skipped }) => html`
+        <div class="ac-card">
+          <or-translate value=${title}></or-translate>
+          <div class="ac-rows">
+            ${skipped.map(({ name }) => {
+              const attribute = { ...fileAttributes[name!], name };
+              return getAttributeRowTemplate(
+                asset,
+                attribute,
+                html`
+                  <or-icon icon="close"></or-icon>
+                  <span class="ac-name">${getAttributeNameTemplate(asset, attribute)}</span>
+                `
+              );
+            })}
+          </div>
+        </div>
+      `
+    );
 }
 
 /** An attribute with its configuration items, which the row expands to show. */
