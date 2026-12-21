@@ -20,6 +20,7 @@ import { customElement, property } from "lit/decorators.js";
 import { NumberField } from "@vaadin/number-field";
 import { Util } from "@openremote/core";
 import type { ValueFormat } from "@openremote/model";
+import { syncWithLanguage } from "./date-time-i18n";
 import type { OrVaadinComponent } from "./util";
 import type { LitElement, PropertyValues } from "lit";
 
@@ -43,6 +44,18 @@ export class OrVaadinNumberField
   public format?: ValueFormat | null;
 
   protected _showsFormattedValue = false;
+  protected _stopLanguageSync?: () => void;
+
+  override connectedCallback() {
+    super.connectedCallback();
+    // The formatted text follows the app language, which can change without reloading the page
+    this._stopLanguageSync = syncWithLanguage(() => this._renderValue());
+  }
+
+  override disconnectedCallback() {
+    super.disconnectedCallback();
+    this._stopLanguageSync?.();
+  }
 
   override updated(changedProps: PropertyValues) {
     // Vaadin forwards a changed value to the input in its observers, which run in super.updated()
@@ -113,7 +126,8 @@ export class OrVaadinNumberField
       return undefined;
     }
     try {
-      return Util.getValueAsString(value, () => this.format ?? undefined);
+      // Like or-mwc-input, show every digit unless the format asks for rounding; significant digits take precedence
+      return Util.getValueAsString(value, () => ({ maximumFractionDigits: 20, ...this.format }));
     } catch (e) {
       // Intl.NumberFormat throws for options it cannot combine, e.g. a minimum above the maximum fraction digits
       console.warn("Failed to apply the number format", this.format, e);

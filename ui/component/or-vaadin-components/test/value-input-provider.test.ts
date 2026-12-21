@@ -198,6 +198,9 @@ ct.describe("Number format", () => {
     { name: "minimum integer digits", value: 1.5, format: { minimumIntegerDigits: 3 }, shown: "001.5" },
     { name: "grouping", value: 1234.5, format: { maximumFractionDigits: 1 }, shown: "1,234.5" },
     { name: "no grouping", value: 1234.56, format: { maximumFractionDigits: 1, useGrouping: false }, shown: "1234.6" },
+    // A format without fraction or significant digits shows up to 20 fraction digits instead of Intl's default of 3.
+    { name: "resolution", value: 0.00012, format: { resolution: 0.00001 }, shown: "0.00012" },
+    { name: "grouping option", value: 51.441642, format: { useGrouping: false }, shown: "51.441642" },
   ];
 
   for (const { name, value, format, shown } of FORMATS) {
@@ -266,7 +269,7 @@ ct.describe("Number format", () => {
     await expect(input).toHaveValue("1,240.01");
     await input.press("Enter");
 
-    // The input used to hold the formatted value, so 1240.01 was written back and failed the maximum.
+    // In the legacy or-mwc-input the input held the formatted value, so 1240.01 was written back and failed the maximum.
     await expect.poll(() => values).toEqual(["1240.006"]);
   });
 
@@ -290,7 +293,7 @@ ct.describe("Number format", () => {
     await input.blur();
     await expect(input).toHaveValue("1,240.01");
 
-    // The maximum used to be rounded with the value, which allowed 1240.008 as 1240.01.
+    // In the legacy or-mwc-input the maximum was rounded with the value, which allowed 1240.008 as 1240.01.
     expect(await component.locator("or-vaadin-input").evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(
       false
     );
@@ -327,7 +330,7 @@ ct.describe("Number format", () => {
     await page.keyboard.type("7");
     await input.blur();
 
-    // The switch to the number input on focus used to drop the selection, so the typed digit was appended.
+    // The select-all of keyboard focus has to survive the switch to the number input, so the typed digit replaces the value.
     await expect.poll(() => values).toEqual(["7"]);
   });
 
@@ -394,7 +397,7 @@ ct.describe("Number format", () => {
 
     const input = component.getByLabel("Attribute");
     await expect(input).toHaveValue("5");
-    // A format that throws used to leave a text input, which ignores the bounds.
+    // A format that throws has to leave the number input in place, since a text input ignores the bounds.
     await expect(input).toHaveAttribute("type", "number");
     await input.fill("12");
     await input.blur();
