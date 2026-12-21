@@ -88,7 +88,10 @@ export const lightTemplate = {
   },
 };
 
-/** A hand edited template with an attribute that a light misses and one of another value type. */
+/**
+ * A hand edited template with an attribute that a light misses, one of another value type and an optional one whose
+ * constraint rejects it without a value.
+ */
 export const partlyImportableTemplate = {
   version: 1,
   assetType: "LightAsset",
@@ -96,6 +99,7 @@ export const partlyImportableTemplate = {
     brightness: { type: "positiveInteger", meta: { label: "Dimmer" } },
     colourTemperature: { type: "text", meta: { label: "White tone" } },
     dimLevel: { type: "number", meta: { label: "Dim level" } },
+    model: { type: "text", meta: { label: "Model number", constraints: [{ type: "notBlank" }] } },
   },
 };
 
@@ -127,6 +131,23 @@ export const linkedLightTemplate = {
     onOff: {
       type: "boolean",
       meta: { label: "Power", agentLink: { type: "SimulatorAgentLink", id: "templateAgentB00000001" } },
+    },
+  },
+};
+
+/**
+ * A template holding the optional manufacturer and model of a light, which {@link targetLight} lacks. Only the model
+ * has an agent link, so only it asks for an agent.
+ */
+export const optionalLightTemplate = {
+  version: 1,
+  assetType: "LightAsset",
+  attributes: {
+    brightness: { type: "positiveInteger", meta: { label: "Dimmer" } },
+    manufacturer: { type: "text", meta: { label: "Brand" } },
+    model: {
+      type: "text",
+      meta: { label: "Model number", agentLink: { type: "SimulatorAgentLink", id: "templateAgentA00000001" } },
     },
   },
 };

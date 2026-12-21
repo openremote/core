@@ -35,6 +35,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.openremote.model.asset.Asset;
@@ -49,6 +50,7 @@ import org.openremote.model.attribute.Attribute;
 import org.openremote.model.attribute.AttributeMap;
 import org.openremote.model.attribute.MetaItem;
 import org.openremote.model.attribute.MetaMap;
+import org.openremote.model.value.AttributeDescriptor;
 
 /**
  * Reads and writes {@link ConfigurationTemplate}s. Callers are responsible for enforcing realm
@@ -110,9 +112,12 @@ public final class ConfigurationTemplateUtil {
    * changing the draft. The returned {@link
    * ConfigurationTemplateImportPreview#getPatchedAttributes()} holds the draft attributes with the
    * metadata of every importable attribute replaced, except for {@link #ASSET_BOUND_META_ITEMS},
-   * which keep the values of the draft. Attributes added to the draft alone, rather than defined by
-   * its asset type, are skipped as export leaves them out. A document that the patched draft would
-   * fail validation on when saved is rejected too.
+   * which keep the values of the draft. Optional attributes of the asset type that the draft lacks
+   * are not patched in but returned apart, as the asset type describes them and with their metadata
+   * replaced in the same way, for the caller to add. Those that cannot be saved without a value are
+   * skipped. Attributes added to the draft alone, rather than defined by its asset type, are
+   * skipped as export leaves them out. A document that the patched draft would fail validation on
+   * when saved is rejected too.
    *
    * <p>The document is read as a JSON tree, so that its fields are checked as written: binding
    * reads a version of 1.5 as 1, and an agent link of a type that is not installed as a default
@@ -180,27 +185,32 @@ public final class ConfigurationTemplateUtil {
     AttributeMap targetAttributes =
         draft.getAttributes() != null ? draft.getAttributes() : new AttributeMap();
     List<AttributeConfigurationSummary> importable = new ArrayList<>();
+    // In document order, as the lists
+    Map<String, Attribute<?>> optional = new LinkedHashMap<>();
+    List<AttributeConfigurationSummary> valueRequired = new ArrayList<>();
     List<AttributeConfigurationSummary> missing = new ArrayList<>();
     List<AttributeConfigurationTypeMismatch> typeMismatches = new ArrayList<>();
     List<AttributeConfigurationSummary> custom = new ArrayList<>();
-    Set<String> definedNames = definedAttributeNames(draft.getType());
+    Map<String, AttributeDescriptor<?>> descriptors = attributeDescriptors(draft.getType());
 
     imported.forEach(
         (name, configuration) -> {
           Optional<Attribute<?>> target = targetAttributes.get(name);
+          AttributeDescriptor<?> descriptor = descriptors.get(name);
 
-          if (target.isEmpty()) {
+          if (target.isEmpty() && (descriptor == null || !descriptor.isOptional())) {
             missing.add(new AttributeConfigurationSummary(name, configuration.type()));
             return;
           }
 
           // An attribute added to the asset alone takes no configuration, as export leaves it out
-          if (!definedNames.contains(name)) {
+          if (descriptor == null) {
             custom.add(new AttributeConfigurationSummary(name, configuration.type()));
             return;
           }
 
-          String targetType = typeName(target.get());
+          String targetType =
+              target.isPresent() ? typeName(target.get()) : descriptor.getType().getName();
 
           if (!Objects.equals(configuration.type(), targetType)) {
             typeMismatches.add(
@@ -208,27 +218,40 @@ public final class ConfigurationTemplateUtil {
             return;
           }
 
+          if (target.isEmpty()) {
+            Attribute<?> added = newAttribute(descriptor);
+            replaceMeta(added, configuration.getMeta());
+            optional.put(name, added);
+            return;
+          }
           importable.add(new AttributeConfigurationSummary(name, configuration.type()));
         });
 
+    for (String name : rejectedWithoutValue(draft, optional)) {
+      optional.remove(name);
+      valueRequired.add(new AttributeConfigurationSummary(name, imported.get(name).type()));
+    }
+
     // Report what was skipped even when that leaves nothing to import
-    if (importable.isEmpty()) {
+    if (importable.isEmpty() && optional.isEmpty()) {
       return new ConfigurationTemplateImportPreview(
-          NO_IMPORTABLE_ATTRIBUTES, null, importable, missing, typeMismatches, custom, null);
+          NO_IMPORTABLE_ATTRIBUTES,
+          null,
+          importable,
+          optional,
+          valueRequired,
+          missing,
+          typeMismatches,
+          custom,
+          null);
     }
 
     Asset<?> patchedDraft = ValueUtil.clone(draft);
     importable.forEach(
-        summary -> {
-          Attribute<?> patched = patchedDraft.getAttributes().get(summary.name()).orElseThrow();
-          MetaMap meta = imported.get(summary.name()).getMeta();
-
-          if (patched.getMeta() != null) {
-            ASSET_BOUND_META_ITEMS.forEach(
-                name -> patched.getMeta().get(name).ifPresent(item -> meta.addOrReplace(item)));
-          }
-          patched.setMeta(meta);
-        });
+        summary ->
+            replaceMeta(
+                patchedDraft.getAttributes().get(summary.name()).orElseThrow(),
+                imported.get(summary.name()).getMeta()));
 
     Set<String> importableNames =
         importable.stream().map(AttributeConfigurationSummary::name).collect(Collectors.toSet());
@@ -241,10 +264,44 @@ public final class ConfigurationTemplateUtil {
                 null,
                 null,
                 importable,
+                optional,
+                valueRequired,
                 missing,
                 typeMismatches,
                 custom,
                 patchedDraft.getAttributes()));
+  }
+
+  /** Replaces the metadata of an attribute, except for {@link #ASSET_BOUND_META_ITEMS}. */
+  private static void replaceMeta(Attribute<?> attribute, MetaMap meta) {
+    if (attribute.getMeta() != null) {
+      ASSET_BOUND_META_ITEMS.forEach(
+          name -> attribute.getMeta().get(name).ifPresent(item -> meta.addOrReplace(item)));
+    }
+    attribute.setMeta(meta);
+  }
+
+  /**
+   * The names of the new attributes that saving the draft with them would fail on, as a constraint
+   * of their type or metadata rejects an attribute without a value.
+   */
+  private static List<String> rejectedWithoutValue(
+      Asset<?> draft, Map<String, Attribute<?>> newAttributes) {
+    if (newAttributes.isEmpty()) {
+      return List.of();
+    }
+
+    Asset<?> extendedDraft = ValueUtil.clone(draft);
+    extendedDraft.getAttributes().addAll(newAttributes);
+    Set<String> violating =
+        ValueUtil.validate(extendedDraft).stream()
+            .map(violation -> violation.getPropertyPath().toString())
+            .map(ATTRIBUTE_VIOLATION_PATH::matcher)
+            .filter(Matcher::matches)
+            .map(matcher -> matcher.group(1))
+            .collect(Collectors.toSet());
+
+    return newAttributes.keySet().stream().filter(violating::contains).toList();
   }
 
   /**
@@ -301,9 +358,19 @@ public final class ConfigurationTemplateUtil {
 
   /** The names of the attributes an asset type defines, none for a type that is not installed. */
   private static Set<String> definedAttributeNames(String assetType) {
+    return attributeDescriptors(assetType).keySet();
+  }
+
+  /** The attributes an asset type defines by name, none for a type that is not installed. */
+  private static Map<String, AttributeDescriptor<?>> attributeDescriptors(String assetType) {
     return ValueUtil.getAssetInfo(assetType)
-        .map(info -> info.getAttributeDescriptors().keySet())
-        .orElse(Set.of());
+        .map(info -> info.getAttributeDescriptors())
+        .orElse(Map.of());
+  }
+
+  /** A new attribute as the asset type describes it, including its default metadata. */
+  private static <T> Attribute<T> newAttribute(AttributeDescriptor<T> descriptor) {
+    return new Attribute<>(descriptor);
   }
 
   /**

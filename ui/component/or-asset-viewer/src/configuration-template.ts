@@ -381,17 +381,11 @@ export function showExportConfigurationTemplateDialog(host: Node, asset: Asset) 
         </div>
         <div class="ac-card">
           <or-translate class="ac-card-title" value="configurationTemplate.selectAttributes"></or-translate>
-          <or-vaadin-checkbox
-            class="ac-select-all"
-            label=${i18next.t("configurationTemplate.selectAll")}
-            ?checked=${live(selected.size === attributes.length)}
-            ?indeterminate=${live(selected.size > 0 && selected.size < attributes.length)}
-            @change=${(ev: Event) =>
-              onToggle(
-                attributes.map((attribute) => attribute.name!),
-                (ev.currentTarget as OrVaadinCheckbox).checked
-              )}
-          ></or-vaadin-checkbox>
+          ${getSelectAllTemplate(
+            attributes.map((attribute) => attribute.name!),
+            selected,
+            onToggle
+          )}
           <div class="ac-rows">
             ${attributes.map((attribute) =>
               getAttributeRowTemplate(
@@ -532,8 +526,9 @@ async function previewImport(
 }
 
 /**
- * Reports what the import would change and warns that it overwrites the metadata of matched attributes. With
- * parameters, the import continues on the parameter step.
+ * Reports what the import would change and warns that it overwrites the metadata of matched attributes. The optional
+ * attributes of the asset type that the asset lacks are added, unless the user clears them. With parameters, the
+ * import continues on the parameter step.
  */
 function showImportPreviewDialog(
   host: Node,
@@ -543,45 +538,99 @@ function showImportPreviewDialog(
   preview: ConfigurationTemplateImportPreview,
   parameters: ParameterGroup[],
   onImported: (attributes: AssetAttributes) => void,
-  onBack: () => void
+  onBack: () => void,
+  selected = new Set<string>(Object.keys(preview.optionalAttributes || {}))
 ) {
   const patchedAttributes: AssetAttributes = preview.patchedAttributes || {};
   const importable = preview.importableAttributes || [];
+  const optional = Object.values(preview.optionalAttributes || {});
+  const dialog: Ref<OrVaadinDialog> = createRef();
 
-  const dialog = showDialog(
-    host,
-    html`
-      <or-vaadin-dialog width=${DIALOG_WIDTH}>
-        ${dialogStyle} ${getHeaderTemplate("configurationTemplate.importHeading", () => dialog?.close())}
+  // Renders the dialog again into the container that showDialog made for it
+  const update = () => {
+    if (dialog.value?.parentElement) {
+      render(getDialogTemplate(), dialog.value.parentElement);
+    }
+  };
+
+  const onToggle = (names: string[], checked: boolean) => {
+    names.forEach((name) => (checked ? selected.add(name) : selected.delete(name)));
+    update();
+  };
+
+  const getDialogTemplate = () => {
+    const attributes = getImportedAttributes(preview, selected);
+    const groups = getImportedParameterGroups(parameters, attributes);
+
+    return html`
+      <or-vaadin-dialog ${ref(dialog)} width=${DIALOG_WIDTH}>
+        ${dialogStyle} ${getHeaderTemplate("configurationTemplate.importHeading", () => dialog.value?.close())}
         <div class="ac-body">
           <span class="ac-file-name">${fileName}</span>
-          <div class="ac-alert">
-            <or-icon icon="alert-circle-outline"></or-icon>
-            <or-translate value="configurationTemplate.overwriteWarning"></or-translate>
-          </div>
-          <div class="ac-card">
-            <or-translate value="configurationTemplate.matchedAttributes"></or-translate>
-            <div class="ac-rows">
-              ${importable.map((summary) => {
-                const attribute = { ...patchedAttributes[summary.name!], name: summary.name };
-                return getAttributeRowTemplate(
-                  asset,
-                  attribute,
-                  html`
-                    <or-icon icon="check"></or-icon>
-                    <span class="ac-name">${getAttributeNameTemplate(asset, attribute)}</span>
-                  `
-                );
-              })}
-            </div>
-          </div>
+          ${
+            importable.length > 0
+              ? html`
+                  <div class="ac-alert">
+                    <or-icon icon="alert-circle-outline"></or-icon>
+                    <or-translate value="configurationTemplate.overwriteWarning"></or-translate>
+                  </div>
+                  <div class="ac-card">
+                    <or-translate value="configurationTemplate.matchedAttributes"></or-translate>
+                    <div class="ac-rows">
+                      ${importable.map((summary) => {
+                        const attribute = { ...patchedAttributes[summary.name!], name: summary.name };
+                        return getAttributeRowTemplate(
+                          asset,
+                          attribute,
+                          html`
+                            <or-icon icon="check"></or-icon>
+                            <span class="ac-name">${getAttributeNameTemplate(asset, attribute)}</span>
+                          `
+                        );
+                      })}
+                    </div>
+                  </div>
+                `
+              : ``
+          }
+          ${
+            optional.length > 0
+              ? html`
+                  <div class="ac-card">
+                    <or-translate value="configurationTemplate.optionalAttributes"></or-translate>
+                    ${getSelectAllTemplate(
+                      optional.map((attribute) => attribute.name!),
+                      selected,
+                      onToggle
+                    )}
+                    <div class="ac-rows">
+                      ${optional.map((attribute) =>
+                        getAttributeRowTemplate(
+                          asset,
+                          attribute,
+                          html`
+                            <or-vaadin-checkbox
+                              ?checked=${live(selected.has(attribute.name!))}
+                              @change=${(ev: Event) =>
+                                onToggle([attribute.name!], (ev.currentTarget as OrVaadinCheckbox).checked)}
+                            >
+                              <label slot="label" class="ac-name">${getAttributeNameTemplate(asset, attribute)}</label>
+                            </or-vaadin-checkbox>
+                          `
+                        )
+                      )}
+                    </div>
+                  </div>
+                `
+              : ``
+          }
           ${getSkippedTemplate(asset, preview, configuration)}
         </div>
         <div slot="footer" class="ac-dialog-actions">
           <or-vaadin-button
             theme="tertiary contrast"
             @click=${() => {
-              dialog?.close();
+              dialog.value?.close();
               onBack();
             }}
           >
@@ -589,37 +638,56 @@ function showImportPreviewDialog(
           </or-vaadin-button>
           <or-vaadin-button
             theme="primary"
+            ?disabled=${importable.length === 0 && selected.size === 0}
             @click=${() => {
-              dialog?.close();
-              if (parameters.length > 0) {
-                showImportParametersDialog(host, asset, fileName, preview, parameters, onImported, () =>
-                  showImportPreviewDialog(host, asset, fileName, configuration, preview, parameters, onImported, onBack)
+              dialog.value?.close();
+              if (groups.length > 0) {
+                showImportParametersDialog(host, asset, fileName, attributes, groups, onImported, () =>
+                  showImportPreviewDialog(
+                    host,
+                    asset,
+                    fileName,
+                    configuration,
+                    preview,
+                    parameters,
+                    onImported,
+                    onBack,
+                    selected
+                  )
                 );
               } else {
-                onImported(patchedAttributes);
+                onImported(attributes);
               }
             }}
           >
             <or-translate
-              value=${parameters.length > 0 ? "configurationTemplate.next" : "configurationTemplate.import"}
+              value=${groups.length > 0 ? "configurationTemplate.next" : "configurationTemplate.import"}
             ></or-translate>
           </or-vaadin-button>
         </div>
       </or-vaadin-dialog>
-    `
-  );
+    `;
+  };
+
+  showDialog(host, getDialogTemplate());
+}
+
+/** The patched attributes with the optional attributes that the user selected. */
+function getImportedAttributes(preview: ConfigurationTemplateImportPreview, selected: Set<string>): AssetAttributes {
+  const optional = Object.entries(preview.optionalAttributes || {}).filter(([name]) => selected.has(name));
+  return { ...preview.patchedAttributes, ...Object.fromEntries(optional) };
 }
 
 /**
- * Asks for the value of each shared parameter, prefilled from the template, and applies them to the patched
- * attributes. Agent ids only offer agents of their link type, and the import is blocked while a value is missing or
+ * Asks for the value of each shared parameter, prefilled from the template, and applies them to the attributes to
+ * import. Agent ids only offer agents of their link type, and the import is blocked while a value is missing or
  * invalid, including while no agent of a needed type exists.
  */
 function showImportParametersDialog(
   host: Node,
   asset: Asset,
   fileName: string,
-  preview: ConfigurationTemplateImportPreview,
+  attributes: AssetAttributes,
   groups: ParameterGroup[],
   onImported: (attributes: AssetAttributes) => void,
   onBack: () => void
@@ -673,7 +741,7 @@ function showImportParametersDialog(
               </div>
               <div class="ac-group-details">
                 ${group.parameters.map((parameter) =>
-                  getParameterTemplate(asset, group, parameter, agents, updateImportBtn)
+                  getParameterTemplate(asset, attributes, group, parameter, agents, updateImportBtn)
                 )}
               </div>
             </div>
@@ -696,7 +764,7 @@ function showImportParametersDialog(
           ${ref(importBtn)}
           @click=${() => {
             dialog.value?.close();
-            onImported(applyParameters((preview.patchedAttributes || {}) as AssetAttributes, parameters));
+            onImported(applyParameters(attributes, parameters));
           }}
         >
           <or-translate value="configurationTemplate.import"></or-translate>
@@ -713,9 +781,10 @@ function showImportParametersDialog(
   refreshAgents();
 }
 
-/** The input of a shared parameter, with the attributes it applies to. */
+/** The input of a shared parameter, with the attributes to import that it applies to. */
 function getParameterTemplate(
   asset: Asset,
+  attributes: AssetAttributes,
   group: ParameterGroup,
   parameter: SharedParameter,
   agents: Agent[] | undefined,
@@ -726,7 +795,9 @@ function getParameterTemplate(
   return html`
     <div class="ac-parameter">
       <div class="ac-badges">
-        ${parameter.attributes.map((attribute) => html`<or-vaadin-badge>${attributeLabel(asset, attribute)}</or-vaadin-badge>`)}
+        ${parameter.attributes
+          .filter((attribute) => attribute.name! in attributes)
+          .map((attribute) => html`<or-vaadin-badge>${attributeLabel(asset, attribute)}</or-vaadin-badge>`)}
       </div>
       ${
         isAgentIdParameter(parameter)
@@ -801,14 +872,17 @@ function getJsonFormsTemplate(parameter: SharedParameter, label: string, onChang
 }
 
 /**
- * The shared parameters of the agent links of the importable attributes, grouped by agent link type in order of
- * appearance. Every field the agent link schema marks as a template parameter becomes one, and fields of the same type
- * holding the same value share it.
+ * The shared parameters of the agent links of the importable and optional attributes, grouped by agent link type in
+ * order of appearance. Every field the agent link schema marks as a template parameter becomes one, and fields of the
+ * same type holding the same value share it.
  */
 async function getParameterGroups(preview: ConfigurationTemplateImportPreview): Promise<ParameterGroup[]> {
   const patchedAttributes = (preview.patchedAttributes || {}) as AssetAttributes;
-  const links = (preview.importableAttributes || [])
-    .map((summary) => ({ ...patchedAttributes[summary.name!], name: summary.name }))
+  const importable = (preview.importableAttributes || []).map((summary) => ({
+    ...patchedAttributes[summary.name!],
+    name: summary.name,
+  }));
+  const links = [...importable, ...Object.values(preview.optionalAttributes || {})]
     .map((attribute) => ({ attribute, link: attribute.meta?.[WellknownMetaItems.AGENTLINK] }))
     .filter(({ link }) => typeof link?.type === "string");
 
@@ -861,7 +935,22 @@ async function getParameterGroups(preview: ConfigurationTemplateImportPreview): 
   return [...groups.values()];
 }
 
-/** The patched attributes with the value of every shared parameter applied to the agent links holding it. */
+/**
+ * The parameter groups limited to the parameters of the attributes to import. The parameters stay the same objects, so
+ * their values last when the user goes back and changes the selection.
+ */
+function getImportedParameterGroups(groups: ParameterGroup[], attributes: AssetAttributes): ParameterGroup[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      parameters: group.parameters.filter((parameter) =>
+        parameter.attributes.some((attribute) => attribute.name! in attributes)
+      ),
+    }))
+    .filter((group) => group.parameters.length > 0);
+}
+
+/** The attributes with the value of every shared parameter applied to the agent links holding it. */
 function applyParameters(patchedAttributes: AssetAttributes, parameters: SharedParameter[]): AssetAttributes {
   const attributes = JSON.parse(JSON.stringify(patchedAttributes)) as AssetAttributes;
 
@@ -983,6 +1072,25 @@ function getFailureLocation(
   return `${Util.capitaliseFirstLetter(parts.join(", "))}.`;
 }
 
+/** Selects or clears all of the given names, and shows as indeterminate while only some of them are selected. */
+function getSelectAllTemplate(
+  names: string[],
+  selected: Set<string>,
+  onToggle: (names: string[], checked: boolean) => void
+): TemplateResult {
+  const count = names.filter((name) => selected.has(name)).length;
+
+  return html`
+    <or-vaadin-checkbox
+      class="ac-select-all"
+      label=${i18next.t("configurationTemplate.selectAll")}
+      ?checked=${live(count === names.length)}
+      ?indeterminate=${live(count > 0 && count < names.length)}
+      @change=${(ev: Event) => onToggle(names, (ev.currentTarget as OrVaadinCheckbox).checked)}
+    ></or-vaadin-checkbox>
+  `;
+}
+
 function getHeaderTemplate(titleKey: string, onClose: () => void): TemplateResult {
   return html`
     <div slot="header-content" class="ac-dialog-header">
@@ -994,42 +1102,47 @@ function getHeaderTemplate(titleKey: string, onClose: () => void): TemplateResul
   `;
 }
 
-/** The attributes of the file that are not imported, as the file holds them. */
+/** The attributes of the file that are not imported, by reason and as the file holds them. */
 function getSkippedTemplate(
   asset: Asset,
   preview: ConfigurationTemplateImportPreview,
   configuration: string
-): TemplateResult | string {
-  const skipped = [
-    ...(preview.missingAttributes || []).map((attribute) => attribute.name!),
-    ...(preview.typeMismatches || []).map((mismatch) => mismatch.name!),
-    ...(preview.customAttributes || []).map((attribute) => attribute.name!),
+): TemplateResult[] {
+  const fileAttributes = getFileAttributes(configuration);
+  const sections = [
+    { title: "configurationTemplate.valueRequiredAttributes", skipped: preview.valueRequiredAttributes || [] },
+    {
+      title: "configurationTemplate.skippedAttributes",
+      skipped: [
+        ...(preview.missingAttributes || []),
+        ...(preview.typeMismatches || []),
+        ...(preview.customAttributes || []),
+      ],
+    },
   ];
 
-  if (skipped.length === 0) {
-    return ``;
-  }
-
-  const fileAttributes = getFileAttributes(configuration);
-
-  return html`
-    <div class="ac-card">
-      <or-translate value="configurationTemplate.skippedAttributes"></or-translate>
-      <div class="ac-rows">
-        ${skipped.map((name) => {
-          const attribute = { ...fileAttributes[name], name };
-          return getAttributeRowTemplate(
-            asset,
-            attribute,
-            html`
-              <or-icon icon="close"></or-icon>
-              <span class="ac-name">${getAttributeNameTemplate(asset, attribute)}</span>
-            `
-          );
-        })}
-      </div>
-    </div>
-  `;
+  return sections
+    .filter(({ skipped }) => skipped.length > 0)
+    .map(
+      ({ title, skipped }) => html`
+        <div class="ac-card">
+          <or-translate value=${title}></or-translate>
+          <div class="ac-rows">
+            ${skipped.map(({ name }) => {
+              const attribute = { ...fileAttributes[name!], name };
+              return getAttributeRowTemplate(
+                asset,
+                attribute,
+                html`
+                  <or-icon icon="close"></or-icon>
+                  <span class="ac-name">${getAttributeNameTemplate(asset, attribute)}</span>
+                `
+              );
+            })}
+          </div>
+        </div>
+      `
+    );
 }
 
 /** An attribute with its configuration items, which the row expands to show. */

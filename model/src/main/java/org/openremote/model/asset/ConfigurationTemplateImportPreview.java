@@ -21,6 +21,8 @@ package org.openremote.model.asset;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
+import java.util.Map;
+import org.openremote.model.attribute.Attribute;
 import org.openremote.model.attribute.AttributeMap;
 
 /**
@@ -43,10 +45,24 @@ public class ConfigurationTemplateImportPreview {
   @Schema(description = "Attributes whose metadata will be replaced.")
   protected List<AttributeConfigurationSummary> importableAttributes;
 
-  @Schema(description = "Attributes skipped because the target asset does not have them.")
+  @Schema(
+      description =
+          "Optional attributes of the target asset type that the draft lacks, holding the imported metadata and no value, keyed by attribute name. The patched attributes do not hold them; add those that the asset should get.")
+  protected Map<String, Attribute<?>> optionalAttributes;
+
+  @Schema(
+      description =
+          "Optional attributes of the target asset type that the draft lacks, skipped because a constraint rejects them without a value.")
+  protected List<AttributeConfigurationSummary> valueRequiredAttributes;
+
+  @Schema(
+      description =
+          "Attributes skipped because the target asset does not have them and its asset type does not define them as optional.")
   protected List<AttributeConfigurationSummary> missingAttributes;
 
-  @Schema(description = "Attributes skipped because the target attribute has a different type.")
+  @Schema(
+      description =
+          "Attributes skipped because the target attribute, or the optional attribute of the target asset type, has a different type.")
   protected List<AttributeConfigurationTypeMismatch> typeMismatches;
 
   @Schema(
@@ -64,6 +80,8 @@ public class ConfigurationTemplateImportPreview {
       ConfigurationTemplateImportFailure failure,
       ConfigurationTemplateImportFailureLocation failureLocation,
       List<AttributeConfigurationSummary> importableAttributes,
+      Map<String, Attribute<?>> optionalAttributes,
+      List<AttributeConfigurationSummary> valueRequiredAttributes,
       List<AttributeConfigurationSummary> missingAttributes,
       List<AttributeConfigurationTypeMismatch> typeMismatches,
       List<AttributeConfigurationSummary> customAttributes,
@@ -71,6 +89,8 @@ public class ConfigurationTemplateImportPreview {
     this.failure = failure;
     this.failureLocation = failureLocation;
     this.importableAttributes = importableAttributes;
+    this.optionalAttributes = optionalAttributes;
+    this.valueRequiredAttributes = valueRequiredAttributes;
     this.missingAttributes = missingAttributes;
     this.typeMismatches = typeMismatches;
     this.customAttributes = customAttributes;
@@ -86,7 +106,15 @@ public class ConfigurationTemplateImportPreview {
       ConfigurationTemplateImportFailure failure,
       ConfigurationTemplateImportFailureLocation failureLocation) {
     return new ConfigurationTemplateImportPreview(
-        failure, failureLocation, List.of(), List.of(), List.of(), List.of(), null);
+        failure,
+        failureLocation,
+        List.of(),
+        Map.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        null);
   }
 
   public ConfigurationTemplateImportFailure getFailure() {
@@ -99,6 +127,14 @@ public class ConfigurationTemplateImportPreview {
 
   public List<AttributeConfigurationSummary> getImportableAttributes() {
     return importableAttributes;
+  }
+
+  public Map<String, Attribute<?>> getOptionalAttributes() {
+    return optionalAttributes;
+  }
+
+  public List<AttributeConfigurationSummary> getValueRequiredAttributes() {
+    return valueRequiredAttributes;
   }
 
   public List<AttributeConfigurationSummary> getMissingAttributes() {

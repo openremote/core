@@ -39,7 +39,10 @@ public enum ConfigurationTemplateImportFailure {
   /** The current value of an importable attribute does not meet the imported metadata. */
   VALUE_VIOLATES_CONSTRAINTS,
 
-  /** No attribute of the document exists on the target asset with the same type. */
+  /**
+   * No attribute of the document exists on the target asset with the same type, or is an optional
+   * attribute of its asset type with the same type that can be added without a value.
+   */
   NO_IMPORTABLE_ATTRIBUTES,
 
   /** The submitted draft no longer identifies the persisted target asset. */
