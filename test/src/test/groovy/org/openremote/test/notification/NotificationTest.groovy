@@ -232,20 +232,16 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
       return true
     }
 
-    when: "the admin user sends a notification to a user in a different realm with emailNotificationsDisabled set to true"
+    when: "the admin user sends a notification to a user in a different realm with push notifications disabled"
     notification.targets = [new Notification.Target(Notification.TargetType.USER, keycloakTestSetup.testuser2Id)]
     advancePseudoClock(1, TimeUnit.HOURS, container)
     adminNotificationResource.sendNotification(null, notification)
 
     then: "no notification should have been sent"
-    ex = thrown()
-    ex.response.withCloseable { r ->
-      assert r.status == 400
-      return true
-    }
+    noExceptionThrown()
     notificationIds.size() == 3
 
-    when: "the admin user sends a notification to a user in a different realm with emailNotificationsDisabled set to false"
+    when: "the admin user sends a notification to a user in a different realm with push notifications enabled"
     notification.targets = [new Notification.Target(Notification.TargetType.USER, keycloakTestSetup.testuser3Id)]
     advancePseudoClock(1, TimeUnit.HOURS, container)
     adminNotificationResource.sendNotification(null, notification)
@@ -412,6 +408,50 @@ class NotificationTest extends Specification implements ManagerContainerTrait {
       assert notificationIds.size() == 1
       assert notificationTargetIds.contains(testuser3Console2.id)
       assert !notificationTargetIds.contains(testuser3Console1.id)
+    }
+
+    when: "a push is addressed to a user whose consoles have no FCM token"
+    notificationIds.clear()
+    notificationTargetIds.clear()
+    def secondConsole = assetStorageService.find(testuser3Console2.id) as ConsoleAsset
+    def provider = secondConsole.getConsoleProviders().get().get(PushNotificationMessage.TYPE)
+    def originalToken = provider.getData().get("token")
+    provider.getData().put("token", null)
+    assetStorageService.merge(secondConsole)
+    conditions.eventually {
+      assert pushNotificationHandler.consoleFCMTokenMap.get(testuser3Console2.id) == null
+    }
+    testuser3ConsoleResource.register(null, new ConsoleRegistration(null, "Web Console", "1.0", "Browser",
+            [push: new ConsoleProvider("web", false, true, true, true, false, null)], "", ["manager"] as String[]))
+    advancePseudoClock(1, TimeUnit.HOURS, container)
+    adminNotificationResource.sendNotification(null, notification)
+
+    then: "a valid push audience without a recipient is a no-op"
+    noExceptionThrown()
+    notificationIds.isEmpty()
+    notificationTargetIds.isEmpty()
+
+    when: "no targets are supplied"
+    notification.targets = []
+    adminNotificationResource.sendNotification(null, notification)
+
+    then: "a missing audience is still an error"
+    ex = thrown()
+    ex.response.withCloseable { r ->
+      assert r.status == 400
+      return true
+    }
+
+    when: "the second console registers its FCM token again"
+    notification.targets = [new Notification.Target(Notification.TargetType.USER, keycloakTestSetup.testuser3Id)]
+    secondConsole = assetStorageService.find(testuser3Console2.id) as ConsoleAsset
+    secondConsole.setConsoleProvider(PushNotificationMessage.TYPE,
+            new ConsoleProvider("fcm", true, true, true, true, false, [token: originalToken]))
+    assetStorageService.merge(secondConsole)
+
+    then: "the console is eligible for delivery again"
+    conditions.eventually {
+      assert pushNotificationHandler.consoleFCMTokenMap.get(testuser3Console2.id) == originalToken
     }
 
     when: "a notification handler throws an exception"
