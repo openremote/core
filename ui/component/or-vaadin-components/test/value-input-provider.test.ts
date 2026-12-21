@@ -234,6 +234,20 @@ ct("should keep a secret out of the browser's password handling", async ({ mount
   await expect(input).toHaveValue("s3cret");
 });
 
+ct("should ask password manager extensions to skip a secret", async ({ mount }) => {
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "text", secret: true, value: "s3cret" },
+  });
+  const input = component.getByLabel("Attribute");
+
+  // Extensions such as 1Password and Bitwarden ignore autocomplete="off" and look for their own attribute instead.
+  await expect(input).toHaveAttribute("data-1p-ignore", "true");
+  await expect(input).toHaveAttribute("data-lpignore", "true");
+  await expect(input).toHaveAttribute("data-bwignore", "true");
+  await expect(input).toHaveAttribute("data-form-type", "other");
+  await expect(input).toHaveAttribute("data-protonpass-ignore", "true");
+});
+
 ct("should not report an unchanged secret as an edit when the field loses focus", async ({ mount, page }) => {
   const values: unknown[] = [];
   const component = await mount(ValueInputProviderHarness, {

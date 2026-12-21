@@ -30,6 +30,15 @@ interface PasswordFieldInternals {
 const PasswordFieldBase = OrVaadinPasswordField as unknown as (new () => Omit<OrVaadinPasswordField, "slotStyles"> &
   PasswordFieldInternals) & { readonly delegateAttrs: string[] };
 
+// Password manager extensions ignore autocomplete="off", but each skips a field that carries its own attribute
+const PASSWORD_MANAGER_IGNORE_ATTRS: Record<string, string> = {
+  "data-1p-ignore": "true", // 1Password
+  "data-lpignore": "true", // LastPass
+  "data-bwignore": "true", // Bitwarden
+  "data-form-type": "other", // Dashlane
+  "data-protonpass-ignore": "true", // Proton Pass
+};
+
 /**
  * Password field for stored secrets, such as client secrets and API keys, that only conceals the value on screen.
  *
@@ -67,6 +76,9 @@ export class OrVaadinSecretField extends PasswordFieldBase {
     super.ready();
     this.inputElement.type = "text";
     this.inputElement.spellcheck = false;
+    for (const [name, value] of Object.entries(PASSWORD_MANAGER_IGNORE_ATTRS)) {
+      this.inputElement.setAttribute(name, value);
+    }
   }
 
   _setFocused(focused: boolean) {
