@@ -227,11 +227,56 @@ ct("should keep a secret out of the browser's password handling", async ({ mount
   await expect(input).toHaveAttribute("type", "text");
   await expect(input).toHaveAttribute("autocomplete", "off");
   await expect(input).toHaveAttribute("spellcheck", "false");
+  await expect(input).toHaveAttribute("autocorrect", "off");
 
   await component.getByRole("button", { name: "Show password" }).click();
   await expect(input).toHaveCSS("-webkit-text-security", "none");
   await expect(input).toHaveAttribute("type", "text");
   await expect(input).toHaveValue("s3cret");
+});
+
+ct("should never create the input of a secret as a password input", async ({ mount, page }) => {
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "text", value: "s3cret" },
+  });
+
+  // Chrome and Firefox keep treating an input that was ever a password input as one, so the final type is not enough.
+  // Every password type given to an input is counted before the secret field is rendered.
+  await page.evaluate(() => {
+    const counter = window as unknown as { passwordTypes: number };
+    counter.passwordTypes = 0;
+    const setAttribute = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name: string, value: string) {
+      if (this instanceof HTMLInputElement && name.toLowerCase() === "type" && value === "password") {
+        counter.passwordTypes++;
+      }
+      setAttribute.call(this, name, value);
+    };
+    const type = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "type")!;
+    Object.defineProperty(HTMLInputElement.prototype, "type", {
+      ...type,
+      get() {
+        return type.get!.call(this);
+      },
+      set(value: string) {
+        if (value === "password") {
+          counter.passwordTypes++;
+        }
+        type.set!.call(this, value);
+      },
+    });
+  });
+  await component.update({ props: { secret: true } });
+
+  const input = component.getByLabel("Attribute");
+  await expect(input).toHaveCSS("-webkit-text-security", "disc");
+  // Revealing and hiding the value switches the type of the field itself, which must not reach the input
+  const reveal = component.getByRole("button", { name: "Show password" });
+  await reveal.click();
+  await expect(input).toHaveCSS("-webkit-text-security", "none");
+  await reveal.click();
+  await expect(input).toHaveCSS("-webkit-text-security", "disc");
+  expect(await page.evaluate(() => (window as unknown as { passwordTypes: number }).passwordTypes)).toBe(0);
 });
 
 ct("should ask password manager extensions to skip a secret", async ({ mount }) => {

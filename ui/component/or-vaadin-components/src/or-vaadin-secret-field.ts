@@ -26,6 +26,7 @@ interface PasswordFieldInternals {
   __lastChange: string;
   ready(): void;
   _setFocused(focused: boolean): void;
+  _setType(type: string): void;
 }
 const PasswordFieldBase = OrVaadinPasswordField as unknown as (new () => Omit<OrVaadinPasswordField, "slotStyles"> &
   PasswordFieldInternals) & { readonly delegateAttrs: string[] };
@@ -69,12 +70,17 @@ export class OrVaadinSecretField extends PasswordFieldBase {
 
   constructor() {
     super();
+    // Chrome and Firefox keep treating an input that was ever a password input as one, so the input must be created as
+    // a text input. The password field sets its type to password here, and the input can copy it in ready().
+    this._setType("text");
     this.autocomplete = "off";
+    // A correction would change the typed secret where nobody can see it. The DOM types declare a boolean property,
+    // but Vaadin passes this string property on to the input.
+    (this as unknown as { autocorrect: string }).autocorrect = "off";
   }
 
   ready() {
     super.ready();
-    this.inputElement.type = "text";
     this.inputElement.spellcheck = false;
     for (const [name, value] of Object.entries(PASSWORD_MANAGER_IGNORE_ATTRS)) {
       this.inputElement.setAttribute(name, value);
