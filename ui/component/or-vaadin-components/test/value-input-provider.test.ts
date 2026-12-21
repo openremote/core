@@ -189,10 +189,13 @@ ct("should write back a boolean formatted as a number", async ({ mount }) => {
   await numberField.press("Enter");
   await numberField.fill("1");
   await numberField.press("Enter");
+  await numberField.fill("");
+  await numberField.press("Enter");
 
   // Enter reports the value through both the submit and the change event. The field reports a string, and "0" used to
-  // be written back as true. The 2 is out of range, so it is not written at all.
-  await expect.poll(() => values).toEqual([false, false, true, true]);
+  // be written back as true. The 2 is out of range, so it is not written at all. A cleared field is written as null,
+  // like a cleared date time picker.
+  await expect.poll(() => values).toEqual([false, false, true, true, null, null]);
 });
 
 ct("should keep a manually resizable text area at its min-rows height", async ({ mount }) => {
