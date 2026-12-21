@@ -186,7 +186,7 @@ ct("should conceal a secret text value and write back the edited value", async (
   });
 
   const input = component.getByLabel("Attribute");
-  await expect(input).toHaveAttribute("type", "password");
+  await expect(input).toHaveCSS("-webkit-text-security", "disc");
   await expect(input).toHaveValue("s3cret");
   await input.fill("rotated");
   await input.press("Enter");
@@ -211,7 +211,45 @@ ct("should keep the value when the secret meta item is added or removed", async 
 
   // Each change renders a different Vaadin element, which must get the unchanged value again.
   await component.update({ props: { secret: true } });
+  await expect(input).toHaveCSS("-webkit-text-security", "disc");
   await expect(input).toHaveValue("s3cret");
   await component.update({ props: { secret: false } });
   await expect(input).toHaveValue("s3cret");
+});
+
+ct("should keep a secret out of the browser's password handling", async ({ mount }) => {
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "text", secret: true, value: "s3cret" },
+  });
+  const input = component.getByLabel("Attribute");
+
+  // A password input would be treated as a login field, so the value is only concealed with CSS.
+  await expect(input).toHaveAttribute("type", "text");
+  await expect(input).toHaveAttribute("autocomplete", "off");
+  await expect(input).toHaveAttribute("spellcheck", "false");
+
+  await component.getByRole("button", { name: "Show password" }).click();
+  await expect(input).toHaveCSS("-webkit-text-security", "none");
+  await expect(input).toHaveAttribute("type", "text");
+  await expect(input).toHaveValue("s3cret");
+});
+
+ct("should not report an unchanged secret as an edit when the field loses focus", async ({ mount, page }) => {
+  const values: unknown[] = [];
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "text", secret: true, value: "s3cret" },
+    on: { "value-change": (value: unknown) => values.push(value) },
+  });
+  const input = component.getByLabel("Attribute");
+
+  await input.focus();
+  await input.blur();
+  await component.getByRole("button", { name: "Show password" }).click();
+  await page.mouse.click(0, 0);
+  await expect(input).toHaveCSS("-webkit-text-security", "disc");
+
+  // An edit is still reported when the field loses focus.
+  await input.fill("rotated");
+  await input.blur();
+  await expect.poll(() => values).toEqual(["rotated"]);
 });

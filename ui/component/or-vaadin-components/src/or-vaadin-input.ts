@@ -24,7 +24,7 @@ import "./or-vaadin-checkbox";
 import "./or-vaadin-date-time-picker";
 import "./or-vaadin-email-field";
 import "./or-vaadin-number-field";
-import "./or-vaadin-password-field";
+import "./or-vaadin-secret-field";
 import "./or-vaadin-select";
 import "./or-vaadin-slider";
 import "./or-vaadin-text-field";
@@ -62,7 +62,7 @@ export class OrVaadinInput extends OrElement {
   public static readonly VAADIN_CLASSES: (CustomElementConstructor | undefined)[] = [
     customElements.get("or-vaadin-date-time-picker"),
     customElements.get("or-vaadin-number-field"),
-    customElements.get("or-vaadin-password-field"),
+    customElements.get("or-vaadin-secret-field"),
     customElements.get("or-vaadin-select"),
     customElements.get("or-vaadin-slider"),
     customElements.get("or-vaadin-text-area"),
@@ -79,7 +79,7 @@ export class OrVaadinInput extends OrElement {
     [InputType.CHECKBOX, OrVaadinInput.getCheckboxTemplate],
     [InputType.DATETIME, OrVaadinInput.getDateTimePickerTemplate],
     [InputType.NUMBER, OrVaadinInput.getNumberFieldTemplate],
-    [InputType.PASSWORD, OrVaadinInput.getPasswordFieldTemplate],
+    [InputType.PASSWORD, OrVaadinInput.getSecretFieldTemplate],
     [InputType.RANGE, OrVaadinInput.getSliderTemplate],
     [InputType.SELECT, OrVaadinInput.getSelectTemplate],
     [InputType.SWITCH, OrVaadinInput.getSwitchTemplate],
@@ -280,8 +280,8 @@ export class OrVaadinInput extends OrElement {
     return html`<or-vaadin-number-field id="elem" @change=${onChange}></or-vaadin-number-field>`;
   }
 
-  public static getPasswordFieldTemplate(onChange?: (e: Event) => void) {
-    return html`<or-vaadin-password-field id="elem" @change=${onChange}></or-vaadin-password-field>`;
+  public static getSecretFieldTemplate(onChange?: (e: Event) => void) {
+    return html`<or-vaadin-secret-field id="elem" @change=${onChange}></or-vaadin-secret-field>`;
   }
 
   public static getSelectTemplate(onChange?: (e: Event) => void) {
