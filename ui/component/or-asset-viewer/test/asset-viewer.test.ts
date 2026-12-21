@@ -19,12 +19,12 @@
 import { ct } from "./fixtures";
 import { expect } from "@openremote/test";
 import { OrAssetViewer } from "@openremote/or-asset-viewer";
-import { validAsset, invalidAsset } from "./fixtures/data/asset";
+import { validAsset, invalidAsset, formattedAsset } from "./fixtures/data/asset";
 
 ct.beforeEach(async ({ shared }) => {
   await shared.locales();
   await shared.fonts();
-  await shared.registerAssets([validAsset, invalidAsset]);
+  await shared.registerAssets([validAsset, invalidAsset, formattedAsset]);
 });
 
 // Due to how the component tests resolve imports, imported data with an object reference gets
@@ -85,4 +85,17 @@ ct("Should not show asset invalid error after switching assets", async ({ mount,
 
   await component.update({ props: { assetId: validId, editMode: true } });
   await expect(component).not.toContainText("Asset is not valid");
+});
+
+const formattedId = formattedAsset.id;
+ct.describe("Number format", () => {
+  ct.use({ locale: "en-US" });
+
+  ct("should show a numeric attribute in its format in view and edit mode", async ({ mount, assetViewer }) => {
+    const component = await mount(OrAssetViewer, { props: { assetId: formattedId } });
+    await expect(component.getByLabel("Power")).toHaveValue("12.35");
+
+    await component.update({ props: { assetId: formattedId, editMode: true } });
+    await expect(assetViewer.getAttributeValueLocator("power")).toHaveValue("12.35");
+  });
 });
