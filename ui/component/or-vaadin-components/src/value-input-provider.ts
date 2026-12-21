@@ -164,14 +164,10 @@ export const getValueHolderInputTemplateProvider: ValueInputProviderGenerator = 
       case WellknownValueTypes.ASSETID:
       case WellknownValueTypes.HOSTORIPADDRESS:
       case WellknownValueTypes.IPADDRESS:
-        // A password field drops line breaks, so a multiline secret stays a text area rather than lose them.
-        if (Util.getMetaValue(WellknownMetaItems.MULTILINE, valueHolder, valueHolderDescriptor) === true) {
-          inputType = InputType.TEXTAREA;
-        } else if (Util.getMetaValue(WellknownMetaItems.SECRET, valueHolder, valueHolderDescriptor) === true) {
-          inputType = InputType.PASSWORD;
-        } else {
-          inputType = InputType.TEXT;
-        }
+        inputType =
+          Util.getMetaValue(WellknownMetaItems.MULTILINE, valueHolder, valueHolderDescriptor) === true
+            ? InputType.TEXTAREA
+            : InputType.TEXT;
         break;
       case WellknownValueTypes.BOOLEAN:
         if (format && format.asNumber) {
@@ -283,6 +279,14 @@ export const getValueHolderInputTemplateProvider: ValueInputProviderGenerator = 
       default:
         break;
     }
+  }
+
+  // The secret field is a single-line input, so a multiline secret stays a text area rather than lose its line breaks
+  if (
+    inputType === InputType.TEXT &&
+    Util.getMetaValue(WellknownMetaItems.SECRET, valueHolder, valueHolderDescriptor) === true
+  ) {
+    inputType = InputType.PASSWORD;
   }
 
   if (!inputType) {

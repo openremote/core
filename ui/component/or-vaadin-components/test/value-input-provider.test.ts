@@ -253,3 +253,11 @@ ct("should not report an unchanged secret as an edit when the field loses focus"
   await input.blur();
   await expect.poll(() => values).toEqual(["rotated"]);
 });
+
+ct("should conceal a secret of a string value type without its own input type", async ({ mount }) => {
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "HTTP_URL", secret: true, value: "https://user:pass@example.com" },
+  });
+
+  await expect(component.getByLabel("Attribute")).toHaveCSS("-webkit-text-security", "disc");
+});
