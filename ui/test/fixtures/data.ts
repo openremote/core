@@ -216,6 +216,11 @@ export const valueDescriptors = {
     type: "java.lang.String",
     jsonType: "string",
   },
+  HTTP_URL: {
+    name: "HTTP_URL",
+    type: "java.lang.String",
+    jsonType: "string",
+  },
   bigInteger: {
     name: "bigInteger",
     type: "java.math.BigInteger",

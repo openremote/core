@@ -24,7 +24,7 @@ import "./or-vaadin-checkbox";
 import "./or-vaadin-date-time-picker";
 import "./or-vaadin-email-field";
 import "./or-vaadin-number-field";
-import "./or-vaadin-password-field";
+import "./or-vaadin-secret-field";
 import "./or-vaadin-select";
 import "./or-vaadin-slider";
 import "./or-vaadin-text-field";
@@ -62,7 +62,7 @@ export class OrVaadinInput extends OrElement {
   public static readonly VAADIN_CLASSES: (CustomElementConstructor | undefined)[] = [
     customElements.get("or-vaadin-date-time-picker"),
     customElements.get("or-vaadin-number-field"),
-    customElements.get("or-vaadin-password-field"),
+    customElements.get("or-vaadin-secret-field"),
     customElements.get("or-vaadin-select"),
     customElements.get("or-vaadin-slider"),
     customElements.get("or-vaadin-text-area"),
@@ -79,7 +79,7 @@ export class OrVaadinInput extends OrElement {
     [InputType.CHECKBOX, OrVaadinInput.getCheckboxTemplate],
     [InputType.DATETIME, OrVaadinInput.getDateTimePickerTemplate],
     [InputType.NUMBER, OrVaadinInput.getNumberFieldTemplate],
-    [InputType.PASSWORD, OrVaadinInput.getPasswordFieldTemplate],
+    [InputType.PASSWORD, OrVaadinInput.getSecretFieldTemplate],
     [InputType.RANGE, OrVaadinInput.getSliderTemplate],
     [InputType.SELECT, OrVaadinInput.getSelectTemplate],
     [InputType.SWITCH, OrVaadinInput.getSwitchTemplate],
@@ -143,15 +143,16 @@ export class OrVaadinInput extends OrElement {
   }
 
   updated(changedProps: PropertyValues) {
+    // A new type renders a different Vaadin element, which starts out without any of the attributes
+    if (changedProps.has("type")) {
+      this._applyAttributes();
+    }
     changedProps.forEach((_, key) => this._onPropertyChange(String(key), this[String(key) as keyof OrVaadinInput]));
     return super.updated(changedProps);
   }
 
   firstUpdated(_changedProps: PropertyValues) {
-    for (const name of this.getAttributeNames()) {
-      // console.debug(this._getLoggingPrefix() + `firstUpdated for ${name} (${typeof this.getAttribute(name)}) to`, this.getAttribute(name));
-      this._applyAttribute(name, this.getAttribute(name), this._elem);
-    }
+    this._applyAttributes();
     return super.firstUpdated(_changedProps);
   }
 
@@ -231,6 +232,17 @@ export class OrVaadinInput extends OrElement {
   }
 
   /**
+   * Internal function to apply every attribute of the root element to the child Vaadin element.
+   * @protected
+   */
+  protected _applyAttributes(elem = this._elem) {
+    for (const name of this.getAttributeNames()) {
+      // console.debug(this._getLoggingPrefix() + `applying ${name} (${typeof this.getAttribute(name)}) to`, this.getAttribute(name));
+      this._applyAttribute(name, this.getAttribute(name), elem);
+    }
+  }
+
+  /**
    * Internal function to apply an attribute to the child Vaadin element.
    * @param name - Attribute name
    * @param value - Value to apply
@@ -268,8 +280,8 @@ export class OrVaadinInput extends OrElement {
     return html`<or-vaadin-number-field id="elem" @change=${onChange}></or-vaadin-number-field>`;
   }
 
-  public static getPasswordFieldTemplate(onChange?: (e: Event) => void) {
-    return html`<or-vaadin-password-field id="elem" @change=${onChange}></or-vaadin-password-field>`;
+  public static getSecretFieldTemplate(onChange?: (e: Event) => void) {
+    return html`<or-vaadin-secret-field id="elem" @change=${onChange}></or-vaadin-secret-field>`;
   }
 
   public static getSelectTemplate(onChange?: (e: Event) => void) {

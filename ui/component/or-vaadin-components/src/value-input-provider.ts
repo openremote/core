@@ -281,6 +281,14 @@ export const getValueHolderInputTemplateProvider: ValueInputProviderGenerator = 
     }
   }
 
+  // The secret field is a single-line input, so a multiline secret stays a text area rather than lose its line breaks
+  if (
+    inputType === InputType.TEXT &&
+    Util.getMetaValue(WellknownMetaItems.SECRET, valueHolder, valueHolderDescriptor) === true
+  ) {
+    inputType = InputType.PASSWORD;
+  }
+
   if (!inputType) {
     inputType = InputType.JSON;
   }
