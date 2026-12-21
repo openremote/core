@@ -121,6 +121,8 @@ public class MQTTBrokerService extends RouteBuilder
   protected TimerService timerService;
   protected AssetProcessingService assetProcessingService;
   protected List<MQTTHandler> customHandlers = new ArrayList<>();
+  // Handlers whose init completed, in initialization order; only these are stopped
+  protected List<MQTTHandler> initializedHandlers = new ArrayList<>();
   protected ConcurrentMap<String, RemotingConnection> clientIDConnectionMap =
       new ConcurrentHashMap<>();
   protected ConcurrentMap<String, RemotingConnection> connectionIDConnectionMap =
@@ -295,6 +297,7 @@ public class MQTTBrokerService extends RouteBuilder
             e);
         throw e;
       }
+      initializedHandlers.add(handler);
     }
   }
 
@@ -459,18 +462,23 @@ public class MQTTBrokerService extends RouteBuilder
 
     userAssetDisconnectDebouncer.cancelAll(true);
 
-    server.stop();
-    LOG.log(DEBUG, "Stopped MQTT broker");
+    // Not created when MQTT is inactive or startup failed before this service started
+    if (server != null) {
+      server.stop();
+      LOG.log(DEBUG, "Stopped MQTT broker");
+    }
 
     stopHandlers();
   }
 
   /**
-   * Stops the selected handlers in reverse priority order; an exception from one handler is logged
-   * and does not prevent the others from stopping.
+   * Stops the initialized handlers once, in reverse initialization order; an exception from one
+   * handler is logged and does not prevent the others from stopping.
    */
   protected void stopHandlers() {
-    customHandlers
+    List<MQTTHandler> handlers = initializedHandlers;
+    initializedHandlers = new ArrayList<>();
+    handlers
         .reversed()
         .forEach(
             handler -> {
