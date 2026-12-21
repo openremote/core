@@ -202,3 +202,16 @@ ct("should keep a multiline secret in a text area so its line breaks survive", a
 
   await expect(component.getByRole("textbox", { name: "Attribute" })).toHaveValue("line 1\nline 2");
 });
+
+ct("should keep the value when the secret meta item is added or removed", async ({ mount }) => {
+  const component = await mount(ValueInputProviderHarness, {
+    props: { valueType: "text", value: "s3cret" },
+  });
+  const input = component.getByLabel("Attribute");
+
+  // Each change renders a different Vaadin element, which must get the unchanged value again.
+  await component.update({ props: { secret: true } });
+  await expect(input).toHaveValue("s3cret");
+  await component.update({ props: { secret: false } });
+  await expect(input).toHaveValue("s3cret");
+});
