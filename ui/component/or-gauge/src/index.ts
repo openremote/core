@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { type Asset, AssetModelUtil, type Attribute, type AttributeRef } from "@openremote/model";
@@ -296,7 +296,7 @@ export class OrGauge extends OrElement {
     }
   }
 
-  render() {
+  render(): TemplateResult {
     const formattedVal = this.value != null ? +this.value.toFixed(this.decimals) : NaN; // + operator prevents str return
 
     // Set width/height values based on size

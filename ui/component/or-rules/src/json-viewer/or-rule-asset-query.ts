@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type PropertyValues } from "lit";
+import { css, html, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import {
@@ -50,6 +50,7 @@ import { ifDefined } from "lit/directives/if-defined.js";
 import { when } from "lit/directives/when.js";
 import moment from "moment";
 import type {
+  ComboBoxDataProvider,
   ComboBoxDataProviderCallback,
   ComboBoxDataProviderParams,
   OrVaadinComboBox,
@@ -238,7 +239,7 @@ export class OrRuleAssetQuery extends translate(i18next)(OrElement) {
     assetTypeInfo: AssetTypeInfo,
     asset: Asset | undefined,
     attributePredicate: AttributePredicate
-  ) {
+  ): TemplateResult {
     const assetDescriptor = assetTypeInfo.assetDescriptor!;
     const operator = this.getOperator(attributePredicate);
     const attributeName = this.getAttributeName(attributePredicate);
@@ -322,7 +323,7 @@ export class OrRuleAssetQuery extends translate(i18next)(OrElement) {
     assetDescriptor: AssetDescriptor,
     asset: Asset | undefined,
     attributePredicate: AttributePredicate
-  ) {
+  ): "" | TemplateResult {
     const operator = this.getOperator(attributePredicate);
 
     if (operator === AssetQueryOperator.NOT_UPDATED_FOR) {
@@ -469,7 +470,7 @@ export class OrRuleAssetQuery extends translate(i18next)(OrElement) {
     index: number,
     onAdd: (index: number) => void,
     onChange: (index: number, duration: string | undefined) => void
-  ) {
+  ): TemplateResult {
     const attributePredicate = this.query.attributes?.items?.[index];
     const operator = attributePredicate ? this.getOperator(attributePredicate) : undefined;
 
@@ -554,7 +555,7 @@ export class OrRuleAssetQuery extends translate(i18next)(OrElement) {
     }
   }
 
-  protected _assetDataProvider = debounce(
+  protected _assetDataProvider: ComboBoxDataProvider<{ value: any; label: string }> = debounce(
     (params: ComboBoxDataProviderParams, callback: ComboBoxDataProviderCallback<{ value: any; label: string }>) => {
       const assetType = getAssetTypeFromQuery(this.query);
       const ids = getAssetIdsFromQuery(this.query);
@@ -572,7 +573,7 @@ export class OrRuleAssetQuery extends translate(i18next)(OrElement) {
     500
   );
 
-  protected render() {
+  protected render(): TemplateResult {
     const assetType = getAssetTypeFromQuery(this.query);
     const assetIds = getAssetIdsFromQuery(this.query);
 

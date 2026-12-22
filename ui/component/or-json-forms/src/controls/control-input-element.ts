@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { InputType, type OrInputChangedEvent } from "@openremote/or-mwc-components/or-mwc-input";
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
 import { ControlBaseElement } from "./control-base-element";
 import { baseStyle } from "../styles";
@@ -49,7 +49,7 @@ export class ControlInputElement extends ControlBaseElement {
     return [baseStyle, style];
   }
 
-  render() {
+  render(): TemplateResult {
     const uischema = this.uischema;
     const schema = this.schema;
     const format = this.schema.format;

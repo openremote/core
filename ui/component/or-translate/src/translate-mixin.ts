@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import type { PropertyValues } from "lit";
-import type { InitOptions, i18n } from "i18next";
+import type { i18n } from "i18next";
 
 declare type Constructor<T> = new (...args: any[]) => T;
 
@@ -66,7 +66,7 @@ export const translate =
         return super.shouldUpdate && super.shouldUpdate(changedProps);
       }
 
-      public initCallback = (options: InitOptions) => {
+      public initCallback = () => {
         this._i18nextJustInitialized = true;
         // @ts-ignore
         if (this.requestUpdate) {

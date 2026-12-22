@@ -1,6 +1,6 @@
 [versions]
 angusMail = "2.0.5"
-artemis = "2.55.0"
+artemis = "2.57.0"
 apacheSshd = "2.18.0"
 asm = "9.10.1"
 axionRelease = "1.21.4"
@@ -18,11 +18,11 @@ exp4j = "0.4.13"
 failsafe = "3.3.2"
 fileEncrypt = "2.1.0"
 firebaseAdmin = "9.8.0"
-flywaydb = "13.11.1"
+flywaydb = "13.13.0"
 friendlyId = "1.0.4"
 geotools = "34.3"
 glassfishSoteria = "3.0.4"
-greenmail = "2.1.9"
+greenmail = "2.1.15"
 grpc = "1.83.1"
 groovy = "5.0.7"
 groovySandbox = "4.3.2"
@@ -43,7 +43,6 @@ javaxAnnotationApi = "1.3.2"
 jaywayJsonPath = "3.0.0"
 jdom = "2.0.6.1"
 jserialcomm = "2.11.4"
-jsonassert = "1.5.3"
 junit = "6.1.3"
 keycloakAdminClient = "26.0.10"
 keycloakCore = "26.6.4"
@@ -55,6 +54,7 @@ niftyModbus = "1.4.0"
 nimbusJoseJwt = "10.9.1"
 objenesis = "3.5"
 moquette = "0.18.0"
+opentelemetryApi = "1.64.0"
 opentelemetryJavaagent = "2.30.0"
 postgresJdbc = "42.7.13"
 prometheus = "1.9.0"
@@ -147,7 +147,6 @@ javaxAnnotationApi = { module = "javax.annotation:javax.annotation-api", version
 jaywayJsonPath = { module = "com.jayway.jsonpath:json-path", version.ref = "jaywayJsonPath" }
 jdom2 = { module = "org.jdom:jdom2", version.ref = "jdom" }
 jserialcomm = { module = "com.fazecast:jSerialComm", version.ref = "jserialcomm" }
-jsonassert = { module = "org.skyscreamer:jsonassert", version.ref = "jsonassert" }
 junitJupiterApi = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit" }
 junitJupiterEngine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
 junitJupiterParams = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit" }
@@ -166,6 +165,7 @@ niftyModbusTcp = { module = "net.solarnetwork.common:nifty-modbus-tcp", version.
 nimbusJoseJwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbusJoseJwt" }
 objenesis = { module = "org.objenesis:objenesis", version.ref = "objenesis" }
 moquette = { module = "com.github.moquette-io:moquette", version.ref = "moquette" }
+opentelemetryApi = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetryApi" }
 opentelemetryJavaagent = { module = "io.opentelemetry.javaagent:opentelemetry-javaagent", version.ref = "opentelemetryJavaagent" }
 orZwave = { module = "org.openremote:or-zwave", version.ref = "zwave" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresJdbc" }

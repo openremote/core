@@ -20,6 +20,7 @@ package org.openremote.model.rules;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.openremote.model.attribute.AttributeRef;
 import org.openremote.model.datapoint.ValueDatapoint;
 import org.openremote.model.datapoint.query.AssetDatapointQuery;
@@ -37,6 +38,10 @@ public abstract class PredictedDatapoints {
 
   public abstract void updateValue(
       AttributeRef attributeRef, Object value, LocalDateTime timestamp);
+
+  /** Inserts or updates the predictions for one attribute if the asset is in the rule's scope. */
+  public abstract void updateValues(
+      String assetId, String attributeName, List<ValueDatapoint<?>> valuesAndTimestamps);
 
   public abstract void purgeValues(String assetId, String attributeName);
 

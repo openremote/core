@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { customElement, property, query } from "lit/decorators.js";
-import { type PropertyValues, css, html } from "lit";
+import { type PropertyValues, css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { Rive, RuntimeLoader, type ViewModelInstance } from "@rive-app/webgl2";
 import debounce from "lodash.debounce";
@@ -156,7 +156,7 @@ export class OrRiveRenderer extends OrElement {
     return super.updated(changedProps);
   }
 
-  render() {
+  render(): TemplateResult {
     return html` <canvas></canvas> `;
   }
 
@@ -165,11 +165,14 @@ export class OrRiveRenderer extends OrElement {
    * In this case, it is used for calling a Rive JS function to calibrate using the new canvas size.
    * @protected
    */
-  protected _onResize = debounce((entries: ResizeObserverEntry[]) => {
-    if (this._canvas && entries?.length > 0) {
-      this._canvas.width = entries[0].contentRect.width;
-      this._canvas.height = entries[0].contentRect.height;
-    }
-    this._rive?.resizeDrawingSurfaceToCanvas();
-  }, 150);
+  protected _onResize: { (entries: ResizeObserverEntry[]): void; cancel(): void } = debounce(
+    (entries: ResizeObserverEntry[]) => {
+      if (this._canvas && entries?.length > 0) {
+        this._canvas.width = entries[0].contentRect.width;
+        this._canvas.height = entries[0].contentRect.height;
+      }
+      this._rive?.resizeDrawingSurfaceToCanvas();
+    },
+    150
+  );
 }

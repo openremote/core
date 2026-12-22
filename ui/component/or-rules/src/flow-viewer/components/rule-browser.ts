@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import type { GlobalRuleset } from "@openremote/model";
@@ -72,7 +72,7 @@ export class RuleBrowser extends translate(i18next)(OrElement) {
     }
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     let result = html``;
     switch (this.status) {
       case Status.Loading:

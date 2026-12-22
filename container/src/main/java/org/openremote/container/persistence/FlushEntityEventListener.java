@@ -18,20 +18,105 @@
  */
 package org.openremote.container.persistence;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import java.util.Arrays;
 import org.hibernate.engine.spi.EntityEntry;
 import org.hibernate.engine.spi.SessionImplementor;
 import org.hibernate.event.internal.DefaultFlushEntityEventListener;
 import org.hibernate.event.spi.FlushEntityEvent;
 import org.hibernate.persister.entity.EntityPersister;
+import org.hibernate.type.BasicType;
 import org.hibernate.type.Type;
+import org.hibernate.type.descriptor.WrapperOptions;
+import org.hibernate.type.descriptor.java.JavaType;
+import org.hibernate.type.format.FormatMapper;
+import org.openremote.model.util.ValueUtil;
 
 /**
  * This listener will only push the dirty properties through to the interceptor's onFlushDirty.
+ *
+ * <p>It also compares JSON properties by the JSON they are stored as, so a JSON value type needs no
+ * {@code equals()}: Hibernate compares a JSON value with its loaded copy using {@code equals()},
+ * which without value equality marks every loaded entity dirty and writes it back on flush. An
+ * OpenRemote type that declares its own {@code equals()} keeps its verdict.
  *
  * <p>Unfortunately there are internal and private dependencies which makes extending not ideal but
  * it is fine for our use case.
  */
 public class FlushEntityEventListener extends DefaultFlushEntityEventListener {
+
+  @Override
+  protected void dirtyCheck(FlushEntityEvent event) {
+    super.dirtyCheck(event);
+
+    int[] dirtyProperties = event.getDirtyProperties();
+    EntityEntry entry = event.getEntityEntry();
+    Object[] loadedState = entry.getLoadedState();
+    if (dirtyProperties == null || dirtyProperties.length == 0 || loadedState == null) {
+      return;
+    }
+
+    Type[] types = entry.getPersister().getPropertyTypes();
+    Object[] values = event.getPropertyValues();
+    SessionImplementor session = event.getSession();
+    FormatMapper jsonMapper = session.getFactory().getSessionFactoryOptions().getJsonFormatMapper();
+    int[] changedProperties =
+        Arrays.stream(dirtyProperties)
+            .filter(i -> !isUnchangedJson(types[i], values[i], loadedState[i], jsonMapper, session))
+            .toArray();
+
+    if (changedProperties.length != dirtyProperties.length) {
+      event.setDirtyProperties(changedProperties);
+    }
+  }
+
+  /**
+   * Whether the property is stored as JSON, its value type has no OpenRemote {@code equals()}, and
+   * the mapper that stores the values writes both as the same JSON.
+   */
+  @SuppressWarnings("unchecked")
+  protected static boolean isUnchangedJson(
+      Type type,
+      Object value,
+      Object loadedValue,
+      FormatMapper jsonMapper,
+      WrapperOptions options) {
+    if (!(type instanceof BasicType<?> basicType) || !basicType.getJdbcType().isJson()) {
+      return false;
+    }
+    if (value == null || loadedValue == null) {
+      return value == loadedValue;
+    }
+    if (hasOpenRemoteEquals(value.getClass())) {
+      return false;
+    }
+
+    JavaType<Object> javaType = (JavaType<Object>) basicType.getJavaTypeDescriptor();
+    String json = jsonMapper.toString(value, javaType, options);
+    String loadedJson = jsonMapper.toString(loadedValue, javaType, options);
+    if (json.equals(loadedJson)) {
+      return true;
+    }
+    try {
+      // Object keys can serialize in a different order
+      return ValueUtil.JSON.readTree(json).equals(ValueUtil.JSON.readTree(loadedJson));
+    } catch (JsonProcessingException e) {
+      return false;
+    }
+  }
+
+  /**
+   * Whether the class's {@code equals()} is declared in OpenRemote code. JDK and library classes do
+   * not count, as their collections and maps compare their elements with {@code equals()}.
+   */
+  protected static boolean hasOpenRemoteEquals(Class<?> type) {
+    try {
+      Class<?> declaringClass = type.getMethod("equals", Object.class).getDeclaringClass();
+      return declaringClass.getPackageName().startsWith("org.openremote.");
+    } catch (NoSuchMethodException e) {
+      return false;
+    }
+  }
 
   @Override
   protected boolean handleInterception(FlushEntityEvent event) {

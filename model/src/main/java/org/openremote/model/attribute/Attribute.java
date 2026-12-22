@@ -27,6 +27,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -131,11 +132,15 @@ public class Attribute<T> extends AbstractNameValueHolder<T> implements MetaHold
           }
           case "meta" -> {
             // findNonContextualValueDeserializer is slow so caching the result to speed up
-            // deserialisation
+            // deserialization
             if (metaDeserialiser == null) {
               metaDeserialiser = ctxt.findNonContextualValueDeserializer(META_MAP_TYPE);
             }
-            attribute.meta = (MetaMap) metaDeserialiser.deserialize(jp, ctxt);
+            try {
+              attribute.meta = (MetaMap) metaDeserialiser.deserialize(jp, ctxt);
+            } catch (JsonMappingException e) {
+              throw JsonMappingException.wrapWithPath(e, Attribute.class, "meta");
+            }
           }
           case "name" -> {
             String name = jp.getValueAsString();
@@ -145,7 +150,7 @@ public class Attribute<T> extends AbstractNameValueHolder<T> implements MetaHold
           }
           case "timestamp" -> attribute.timestamp = jp.getValueAsLong();
           case "value" -> {
-            //                        // Can only deserialise value once we know its' type
+            //                        // Can only deserialize value once we know its' type
             //                        if (!typeFound) {
             //                            valueBuffer = new TokenBuffer(jp, ctxt);
             //                            valueBuffer.copyCurrentStructure(jp);

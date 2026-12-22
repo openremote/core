@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query } from "lit/decorators.js";
 import { Integration } from "../services/integration";
@@ -142,7 +142,7 @@ export class FlowEditor extends translate(i18next)(OrElement) implements RuleVie
     });
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (this.showTopbar) {
       this.style.gridTemplateRows = "var(--topbar-height) 1fr";
       this.style.gridTemplateAreas = '"topbar topbar" "workspace node-panel";';

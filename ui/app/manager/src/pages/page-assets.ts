@@ -16,8 +16,8 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type TemplateResult, unsafeCSS } from "lit";
-import { customElement, property, query } from "lit/decorators.js";
+import { css, html, type PropertyValues, type TemplateResult, unsafeCSS } from "lit";
+import { customElement, property, query, state } from "lit/decorators.js";
 import "@openremote/or-asset-viewer";
 import {
   type OrAssetViewer,
@@ -43,16 +43,16 @@ import {
   OrAssetTreeRequestSelectionEvent,
   OrAssetTreeSelectionEvent,
 } from "@openremote/or-asset-tree";
-import manager, { DefaultBoxShadow, DefaultColor5, Util } from "@openremote/core";
+import manager, { DefaultBoxShadow, Util } from "@openremote/core";
 import { type AppStateKeyed, Page, type PageProvider, router } from "@openremote/or-app";
-import { createSlice, type Store, createSelector } from "@reduxjs/toolkit";
-import { type DialogAction, OrMwcDialog, showDialog } from "@openremote/or-mwc-components/or-mwc-dialog";
-import { i18next } from "@openremote/or-translate";
+import { createSlice, type Reducer, type Store } from "@reduxjs/toolkit";
+import { type OrVaadinDialog, showDialog } from "@openremote/or-vaadin-components/or-vaadin-dialog";
 import { type Asset, AssetEventCause, WellknownAssets } from "@openremote/model";
 import "@openremote/or-json-forms";
 import { getAlarmsRoute, getAssetsRoute, getUsersRoute } from "../routes";
 import { showSnackbar } from "@openremote/or-mwc-components/or-mwc-snackbar";
 import { getConfirmDialogContent, showConfirmDialog } from "@openremote/or-vaadin-components/or-vaadin-confirm-dialog";
+import { createRef, ref, type Ref } from "lit/directives/ref.js";
 
 export interface PageAssetsConfig {
   viewer?: ViewerConfig;
@@ -68,7 +68,7 @@ const pageAssetsSlice = createSlice({
   initialState: INITIAL_STATE,
   reducers: {},
 });
-export const pageAssetsReducer = pageAssetsSlice.reducer;
+export const pageAssetsReducer: Reducer<AssetsState> = pageAssetsSlice.reducer;
 
 export const PAGE_ASSETS_CONFIG_DEFAULT: PageAssetsConfig = {
   tree: {
@@ -169,6 +169,9 @@ export class PageAssets extends Page<AssetsStateKeyed> {
   @property() // selected asset ids
   protected _assetIds?: string[];
 
+  @state()
+  protected _realm?: string;
+
   @query("#tree")
   protected _tree!: OrAssetTree;
 
@@ -181,20 +184,6 @@ export class PageAssets extends Page<AssetsStateKeyed> {
   get name(): string {
     return "assets";
   }
-
-  protected getRealmState = createSelector([this._realmSelector], async (realm: string) => {
-    // Prevent execution on initial load
-    if (this.isUpdatePending) {
-      return;
-    }
-    if (this._viewer) {
-      this._viewer.assetId = undefined;
-    }
-    if (this._tree) {
-      this._tree.refresh();
-    }
-    this._updateRoute(true);
-  });
 
   constructor(store: Store<AssetsStateKeyed>) {
     super(store);
@@ -255,10 +244,24 @@ export class PageAssets extends Page<AssetsStateKeyed> {
     `;
   }
 
-  // State is only utilised for initial loading, and for changes within the store.
+  protected willUpdate(changedProps: PropertyValues) {
+    super.willUpdate(changedProps);
+    if (changedProps.has("_realm") && changedProps.get("_realm") !== undefined) {
+      this._onRealmChanged();
+    }
+  }
+
+  protected _onRealmChanged() {
+    this._assetIds = undefined;
+    this._tree?.applyFilter(new OrAssetTreeFilter(), true);
+    this._tree?.refresh();
+    this._updateRoute(false);
+  }
+
+  // State is only utilized for initial loading, and for changes within the store.
   // On the assets page, we shouldn't change editMode nor assetIds if the URL/state hasn't changed.
   stateChanged(state: AssetsStateKeyed) {
-    this.getRealmState(state); // Order is important here!
+    this._realm = this._realmSelector(state);
     this._editMode = !!(state.app.params && state.app.params.editMode === "true");
     if (state.app.params?.ids) {
       const newIds = state.app.params.ids.split(",");
@@ -274,82 +277,59 @@ export class PageAssets extends Page<AssetsStateKeyed> {
   }
 
   protected _onParentChangeClick() {
-    let dialog: OrMwcDialog;
+    let dialog: OrVaadinDialog | undefined;
+    const assetTreeRef: Ref<OrAssetTree> = createRef();
 
-    const blockEvent = (ev: Event) => {
-      ev.stopPropagation();
-    };
-
-    const dialogContent = html` <or-asset-tree
-      id="parent-asset-tree"
-      disableSubscribe
-      readonly
-      .selectedIds="${[]}"
-      @or-asset-tree-request-select="${blockEvent}"
-      @or-asset-tree-selection-changed="${blockEvent}"
-    ></or-asset-tree>`;
+    const blockEvent = (ev: Event) => ev.stopPropagation();
 
     const setParent = () => {
-      const assetTree = dialog.shadowRoot!.getElementById("parent-asset-tree") as OrAssetTree;
+      const assetTree = assetTreeRef.value!;
       const idd = assetTree.selectedIds!.length === 1 ? assetTree.selectedIds![0] : undefined;
       this._onAssetParentChange({ parentId: idd, assetIds: this._assetIds });
     };
 
     const clearParent = () => {
       this._onAssetParentChange({ parentId: undefined, assetIds: this._assetIds });
+      dialog?.close();
     };
 
-    const dialogActions: DialogAction[] = [
-      {
-        actionName: "clear",
-        content: "none",
-        action: clearParent,
-      },
-      {
-        actionName: "ok",
-        content: "ok",
-        action: setParent,
-      },
-      {
-        default: true,
-        actionName: "cancel",
-        content: "cancel",
-      },
-    ];
+    const onCancel = () => dialog?.close();
+    const onOk = () => {
+      setParent();
+      dialog?.close();
+    };
 
     dialog = showDialog(
-      new OrMwcDialog()
-        .setContent(dialogContent)
-        .setActions(dialogActions)
-        .setStyles(html`
-          <style>
-            .mdc-dialog__surface {
-              width: 400px;
-              height: 800px;
-              display: flex;
-              overflow: visible;
-              overflow-x: visible !important;
-              overflow-y: visible !important;
-            }
-
-            #dialog-content {
-              flex: 1;
-              overflow: visible;
-              min-height: 0;
-              padding: 0;
-            }
-
-            footer.mdc-dialog__actions {
-              border-top: 1px solid ${unsafeCSS(DefaultColor5)};
-            }
-
-            or-asset-tree {
-              height: 100%;
-            }
-          </style>
-        `)
-        .setHeading(i18next.t("setParent"))
-        .setDismissAction(null)
+      this.shadowRoot!,
+      html`
+        <or-vaadin-dialog width="384px">
+          <h2 slot="header-content">
+            <or-translate value="setParent"></or-translate>
+          </h2>
+          <or-asset-tree
+            ${ref(assetTreeRef)}
+            disableSubscribe
+            readonly
+            .selectedIds="${[]}"
+            style="width: 100%; aspect-ratio: 1/1.75;"
+            @or-asset-tree-request-selection="${blockEvent}"
+            @or-asset-tree-selection="${blockEvent}"
+          ></or-asset-tree>
+          <div slot="footer" style="width: 100%; display: flex; justify-content: space-between">
+            <or-vaadin-button theme="tertiary contrast" @click=${onCancel}>
+              <or-translate value="cancel"></or-translate>
+            </or-vaadin-button>
+            <div>
+              <or-vaadin-button @click=${clearParent}>
+                <or-translate value="clear"></or-translate>
+              </or-vaadin-button>
+              <or-vaadin-button theme="primary" @click=${onOk}>
+                <or-translate value="ok"></or-translate>
+              </or-vaadin-button>
+            </div>
+          </div>
+        </or-vaadin-dialog>
+      `
     );
   }
 
