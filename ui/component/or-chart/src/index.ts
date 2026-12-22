@@ -506,7 +506,7 @@ export class OrChart extends translate(i18next)(OrElement) {
   @state()
   protected _data?: LineChartData[];
 
-  /** Time at which {@link _data} was requested. Historic data ends here, even if the chart stays open for longer. */
+  /** Time up to which {@link _data} contains historic data, even if the chart stays open for longer. */
   protected _dataTimestamp?: number;
 
   @property()
@@ -1602,7 +1602,10 @@ export class OrChart extends translate(i18next)(OrElement) {
       }
 
       this._data = data;
-      this._dataTimestamp = dataTimestamp;
+      // Datapoints stored while loading can be newer than the request
+      this._dataTimestamp = data
+        .filter((dataset) => !dataset.predicted && !dataset.extended && dataset.data?.length)
+        .reduce((max, { data }) => Math.max(max, (data![data!.length - 1] as [number, number])[0]), dataTimestamp);
       this._loading = false;
       this._zoomChanged = false;
     } catch (ex) {

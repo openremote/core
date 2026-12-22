@@ -23,7 +23,7 @@ import { OrChart } from "@openremote/or-chart";
 const MINUTE = 60_000;
 const LOADED_AT = new Date("2026-01-15T12:00:00Z").getTime();
 
-ct("shows predicted values for datapoints surpassed since the data was loaded", async ({ mount, page }) => {
+ct("should show predicted values for datapoints surpassed since the data was loaded", async ({ mount, page }) => {
   await page.clock.setFixedTime(LOADED_AT);
   const component = await mount(OrChart);
 
@@ -40,6 +40,7 @@ ct("shows predicted values for datapoints surpassed since the data was loaded", 
       const historic = [
         [-30, 1],
         [-1, 2],
+        [1, 3], // Stored while the data was loading
       ];
       const predicted = [
         [5, 50],
@@ -59,9 +60,13 @@ ct("shows predicted values for datapoints surpassed since the data was loaded", 
     component.evaluate((el: any, time) => el._getTooltipData(time), LOADED_AT + offset * MINUTE);
 
   const surpassed = await tooltipAt(10);
+  // Used to show the last historic value, as the cursor was compared with the current time
   expect(surpassed).toContain("predicted: <b>60");
   expect(surpassed).not.toContain("historic");
   expect(await tooltipAt(20)).toContain("predicted: <b>70");
+
+  // Would show the predicted value if the cursor was compared with the time of the request
+  expect(await tooltipAt(1)).toContain("historic: <b>3");
 
   const past = await tooltipAt(-30);
   expect(past).toContain("historic: <b>1");
