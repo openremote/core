@@ -15,15 +15,6 @@ dependencies {
 
   api libs.jserialcomm
 
-  api libs.calimeroCore
-
-  api(libs.calimeroTools) {
-    // Has a dependency on the SLF4J simple provider
-    exclude group: "org.slf4j"
-  }
-
-  api libs.saxonHe
-
   //IKEA Tradfri agent dependencies
   api libs.californiumCore
   api libs.californiumScandium

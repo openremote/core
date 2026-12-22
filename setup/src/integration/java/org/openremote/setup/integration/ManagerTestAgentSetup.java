@@ -21,11 +21,11 @@ package org.openremote.setup.integration;
 import static org.openremote.model.util.MapAccess.*;
 
 import java.util.logging.Logger;
-import org.openremote.agent.protocol.knx.KNXAgent;
 import org.openremote.agent.protocol.velbus.VelbusTCPAgent;
 import org.openremote.manager.setup.ManagerSetup;
 import org.openremote.model.Container;
 import org.openremote.model.security.Realm;
+import org.openremote.model.util.ValueUtil;
 
 public class ManagerTestAgentSetup extends ManagerSetup {
 
@@ -72,15 +72,14 @@ public class ManagerTestAgentSetup extends ManagerSetup {
     realmMasterName = realmMaster.getName();
 
     if (knx) {
-      LOG.info("Enable KNX demo agent, gateway/local IP: " + knxGatewayIp + "/" + knxLocalIp);
-
-      KNXAgent agent =
-          new KNXAgent("Demo KNX agent")
-              .setRealm(realmMasterName)
-              .setHost(knxGatewayIp)
-              .setBindHost(knxLocalIp);
-
-      agent = assetStorageService.merge(agent);
+      var descriptor = ValueUtil.getAgentDescriptor("KNXAgent").orElse(null);
+      if (descriptor == null) {
+        LOG.warning("Skipping SETUP_CREATE_AGENT_KNX because the KNX extension is missing");
+      } else {
+        var agent = descriptor.getType().getConstructor(String.class).newInstance("Demo KNX agent");
+        agent.setRealm(realmMasterName).setHost(knxGatewayIp).setBindHost(knxLocalIp);
+        assetStorageService.merge(agent);
+      }
     }
 
     if (velbus) {

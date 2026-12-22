@@ -8,7 +8,6 @@ bouncyCastle = "1.85"
 byteBuddy = "1.18.15"
 bluetooth = "0.64"
 californium = "3.14.0"
-calimero = "2.6"
 camel = "4.22.0"
 checkerframework = "4.2.1"
 classgraph = "4.8.184"
@@ -64,7 +63,6 @@ quartz = "2.5.2"
 reflections = "0.10.2"
 resteasy = "7.0.5.Final"
 resteasyCache = "4.7.10.Final"
-saxonHe = "12.9"
 slf4j = "2.0.18"
 spock = "2.4-groovy-5.0"
 sqlite = "3.53.2.0"
@@ -92,9 +90,6 @@ bouncycastleBcprovJdk18on = { module = "org.bouncycastle:bcprov-jdk18on", versio
 bouncycastleBcpkixJdk18on = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncyCastle" }
 californiumCore = { module = "org.eclipse.californium:californium-core", version.ref = "californium" }
 californiumScandium = { module = "org.eclipse.californium:scandium", version.ref = "californium" }
-calimeroCore = { module = "com.github.calimero:calimero-core", version.ref = "calimero" }
-calimeroServer = { module = "com.github.calimero:calimero-server", version.ref = "calimero" }
-calimeroTools = { module = "com.github.calimero:calimero-tools", version.ref = "calimero" }
 camelCore = { module = "org.apache.camel:camel-core", version.ref = "camel" }
 camelCoreModel = { module = "org.apache.camel:camel-core-model", version.ref = "camel" }
 camelHealth = { module = "org.apache.camel:camel-health", version.ref = "camel" }
@@ -181,7 +176,6 @@ resteasyJackson2Provider = { module = "org.jboss.resteasy:resteasy-jackson2-prov
 resteasyMultipartProvider = { module = "org.jboss.resteasy:resteasy-multipart-provider", version.ref = "resteasy" }
 resteasyUndertow = { module = "org.jboss.resteasy:resteasy-undertow", version.ref = "resteasy" }
 resteasyValidatorProvider = { module = "org.jboss.resteasy:resteasy-validator-provider", version.ref = "resteasy" }
-saxonHe = { module = "net.sf.saxon:Saxon-HE", version.ref = "saxonHe" }
 slf4jJdk14 = { module = "org.slf4j:slf4j-jdk14", version.ref = "slf4j" }
 spockBom = { module = "org.spockframework:spock-bom", version.ref = "spock" }
 spockCore = { module = "org.spockframework:spock-core" }

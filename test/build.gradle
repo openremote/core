@@ -21,11 +21,6 @@ dependencies {
   testImplementation libs.byteBuddyAgent // for runtime class redefinition
   testRuntimeOnly libs.objenesis // allows mocking of classes without default constructor (together with ByteBuddy or CGLIB)
 
-  testImplementation(libs.calimeroServer) {
-    // Has a dependency on the SLF4J simple provider
-    exclude group: "org.slf4j"
-  }
-
   testImplementation libs.firebaseAdmin
   testImplementation libs.suncalc
   testImplementation libs.greenmail

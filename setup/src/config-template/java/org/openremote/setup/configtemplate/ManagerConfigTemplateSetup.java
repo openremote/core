@@ -22,12 +22,11 @@ import static org.openremote.model.Constants.*;
 import static org.openremote.model.value.MetaItemType.*;
 import static org.openremote.model.value.ValueType.*;
 
+import java.util.Map;
 import org.openremote.agent.protocol.bluetooth.mesh.BluetoothMeshAgent;
 import org.openremote.agent.protocol.bluetooth.mesh.BluetoothMeshAgentLink;
 import org.openremote.agent.protocol.http.HTTPAgent;
 import org.openremote.agent.protocol.http.HTTPAgentLink;
-import org.openremote.agent.protocol.knx.KNXAgent;
-import org.openremote.agent.protocol.knx.KNXAgentLink;
 import org.openremote.agent.protocol.mail.MailAgent;
 import org.openremote.agent.protocol.mail.MailAgentLink;
 import org.openremote.agent.protocol.modbus.ModbusAgentLink;
@@ -59,6 +58,7 @@ import org.openremote.model.asset.agent.DefaultAgentLink;
 import org.openremote.model.asset.impl.ThingAsset;
 import org.openremote.model.attribute.Attribute;
 import org.openremote.model.attribute.MetaItem;
+import org.openremote.model.util.ValueUtil;
 import org.openremote.model.value.AttributeDescriptor;
 import org.openremote.model.value.ValueConstraint;
 import org.openremote.setup.configtemplate.model.AgentLinksAsset;
@@ -100,7 +100,6 @@ public class ManagerConfigTemplateSetup extends ManagerSetup {
     // An agent of every other agent link type, disabled so none of them connects
     String bluetoothMeshAgentId = storeDisabled(new BluetoothMeshAgent("Bluetooth Mesh Agent"));
     String httpAgentId = storeDisabled(new HTTPAgent("HTTP Agent"));
-    String knxAgentId = storeDisabled(new KNXAgent("KNX Agent"));
     String mailAgentId = storeDisabled(new MailAgent("Mail Agent"));
     String modbusAgentId = storeDisabled(new ModbusTcpAgent("Modbus TCP Agent"));
     String mqttAgentId = storeDisabled(new MQTTAgent("MQTT Agent"));
@@ -189,10 +188,6 @@ public class ManagerConfigTemplateSetup extends ManagerSetup {
             new BluetoothMeshAgentLink(bluetoothMeshAgentId, 0, "0002", "GenericOnOffServer")),
         linked(AgentLinksAsset.DEFAULT, "Default", new DefaultAgentLink(tcpAgentId)),
         linked(AgentLinksAsset.HTTP, "HTTP (requirements)", new HTTPAgentLink(httpAgentId)),
-        linked(
-            AgentLinksAsset.KNX,
-            "KNX (requirements)",
-            new KNXAgentLink(knxAgentId, "1.001", "1/0/1", "1/0/2")),
         linked(AgentLinksAsset.MAIL, "Mail", new MailAgentLink(mailAgentId)),
         linked(AgentLinksAsset.MODBUS, "Modbus", new ModbusAgentLink(modbusAgentId)),
         linked(AgentLinksAsset.MQTT, "MQTT", new MQTTAgentLink(mqttAgentId)),
@@ -212,6 +207,21 @@ public class ManagerConfigTemplateSetup extends ManagerSetup {
             new VelbusAgentLink(velbusAgentId, 48, "CH1")),
         linked(AgentLinksAsset.WEBSOCKET, "Websocket", new WebsocketAgentLink(websocketAgentId)),
         linked(AgentLinksAsset.Z_WAVE, "Z-Wave", new ZWaveAgentLink(zWaveAgentId, 2, 0, "Basic")));
+    var knx = ValueUtil.getAgentDescriptor("KNXAgent").orElse(null);
+    if (knx != null) {
+      String agentId =
+          storeDisabled(knx.getType().getConstructor(String.class).newInstance("KNX Agent"));
+      var link =
+          ValueUtil.convert(
+              Map.of(
+                  "type", knx.getAgentLinkType(),
+                  "id", agentId,
+                  "dpt", "1.001",
+                  "actionGroupAddress", "1/0/1",
+                  "statusGroupAddress", "1/0/2"),
+              knx.getAgentLinkClass());
+      agentLinks.addOrReplaceAttributes(linked(AgentLinksAsset.KNX, "KNX (requirements)", link));
+    }
     assetStorageService.merge(agentLinks);
   }
 
