@@ -21,7 +21,11 @@ package org.openremote.manager.gateway;
 import static org.openremote.manager.gateway.GatewayClientService.CLIENT_EVENT_SESSION_PREFIX;
 import static org.openremote.manager.gateway.GatewayConnector.ASSET_READ_EVENT_NAME_INITIAL;
 import static org.openremote.model.syslog.SyslogCategory.GATEWAY;
+import static org.openremote.model.value.MetaItemType.AGENT_LINK;
 
+import com.google.common.base.Ticker;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import io.netty.channel.ChannelHandler;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -42,6 +46,7 @@ import org.openremote.agent.protocol.io.AbstractNettyIOClient;
 import org.openremote.agent.protocol.websocket.WebsocketIOClient;
 import org.openremote.container.Container;
 import org.openremote.container.timer.TimerService;
+import org.openremote.manager.agent.AgentService;
 import org.openremote.manager.asset.AssetProcessingService;
 import org.openremote.manager.asset.AssetStorageService;
 import org.openremote.manager.event.ClientEventService;
@@ -88,6 +93,12 @@ public class GatewayClientConnector implements AutoCloseable {
   private static final Logger LOG =
       SyslogCategory.getLogger(GATEWAY, GatewayClientConnector.class.getName());
   protected static final int GATEWAY_SYNC_TIMEOUT_MILLIS = 60000;
+  // Match the default Manager UI write timeout.
+  private static final long PENDING_WRITE_TIMEOUT_MILLIS = 5000;
+  private final Cache<AttributeRef, PendingWrite> pendingWrites;
+
+  private record PendingWrite(long receivedAt, Object value) {}
+
   protected final ClientEventService clientEventService;
   protected final TimerService timerService;
   protected final AssetStorageService assetStorageService;
@@ -120,12 +131,26 @@ public class GatewayClientConnector implements AutoCloseable {
     this.assetStorageService = assetStorageService;
     this.assetProcessingService = assetProcessingService;
     activeTunnelSessions = tunnelFactory != null ? new CopyOnWriteArrayList<>() : null;
+    // Pending writes expire on the timer service clock, the one their timestamps come from
+    pendingWrites =
+        CacheBuilder.newBuilder()
+            .expireAfterWrite(Duration.ofMillis(PENDING_WRITE_TIMEOUT_MILLIS))
+            .ticker(
+                new Ticker() {
+                  @Override
+                  public long read() {
+                    return TimeUnit.MILLISECONDS.toNanos(timerService.getCurrentTimeMillis());
+                  }
+                })
+            .build();
 
     if (!connection.isDisabled()) {
-      client = createClient();
+      // Set this before creating the client: the client's message consumer and the outbound
+      // event filter that createClient() registers read it on their own threads
       if (connection.getAttributeFilters() != null && !connection.getAttributeFilters().isEmpty()) {
         attributeTimestamps = new ConcurrentHashMap<>();
       }
+      client = createClient();
     }
   }
 
@@ -160,6 +185,7 @@ public class GatewayClientConnector implements AutoCloseable {
     if (realmAssetEventConsumer != null) {
       clientEventService.removeSubscription(realmAssetEventConsumer);
     }
+    pendingWrites.invalidateAll();
   }
 
   protected WebsocketIOClient<String> createClient() {
@@ -238,6 +264,7 @@ public class GatewayClientConnector implements AutoCloseable {
   }
 
   protected CompletableFuture<Void> doInit() {
+    pendingWrites.invalidateAll();
     // Clear gateway API version
     gatewayAPIVersion = null;
     // Set init future which will be completed when gateway asset sync is complete
@@ -356,8 +383,7 @@ public class GatewayClientConnector implements AutoCloseable {
       case GatewayDisconnectEvent disconnectEvent ->
           LOG.info("Central manager requested disconnect: reason=" + disconnectEvent.getReason());
       // An attribute event has occurred for a gateway descendant asset
-      case AttributeEvent attributeEvent ->
-          assetProcessingService.sendAttributeEvent(attributeEvent, getClass().getSimpleName());
+      case AttributeEvent attributeEvent -> onCentralManagerAttributeWrite(attributeEvent);
       // An asset event has occurred for a gateway descendant asset
       case AssetEvent assetEvent -> {
         if (assetEvent.getCause() == AssetEvent.Cause.CREATE
@@ -428,6 +454,52 @@ public class GatewayClientConnector implements AutoCloseable {
         LOG.info("Received unknown event from central manager: " + event);
       }
     }
+  }
+
+  private void onCentralManagerAttributeWrite(AttributeEvent event) {
+    if (attributeTimestamps == null || event.getRef() == null) {
+      assetProcessingService.sendAttributeEvent(event, getClass().getSimpleName());
+      return;
+    }
+
+    // Only the last write is tracked, so it replaces any earlier pending write for the attribute
+    PendingWrite write =
+        new PendingWrite(timerService.getCurrentTimeMillis(), event.getValue().orElse(null));
+    pendingWrites.put(event.getRef(), write);
+    try {
+      assetProcessingService.sendAttributeEvent(event, getClass().getSimpleName());
+    } catch (RuntimeException e) {
+      pendingWrites.asMap().remove(event.getRef(), write);
+      throw e;
+    }
+  }
+
+  private boolean matchesPendingWrite(AttributeEvent event) {
+    if (!AgentService.class.getSimpleName().equals(event.getSource())
+        || event.getMeta() == null
+        || !event.getMeta().has(AGENT_LINK)
+        || event.isOutdated()) {
+      return false;
+    }
+
+    PendingWrite write = pendingWrites.getIfPresent(event.getRef());
+    // An update from before the write is not its result. This compares the gateway clock with
+    // the event timestamp, which is also the gateway clock unless the protocol supplies its
+    // own: an update timestamped by a device whose clock runs behind never matches.
+    if (write == null || write.receivedAt() > event.getTimestamp()) {
+      return false;
+    }
+
+    Object value = event.getValue().orElse(null);
+    boolean matches =
+        write.value() == null
+            ? value == null
+            : ValueUtil.getValueCoerced(write.value(), event.getTypeClass())
+                .filter(expected -> Objects.deepEquals(expected, value))
+                .isPresent();
+
+    // Agent telemetry can also match. Limit the bypass to one matching update per write.
+    return matches && pendingWrites.asMap().remove(event.getRef(), write);
   }
 
   /**
@@ -770,6 +842,20 @@ public class GatewayClientConnector implements AutoCloseable {
         return ev;
       }
 
+      // Skip any events for attributes excluded by sync rules
+      if (connection.getAssetSyncRules() != null) {
+        GatewayAssetSyncRule syncRule =
+            connection
+                .getAssetSyncRules()
+                .getOrDefault(ev.getAssetType(), connection.getAssetSyncRules().get("*"));
+        if (syncRule != null
+            && syncRule.excludeAttributes != null
+            && syncRule.excludeAttributes.contains(ev.getName())) {
+          LOG.finest(() -> "Attribute event excluded due to sync rule: " + ev);
+          return null;
+        }
+      }
+
       boolean allowEvent =
           predicatesWithFilters.stream()
               .filter(
@@ -785,6 +871,29 @@ public class GatewayClientConnector implements AutoCloseable {
                   predicatesWithFilter -> {
                     GatewayAttributeFilter filter = predicatesWithFilter.value;
                     if (filter.isAllow()) {
+                      return true;
+                    }
+                    if (matchesPendingWrite(ev)) {
+                      // The result of a central manager write is not telemetry, so no filter
+                      // setting holds it back. It does start the duration interval when no
+                      // update was sent within it, so later telemetry respects the interval.
+                      filter
+                          .getDurationParsed()
+                          .ifPresent(
+                              durationMillis -> {
+                                long now = timerService.getCurrentTimeMillis();
+                                Long lastSendMillis = attributeTimestamps.get(ev.getRef());
+                                if (lastSendMillis == null
+                                    || now - lastSendMillis > durationMillis) {
+                                  attributeTimestamps.put(ev.getRef(), now);
+                                }
+                              });
+                      LOG.finest(
+                          () ->
+                              "Gateway client for '"
+                                  + connection.getLocalRealm()
+                                  + "' pending write has allowed attribute event: "
+                                  + ev.getRef());
                       return true;
                     }
                     if (filter.getSkipAlways() != null && filter.getSkipAlways()) {
@@ -853,20 +962,6 @@ public class GatewayClientConnector implements AutoCloseable {
                     return false;
                   })
               .orElse(true);
-
-      // Skip any events for attributes excluded by sync rules
-      if (allowEvent && connection.getAssetSyncRules() != null) {
-        GatewayAssetSyncRule syncRule =
-            connection
-                .getAssetSyncRules()
-                .getOrDefault(ev.getAssetType(), connection.getAssetSyncRules().get("*"));
-        if (syncRule != null
-            && syncRule.excludeAttributes != null
-            && syncRule.excludeAttributes.contains(ev.getName())) {
-          LOG.finest(() -> "Attribute event excluded due to sync rule: " + ev);
-          allowEvent = false;
-        }
-      }
 
       return allowEvent ? ev : null;
     };
