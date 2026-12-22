@@ -35,6 +35,10 @@ import org.openremote.model.util.ValueUtil;
  * #valueChange} and {@link #skipAlways} are all null then any event that matches will not be
  * filtered. This facilitates an allow exclusion for one or more attributes provided the allow
  * filter is before any other filter that would also match the event.
+ *
+ * <p>None of the options, including {@link #skipAlways}, hold back the result of an attribute write
+ * made by the central instance: the first agent update with the written value that follows the
+ * write within five seconds is always sent.
  */
 public class GatewayAttributeFilter {
   /**
@@ -55,7 +59,10 @@ public class GatewayAttributeFilter {
   /** Send whenever the value changes in accordance with {@link Object#equals} */
   protected Boolean valueChange;
 
-  /** Do not send any updates for matching attributes */
+  /**
+   * Do not send any updates for matching attributes, except the result of a write made by the
+   * central instance
+   */
   protected Boolean skipAlways;
 
   @SuppressWarnings("OptionalUsedAsFieldOrParameterType")

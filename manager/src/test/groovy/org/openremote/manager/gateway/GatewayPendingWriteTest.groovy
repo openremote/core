@@ -124,19 +124,40 @@ class GatewayPendingWriteTest extends Specification {
     filter.apply(update(2)) != null
   }
 
-  def "a pending write does not bypass explicit attribute exclusions"() {
+  def "a pending write bypasses every filter setting"() {
     given:
-    def connector = connector(filterSettings, syncRules)
+    def connector = connector(filterSettings)
+    def filter = connector.getOutboundAttributeEventFilter()
+
+    expect: "the filter blocks the update without a pending write"
+    filter.apply(update(1, AgentService.simpleName, now, oldValue)) == null
+
+    when:
+    write(connector, 1)
+
+    then: "one matching update is forwarded"
+    filter.apply(update(1, AgentService.simpleName, now, oldValue)) != null
+    filter.apply(update(1, AgentService.simpleName, now, oldValue)) == null
+
+    where:
+    filterSettings                                                       | oldValue
+    new GatewayAttributeFilter().setSkipAlways(true)                     | 0
+    new GatewayAttributeFilter().setDuration("PT1M").setSkipAlways(true) | 0
+    // Writing the current value again
+    new GatewayAttributeFilter().setValueChange(true)                    | 1
+    // A write within the delta
+    new GatewayAttributeFilter().setDelta(5d)                            | 0
+  }
+
+  def "a pending write does not bypass a sync rule exclusion"() {
+    given:
+    def connector = connector(new GatewayAttributeFilter().setDuration("PT1M"),
+            ["*": new GatewayAssetSyncRule(excludeAttributes: ["level"])])
     def filter = connector.getOutboundAttributeEventFilter()
     write(connector, 1)
 
     expect:
     filter.apply(update(1)) == null
-
-    where:
-    filterSettings                                                     | syncRules
-    new GatewayAttributeFilter().setDuration("PT1M").setSkipAlways(true) | null
-    new GatewayAttributeFilter().setDuration("PT1M")                     | ["*": new GatewayAssetSyncRule(excludeAttributes: ["level"])]
   }
 
   private TestConnector connector(GatewayAttributeFilter filter, Map<String, GatewayAssetSyncRule> syncRules = null) {
@@ -148,8 +169,8 @@ class GatewayPendingWriteTest extends Specification {
     new TestConnector(connection, timerService, Stub(AssetProcessingService))
   }
 
-  private AttributeEvent update(int value, String source = AgentService.simpleName, long timestamp = now) {
-    new AttributeEvent(asset, attribute, source, value, timestamp, null, 0L)
+  private AttributeEvent update(int value, String source = AgentService.simpleName, long timestamp = now, Integer oldValue = null) {
+    new AttributeEvent(asset, attribute, source, value, timestamp, oldValue, 0L)
   }
 
   private static void write(TestConnector connector, int value) {

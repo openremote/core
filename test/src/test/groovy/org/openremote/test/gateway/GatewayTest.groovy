@@ -1456,7 +1456,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     }
   }
 
-  def "Forward cloud-initiated write updates within the gateway duration limit"() {
+  def "Forward central manager write results through gateway attribute filters"() {
     given: "a Modbus server with a write-only register and a readable register"
     def ready = new PollingConditions(timeout: 20, delay: 0.1)
     def withinWriteTimeout = new PollingConditions(timeout: 5, delay: 0.1)
@@ -1591,21 +1591,31 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     when: "the device rejects a central write"
     assetProcessing.sendAttributeEvent(new AttributeEvent(mirroredId, "readWrite", 99))
 
-    then: "neither the edge nor the central manager stores the rejected value"
-    new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
+    then: "the device has rejected the write"
+    withinWriteTimeout.eventually {
       assert rejectedWrite.get()
-      assert readValue(device.id, "readWrite") == 32
-      assert readValue(mirroredId, "readWrite") == 32
     }
+
+    when: "a forwarded value would have had time to reach the central manager"
+    Thread.sleep(1000)
+
+    then: "neither the edge nor the central manager stores the rejected value"
+    readValue(device.id, "readWrite") == 32
+    readValue(mirroredId, "readWrite") == 32
 
     when: "the agent reports a different value"
     assetProcessing.sendAttributeEvent(new AttributeEvent(device.id, "readWrite", 42), AgentService.simpleName)
 
-    then: "the different value is stored on the edge but remains rate-limited"
-    new PollingConditions(timeout: 5, initialDelay: 1, delay: 0.1).eventually {
+    then: "the different value is stored on the edge"
+    withinWriteTimeout.eventually {
       assert readValue(device.id, "readWrite") == 42
-      assert readValue(mirroredId, "readWrite") == 32
     }
+
+    when: "a forwarded value would have had time to reach the central manager"
+    Thread.sleep(1000)
+
+    then: "the different value remains rate-limited"
+    readValue(mirroredId, "readWrite") == 32
 
     cleanup:
     if (gateway != null) {

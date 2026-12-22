@@ -23,6 +23,7 @@ import static org.openremote.manager.gateway.GatewayConnector.ASSET_READ_EVENT_N
 import static org.openremote.model.syslog.SyslogCategory.GATEWAY;
 import static org.openremote.model.value.MetaItemType.AGENT_LINK;
 
+import com.google.common.base.Ticker;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import io.netty.channel.ChannelHandler;
@@ -94,10 +95,7 @@ public class GatewayClientConnector implements AutoCloseable {
   protected static final int GATEWAY_SYNC_TIMEOUT_MILLIS = 60000;
   // Match the default Manager UI write timeout.
   private static final long PENDING_WRITE_TIMEOUT_MILLIS = 5000;
-  private final Cache<AttributeRef, PendingWrite> pendingWrites =
-      CacheBuilder.newBuilder()
-          .expireAfterWrite(Duration.ofMillis(PENDING_WRITE_TIMEOUT_MILLIS))
-          .build();
+  private final Cache<AttributeRef, PendingWrite> pendingWrites;
 
   private record PendingWrite(long receivedAt, Object value) {}
 
@@ -133,8 +131,22 @@ public class GatewayClientConnector implements AutoCloseable {
     this.assetStorageService = assetStorageService;
     this.assetProcessingService = assetProcessingService;
     activeTunnelSessions = tunnelFactory != null ? new CopyOnWriteArrayList<>() : null;
+    // Pending writes expire on the timer service clock, the one their timestamps come from
+    pendingWrites =
+        CacheBuilder.newBuilder()
+            .expireAfterWrite(Duration.ofMillis(PENDING_WRITE_TIMEOUT_MILLIS))
+            .ticker(
+                new Ticker() {
+                  @Override
+                  public long read() {
+                    return TimeUnit.MILLISECONDS.toNanos(timerService.getCurrentTimeMillis());
+                  }
+                })
+            .build();
 
     if (!connection.isDisabled()) {
+      // Set this before creating the client: the client's message consumer and the outbound
+      // event filter that createClient() registers read it on their own threads
       if (connection.getAttributeFilters() != null && !connection.getAttributeFilters().isEmpty()) {
         attributeTimestamps = new ConcurrentHashMap<>();
       }
@@ -471,10 +483,10 @@ public class GatewayClientConnector implements AutoCloseable {
     }
 
     PendingWrite write = pendingWrites.getIfPresent(event.getRef());
-    if (write == null
-        || write.receivedAt() > event.getTimestamp()
-        || timerService.getCurrentTimeMillis() - write.receivedAt()
-            >= PENDING_WRITE_TIMEOUT_MILLIS) {
+    // An update from before the write is not its result. This compares the gateway clock with
+    // the event timestamp, which is also the gateway clock unless the protocol supplies its
+    // own: an update timestamped by a device whose clock runs behind never matches.
+    if (write == null || write.receivedAt() > event.getTimestamp()) {
       return false;
     }
 
@@ -861,12 +873,33 @@ public class GatewayClientConnector implements AutoCloseable {
                     if (filter.isAllow()) {
                       return true;
                     }
+                    if (matchesPendingWrite(ev)) {
+                      // The result of a central manager write is not telemetry, so no filter
+                      // setting holds it back. It does start the duration interval when no
+                      // update was sent within it, so later telemetry respects the interval.
+                      filter
+                          .getDurationParsed()
+                          .ifPresent(
+                              durationMillis -> {
+                                long now = timerService.getCurrentTimeMillis();
+                                Long lastSendMillis = attributeTimestamps.get(ev.getRef());
+                                if (lastSendMillis == null
+                                    || now - lastSendMillis > durationMillis) {
+                                  attributeTimestamps.put(ev.getRef(), now);
+                                }
+                              });
+                      LOG.finest(
+                          () ->
+                              "Gateway client for '"
+                                  + connection.getLocalRealm()
+                                  + "' pending write has allowed attribute event: "
+                                  + ev.getRef());
+                      return true;
+                    }
                     if (filter.getSkipAlways() != null && filter.getSkipAlways()) {
                       return false;
                     }
-                    Optional<Long> duration = filter.getDurationParsed();
-                    boolean pendingWrite = duration.isPresent() && matchesPendingWrite(ev);
-                    if (!pendingWrite && Boolean.TRUE.equals(filter.getValueChange())) {
+                    if (filter.getValueChange() != null && filter.getValueChange()) {
                       if (!Objects.equals(ev.getValue(), ev.getOldValue())) {
                         LOG.finest(
                             () ->
@@ -877,7 +910,7 @@ public class GatewayClientConnector implements AutoCloseable {
                         return true;
                       }
                     }
-                    if (!pendingWrite && filter.getDelta() != null) {
+                    if (filter.getDelta() != null) {
                       if (Number.class.isAssignableFrom(ev.getTypeClass())) {
                         double delta = filter.getDelta();
                         double value = ev.getValue(Double.class).orElse(0d);
@@ -893,28 +926,37 @@ public class GatewayClientConnector implements AutoCloseable {
                         }
                       }
                     }
-                    if (duration.isPresent()) {
-                      long now = timerService.getCurrentTimeMillis();
-                      Long lastSendMillis = attributeTimestamps.get(ev.getRef());
-                      if (lastSendMillis == null || now - lastSendMillis > duration.get()) {
-                        attributeTimestamps.put(ev.getRef(), now);
-                        LOG.finest(
-                            () ->
-                                "Gateway client for '"
-                                    + connection.getLocalRealm()
-                                    + "' duration setting has allowed attribute event: "
-                                    + ev.getRef());
-                        return true;
-                      }
-                      if (pendingWrite) {
-                        return true;
-                      }
-                      LOG.finest(
-                          () ->
-                              "Gateway client for '"
-                                  + connection.getLocalRealm()
-                                  + "' duration setting has blocked attribute event: "
-                                  + ev.getRef());
+                    if (filter.getDurationParsed().isPresent()) {
+                      boolean allow =
+                          filter
+                              .getDurationParsed()
+                              .map(
+                                  durationMillis -> {
+                                    Long lastSendMillis = attributeTimestamps.get(ev.getRef());
+                                    if (lastSendMillis == null
+                                        || timerService.getCurrentTimeMillis() - lastSendMillis
+                                            > durationMillis) {
+                                      LOG.finest(
+                                          () ->
+                                              "Gateway client for '"
+                                                  + connection.getLocalRealm()
+                                                  + "' duration setting has allowed attribute event: "
+                                                  + ev.getRef());
+                                      attributeTimestamps.put(
+                                          ev.getRef(), timerService.getCurrentTimeMillis());
+                                      return true;
+                                    }
+                                    LOG.finest(
+                                        () ->
+                                            "Gateway client for '"
+                                                + connection.getLocalRealm()
+                                                + "' duration setting has blocked attribute event: "
+                                                + ev.getRef());
+                                    return false;
+                                  })
+                              .orElse(true);
+
+                      return allow;
                     }
 
                     return false;
