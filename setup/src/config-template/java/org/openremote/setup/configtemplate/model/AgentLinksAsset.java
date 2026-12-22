@@ -38,7 +38,7 @@ public class AgentLinksAsset extends Asset<AgentLinksAsset> {
   public static final AttributeDescriptor<String> HTTP =
       new AttributeDescriptor<>("http", ValueType.TEXT);
   public static final AttributeDescriptor<Boolean> KNX =
-      new AttributeDescriptor<>("knx", ValueType.BOOLEAN);
+      new AttributeDescriptor<>("knx", ValueType.BOOLEAN).withOptional(true);
   public static final AttributeDescriptor<String> MAIL =
       new AttributeDescriptor<>("mail", ValueType.TEXT);
   public static final AttributeDescriptor<Double> MODBUS =
