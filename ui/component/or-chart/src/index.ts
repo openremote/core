@@ -506,6 +506,9 @@ export class OrChart extends translate(i18next)(OrElement) {
   @state()
   protected _data?: LineChartData[];
 
+  /** Time up to which {@link _data} contains historic data, even if the chart stays open for longer. */
+  protected _dataTimestamp?: number;
+
   @property()
   protected _tableTemplate?: TemplateResult;
 
@@ -1464,6 +1467,7 @@ export class OrChart extends translate(i18next)(OrElement) {
 
     this._loading = true;
     this._latestError = undefined;
+    const dataTimestamp = Date.now();
     const dates: [Date, Date] = this._getTimeSelectionDates(this.timePrefixKey!, this.timeWindowKey!);
     const data: LineChartData[] = [];
     let promises;
@@ -1598,6 +1602,10 @@ export class OrChart extends translate(i18next)(OrElement) {
       }
 
       this._data = data;
+      // Datapoints stored while loading can be newer than the request
+      this._dataTimestamp = data
+        .filter((dataset) => !dataset.predicted && !dataset.extended && dataset.data?.length)
+        .reduce((max, { data }) => Math.max(max, (data![data!.length - 1] as [number, number])[0]), dataTimestamp);
       this._loading = false;
       this._zoomChanged = false;
     } catch (ex) {
@@ -1874,8 +1882,9 @@ export class OrChart extends translate(i18next)(OrElement) {
     type DataPoint = { timestamp: number; value: number };
     type tooltipRow = { value: number; text: string };
     const tooltipArray: tooltipRow[] = [];
+    // Compare with the time of loading, as datapoints that were predicted back then have no historic data loaded yet.
+    const xTimeIsFuture: boolean = xTime > (this._dataTimestamp ?? Date.now());
     this._data?.forEach((dataset) => {
-      const xTimeIsFuture: boolean = xTime > moment().toDate().getTime();
       // Load datasets to be shown. Show historic or predicted based on cursor location, dont show extended datasets.
       if (dataset.data && dataset.data.length > 0 && !dataset.extended && dataset.predicted === xTimeIsFuture) {
         const name = dataset.name;
