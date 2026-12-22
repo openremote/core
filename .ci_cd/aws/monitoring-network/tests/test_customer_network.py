@@ -36,7 +36,7 @@ class CustomerNetworkTest(unittest.TestCase):
         self.assertEqual(fragment, {"MonitoringRoute&{RouteTableId}": {
             "Type": "AWS::EC2::Route",
             "Properties": {
-                "RouteTableId": "${RouteTableId}",
+                "RouteTableId": {"Ref": "RouteTableId"},
                 "DestinationCidrBlock": {"Ref": "MonitoringVpcCidr"},
                 "VpcPeeringConnectionId": {"Ref": "MonitoringPeering"},
             },

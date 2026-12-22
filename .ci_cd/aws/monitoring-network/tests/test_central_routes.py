@@ -24,7 +24,7 @@ class CentralRoutesTest(unittest.TestCase):
                 {"CustomerRoute&{RouteTableId}": {
                     "Type": "AWS::EC2::Route",
                     "Properties": {
-                        "RouteTableId": "${RouteTableId}",
+                        "RouteTableId": {"Ref": "RouteTableId"},
                         "DestinationCidrBlock": {"Ref": "CustomerVpcCidr"},
                         "VpcPeeringConnectionId": {"Ref": "PeeringConnectionId"},
                     },
