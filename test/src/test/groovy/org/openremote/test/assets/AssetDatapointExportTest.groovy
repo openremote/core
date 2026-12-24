@@ -18,6 +18,9 @@
  */
 package org.openremote.test.assets
 
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.HttpHeaders
+import jakarta.ws.rs.core.MediaType
 import org.hibernate.engine.jdbc.connections.spi.ConnectionProvider
 import org.hibernate.engine.spi.SessionFactoryImplementor
 import org.openremote.container.persistence.PersistenceService
@@ -28,7 +31,9 @@ import org.openremote.manager.web.ManagerWebService
 import org.openremote.model.asset.impl.LightAsset
 import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeRef
+import org.openremote.model.datapoint.AssetDatapointResource
 import org.openremote.model.datapoint.DatapointExportFormat
+import org.openremote.model.datapoint.DatapointExportInProgressException
 import org.openremote.model.datapoint.DatapointQueryTooLargeException
 import org.openremote.model.datapoint.ValueDatapoint
 import org.openremote.model.query.AssetQuery
@@ -36,10 +41,15 @@ import org.openremote.model.query.filter.RealmPredicate
 import org.openremote.setup.integration.KeycloakTestSetup
 import org.openremote.setup.integration.ManagerTestSetup
 import org.openremote.test.ManagerContainerTrait
+import spock.lang.Shared
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
+import java.time.Duration
 import java.sql.Connection
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -54,20 +64,41 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
   private static final String EXPORT_TEST_DATABASE_TIME_ZONE = ZoneId.systemDefault().id == "Europe/Amsterdam" ? "UTC" : "Europe/Amsterdam"
   private static final int EXPORT_TEST_DATABASE_POOL_SIZE = 5
 
+  @Shared
+  KeycloakTestSetup keycloakTestSetup
+
+  @Shared
+  ManagerTestSetup managerTestSetup
+
+  @Shared
+  AssetStorageService assetStorageService
+
+  @Shared
+  AssetDatapointService assetDatapointService
+
+  @Shared
+  PersistenceService persistenceService
+
+  def setupSpec() {
+    // A bounded DB connection pool, so the features that change a database session setting can
+    // change it on every connection
+    def config = defaultConfig()
+    config.put(PersistenceService.OR_DB_POOL_MIN_SIZE, Integer.toString(EXPORT_TEST_DATABASE_POOL_SIZE))
+    config.put(PersistenceService.OR_DB_POOL_MAX_SIZE, Integer.toString(EXPORT_TEST_DATABASE_POOL_SIZE))
+    def container = startContainer(config, defaultServices())
+    keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
+    managerTestSetup = container.getService(SetupService.class).getTaskOfType(ManagerTestSetup.class)
+    assetStorageService = container.getService(AssetStorageService.class)
+    assetDatapointService = container.getService(AssetDatapointService.class)
+    persistenceService = container.getService(PersistenceService.class)
+  }
+
   def "Test CSV export functionality for asset data points"() {
 
     given: "expected conditions"
     def conditions = new PollingConditions(timeout: 10, delay: 0.2)
 
-    and: "the container is started with a bounded DB connection pool"
-    def config = defaultConfig()
-    config.put(PersistenceService.OR_DB_POOL_MIN_SIZE, Integer.toString(EXPORT_TEST_DATABASE_POOL_SIZE))
-    config.put(PersistenceService.OR_DB_POOL_MAX_SIZE, Integer.toString(EXPORT_TEST_DATABASE_POOL_SIZE))
-    def container = startContainer(config, defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
-    def persistenceService = container.getService(PersistenceService.class)
+    and: "the database session timezone is changed"
     setDatabaseSessionTimeZone(persistenceService, EXPORT_TEST_DATABASE_TIME_ZONE, EXPORT_TEST_DATABASE_POOL_SIZE)
     assetDatapointService.datapointExportLimit = 1000
 
@@ -194,27 +225,17 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
 
     /* ------------------------- */
 
-    cleanup: "Remove the limit on datapoint querying"
-    if (assetDatapointService != null) {
-      assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
-    }
-    if (persistenceService != null) {
-      setDatabaseSessionTimeZone(persistenceService, "UTC", EXPORT_TEST_DATABASE_POOL_SIZE)
+    cleanup: "restore the export settings and the database session timezone, and remove the datapoints"
+    restoreExportSettings()
+    setDatabaseSessionTimeZone(persistenceService, "UTC", EXPORT_TEST_DATABASE_POOL_SIZE)
+    if (asset != null) {
+      deleteDatapoints(persistenceService, asset.id, [attributeName])
     }
   }
 
   def "Export query is not vulnerable to SQL injection via attributeRefs"() {
 
-    given: "expected conditions"
-    def conditions = new PollingConditions(timeout: 10, delay: 0.2)
-
-    and: "the container is started"
-    def container = startContainer(defaultConfig(), defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
-
-    and: "ensure there are no datapoints"
+    given: "ensure there are no datapoints"
     assetDatapointService.purgeDataPoints()
 
     when: "requesting the first light asset in City realm"
@@ -244,11 +265,7 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
 
   def "Crosstab exports treat asset names with SQL delimiters as CSV labels"() {
 
-    given: "the container is started"
-    def container = startContainer(defaultConfig(), defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
+    given: "the export limit is raised"
     assetDatapointService.datapointExportLimit = 10000
 
     and: "ensure there are no datapoints"
@@ -293,26 +310,23 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
       assert csvExportLines[1].contains("42")
     }
 
-    cleanup: "restore the fixture asset name"
-    if (assetStorageService != null && asset != null && originalName != null) {
-      def currentAsset = assetStorageService.find(asset.id, true)
-      if (currentAsset != null) {
-        currentAsset.name = originalName
-        assetStorageService.merge(currentAsset)
+    cleanup: "restore the export settings and the fixture asset name, and remove the datapoint"
+    restoreExportSettings()
+    if (asset != null) {
+      deleteDatapoints(persistenceService, asset.id, [attributeName])
+      if (originalName != null) {
+        def currentAsset = assetStorageService.find(asset.id, true)
+        if (currentAsset != null) {
+          currentAsset.name = originalName
+          assetStorageService.merge(currentAsset)
+        }
       }
-    }
-    if (assetDatapointService != null) {
-      assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
     }
   }
 
   def "Export query is not vulnerable to SQL injection via REST API"() {
 
-    given: "the container is started"
-    def container = startContainer(defaultConfig(), defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
+    given: "the export limit is raised"
     assetDatapointService.datapointExportLimit = 10000
 
     and: "ensure there are no datapoints"
@@ -358,20 +372,15 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     then: "the REST API should reject the unknown attribute name"
     response.responseCode == 404
 
-    cleanup: "Remove the limit on datapoint exporting"
+    cleanup: "restore the export settings and close the connection"
+    restoreExportSettings()
     if (response != null) {
       response.disconnect()
     }
-    assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
   }
 
   def "Restricted users cannot export datapoints for linked non-restricted attributes"() {
-    given: "the container is started"
-    def container = startContainer(defaultConfig(), defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def managerTestSetup = container.getService(SetupService.class).getTaskOfType(ManagerTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
+    given: "the export limit is raised"
     assetDatapointService.datapointExportLimit = 10000
 
     and: "a linked asset has historical data for an attribute that is not restricted-readable"
@@ -421,22 +430,18 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     then: "the export endpoint should apply the same restricted attribute check"
     response.responseCode == 403
 
-    cleanup: "Remove the limit on datapoint exporting"
+    cleanup: "restore the export settings, close the connection and remove the attribute"
+    restoreExportSettings()
     if (response != null) {
       response.disconnect()
     }
-    assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
+    if (asset != null) {
+      removeAttribute(asset.id, attributeName)
+    }
   }
 
   def "Restricted users cannot get datapoint periods for linked non-restricted attributes"() {
-    given: "the container is started"
-    def container = startContainer(defaultConfig(), defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def managerTestSetup = container.getService(SetupService.class).getTaskOfType(ManagerTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
-
-    and: "a linked asset has historical data for an attribute that is not restricted-readable"
+    given: "a linked asset has historical data for an attribute that is not restricted-readable"
     assetDatapointService.purgeDataPoints()
     def asset = assetStorageService.find(managerTestSetup.apartment1Id, true)
     def attributeName = "nonRestrictedHistoryPeriod"
@@ -482,20 +487,18 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
     then: "the period endpoint should apply the same restricted attribute check"
     response.responseCode == 403
 
-    cleanup:
+    cleanup: "close the connection and remove the attribute"
     if (response != null) {
       response.disconnect()
+    }
+    if (asset != null) {
+      removeAttribute(asset.id, attributeName)
     }
   }
 
   def "Export output is unchanged for plain and crosstab formats"() {
 
-    given: "the container is started"
-    def container = startContainer(defaultConfig(), defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
-    def persistenceService = container.getService(PersistenceService.class)
+    given: "the export limit is raised"
     assetDatapointService.datapointExportLimit = 10000
 
     and: "two attributes of one asset have datapoints at known timestamps"
@@ -561,25 +564,16 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
       "${text(base.plusMinutes(2))},30.000,4000.000"
     ]*.toString()
 
-    cleanup:
+    cleanup: "restore the export settings and remove the datapoints"
+    restoreExportSettings()
     if (asset != null) {
       deleteDatapoints(persistenceService, asset.id, [attributeA, attributeB])
-    }
-    if (assetDatapointService != null) {
-      assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
     }
   }
 
   def "Export query filters with literals so TimescaleDB excludes chunks outside the range"() {
 
-    given: "the container is started"
-    def container = startContainer(defaultConfig(), defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
-    def persistenceService = container.getService(PersistenceService.class)
-
-    and: "one attribute has datapoints spread over several chunks"
+    given: "one attribute has datapoints spread over several chunks"
     def asset = assetStorageService.find(
             new AssetQuery()
             .types(LightAsset.class)
@@ -630,7 +624,7 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
       queryStrings(connection, "select ad.value::text from asset_datapoint ad where " + filter)
     } == ["1.0"]
 
-    cleanup:
+    cleanup: "remove the datapoints"
     if (asset != null) {
       deleteDatapoints(persistenceService, asset.id, [attributeName])
     }
@@ -638,15 +632,7 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
 
   def "Export SQL literals keep quotes and backslashes inside the literal"() {
 
-    given: "the container is started with a bounded DB connection pool"
-    def config = defaultConfig()
-    config.put(PersistenceService.OR_DB_POOL_MIN_SIZE, Integer.toString(EXPORT_TEST_DATABASE_POOL_SIZE))
-    config.put(PersistenceService.OR_DB_POOL_MAX_SIZE, Integer.toString(EXPORT_TEST_DATABASE_POOL_SIZE))
-    def container = startContainer(config, defaultServices())
-    def keycloakTestSetup = container.getService(SetupService.class).getTaskOfType(KeycloakTestSetup.class)
-    def assetStorageService = container.getService(AssetStorageService.class)
-    def assetDatapointService = container.getService(AssetDatapointService.class)
-    def persistenceService = container.getService(PersistenceService.class)
+    given: "the export limit is raised"
     assetDatapointService.datapointExportLimit = 10000
 
     and: "an attribute name with quotes and backslashes has datapoints"
@@ -716,15 +702,250 @@ class AssetDatapointExportTest extends Specification implements ManagerContainer
       }
     }
 
-    cleanup:
-    if (persistenceService != null) {
-      setDatabaseSessionSetting(persistenceService, "standard_conforming_strings", "on", EXPORT_TEST_DATABASE_POOL_SIZE)
-      if (asset != null) {
-        deleteDatapoints(persistenceService, asset.id, [quotedName])
-      }
+    cleanup: "restore the export settings and the database session setting, and remove the datapoints"
+    restoreExportSettings()
+    setDatabaseSessionSetting(persistenceService, "standard_conforming_strings", "on", EXPORT_TEST_DATABASE_POOL_SIZE)
+    if (asset != null) {
+      deleteDatapoints(persistenceService, asset.id, [quotedName])
     }
-    if (assetDatapointService != null) {
-      assetDatapointService.datapointExportLimit = assetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
+  }
+
+  def "Only one datapoint export runs at a time"() {
+
+    given: "expected conditions"
+    def conditions = new PollingConditions(timeout: 10, delay: 0.2)
+
+    and: "the export limit is raised"
+    assetDatapointService.datapointExportLimit = 10000
+
+    and: "an attribute has two datapoints"
+    def asset = assetStorageService.find(
+            new AssetQuery()
+            .types(LightAsset.class)
+            .realm(new RealmPredicate(keycloakTestSetup.realmCity.name))
+            .names("Light 1")
+    )
+    assert asset != null
+    def attributeName = "exportSingleSlot"
+    // The REST API only exports attributes the asset has
+    asset.getAttributes().addOrReplace(new Attribute<>(attributeName, NUMBER, 0d))
+    asset = assetStorageService.merge(asset)
+    def dateTime = LocalDateTime.now().minusHours(1).withNano(0)
+    def millis = { LocalDateTime value ->
+      value.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+    assetDatapointService.upsertValues(asset.id, attributeName, [
+      new ValueDatapoint<>(millis(dateTime), 1d),
+      new ValueDatapoint<>(millis(dateTime.plusSeconds(10)), 2d)
+    ])
+    def attributeRefs = [new AttributeRef(asset.id, attributeName)] as AttributeRef[]
+    def export = {
+      ->
+      assetDatapointService.exportDatapoints(
+              attributeRefs,
+              millis(dateTime.minusMinutes(1)),
+              millis(dateTime.plusMinutes(1)),
+              DatapointExportFormat.CSV
+      )
+    }
+
+    and: "a user is authenticated"
+    def accessToken = authenticate(
+            container,
+            keycloakTestSetup.realmCity.name,
+            KEYCLOAK_CLIENT_ID,
+            "smartcity",
+            "smartcity"
+    )
+    // getDatapointExport takes a @Suspended AsyncResponse, which the client proxy sees as the request
+    // body, so it needs a default @Consumes type to build the request (null is sent as no body)
+    def datapointResource = getClientApiTarget(serverUri(serverPort), keycloakTestSetup.realmCity.name, accessToken)
+            .proxyBuilder(AssetDatapointResource.class)
+            .defaultConsumes(MediaType.APPLICATION_JSON_TYPE)
+            .build()
+
+    when: "an export is running"
+    assetDatapointService.@runningExport.set(new AssetDatapointService.DatapointExport())
+
+    and: "another export is requested"
+    export()
+
+    then: "it is rejected"
+    thrown(DatapointExportInProgressException)
+
+    when: "another export is requested through the REST API"
+    datapointResource.getDatapointExport(
+            null,
+            "[{\"id\":\"${asset.id}\",\"name\":\"${attributeName}\"}]",
+            millis(dateTime.minusMinutes(1)),
+            millis(dateTime.plusMinutes(1)),
+            DatapointExportFormat.CSV
+    )
+
+    then: "it is rejected with 429 and asked to retry once the running export has timed out at the latest"
+    WebApplicationException ex = thrown()
+    ex.response.withCloseable { r ->
+      assert r.status == 429
+      assert r.getHeaderString(HttpHeaders.RETRY_AFTER) == Integer.toString(Math.ceilDiv(assetDatapointService.datapointExportTimeoutMillis, 1000))
+      return true
+    }
+
+    when: "the running export ends"
+    assetDatapointService.@runningExport.set(null)
+
+    then: "a new export succeeds"
+    export().getText(StandardCharsets.UTF_8.name()).readLines().size() == 3
+
+    and: "it is released once it has been read to the end, so the next export can start straight away"
+    assetDatapointService.@runningExport.get() == null
+
+    when: "an export is too large"
+    assetDatapointService.datapointExportLimit = 1
+    export()
+
+    then: "it is rejected"
+    thrown(DatapointQueryTooLargeException)
+
+    and: "it is released"
+    assetDatapointService.@runningExport.get() == null
+
+    when: "an export is closed before it has been read"
+    assetDatapointService.datapointExportLimit = 10000
+    export().close()
+
+    then: "it is cancelled and released"
+    conditions.eventually {
+      assert assetDatapointService.@runningExport.get() == null
+    }
+
+    and: "the next export succeeds"
+    export().getText(StandardCharsets.UTF_8.name()).readLines().size() == 3
+
+    cleanup: "restore the export settings and remove the attribute"
+    restoreExportSettings()
+    if (asset != null) {
+      removeAttribute(asset.id, attributeName)
+    }
+  }
+
+  def "A datapoint export whose reader stops reading is ended by the export timeout"() {
+
+    given: "expected conditions"
+    def conditions = new PollingConditions(timeout: 30, delay: 0.2)
+
+    and: "the export limit is disabled"
+    assetDatapointService.datapointExportLimit = 0
+
+    and: "an attribute has more datapoints than fit in the export pipe and the network buffers"
+    def asset = assetStorageService.find(
+            new AssetQuery()
+            .types(LightAsset.class)
+            .realm(new RealmPredicate(keycloakTestSetup.realmCity.name))
+            .names("Light 1")
+    )
+    assert asset != null
+    def attributeName = "exportTimeout"
+    // The REST API only exports attributes the asset has
+    asset.getAttributes().addOrReplace(new Attribute<>(attributeName, NUMBER, 0d))
+    asset = assetStorageService.merge(asset)
+    def datapointCount = 400000
+    persistenceService.doTransaction { em ->
+      em.createNativeQuery(
+              "insert into asset_datapoint (timestamp, entity_id, attribute_name, value) " +
+              "select localtimestamp - g * interval '100 milliseconds', ?1, ?2, to_jsonb(g) " +
+              "from generate_series(1, ?3) g")
+              .setParameter(1, asset.id)
+              .setParameter(2, attributeName)
+              .setParameter(3, datapointCount)
+              .executeUpdate()
+    }
+    def fromTimestamp = System.currentTimeMillis() - Duration.ofDays(1).toMillis()
+    def toTimestamp = System.currentTimeMillis() + Duration.ofDays(1).toMillis()
+    def attributeRefs = [new AttributeRef(asset.id, attributeName)] as AttributeRef[]
+    def export = {
+      ->
+      assetDatapointService.exportDatapoints(attributeRefs, fromTimestamp, toTimestamp, DatapointExportFormat.CSV)
+    }
+
+    when: "the export timeout is short and an export is started but not read"
+    assetDatapointService.datapointExportTimeoutMillis = 2000
+    def unreadExport = export()
+
+    then: "the export is ended by the timeout although it is blocked writing to the pipe"
+    conditions.eventually {
+      assert assetDatapointService.@runningExport.get() == null
+    }
+
+    when: "the reader reads the export after all"
+    unreadExport.withCloseable { it.bytes }
+
+    then: "it is told the export is incomplete instead of reaching its end"
+    thrown(IOException)
+
+    when: "the export timeout is long enough"
+    assetDatapointService.datapointExportTimeoutMillis = AssetDatapointService.OR_DATA_POINTS_EXPORT_TIMEOUT_MS_DEFAULT
+
+    then: "the next export is complete"
+    export().withCloseable {
+      it.getText(StandardCharsets.UTF_8.name()).readLines().size()
+    } == datapointCount + 1
+
+    when: "the export timeout is short and an export is requested through the REST API by a client that does not read the response"
+    assetDatapointService.datapointExportTimeoutMillis = 2000
+    def accessToken = authenticate(
+            container,
+            keycloakTestSetup.realmCity.name,
+            KEYCLOAK_CLIENT_ID,
+            "smartcity",
+            "smartcity"
+    )
+    def attributeRefsJson = URLEncoder.encode("[{\"id\":\"${asset.id}\",\"name\":\"${attributeName}\"}]", StandardCharsets.UTF_8)
+    def exportUri = URI.create(
+            serverUri(serverPort).replacePath(ManagerWebService.API_PATH).path(keycloakTestSetup.realmCity.name).path("asset/datapoint/export").build().toString() +
+            "?attributeRefs=${attributeRefsJson}&fromTimestamp=${fromTimestamp}&toTimestamp=${toTimestamp}&format=CSV")
+    def httpClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+    def response = httpClient.send(
+            HttpRequest.newBuilder(exportUri).header(HttpHeaders.AUTHORIZATION, "Bearer ${accessToken}").GET().build(),
+            HttpResponse.BodyHandlers.ofInputStream())
+
+    then: "the response has started"
+    response.statusCode() == 200
+
+    and: "the export is ended by the timeout while the client is not reading"
+    conditions.eventually {
+      assert assetDatapointService.@runningExport.get() == null
+    }
+
+    when: "the client reads the response after all"
+    response.body().withCloseable { it.bytes }
+
+    then: "the response is cut off, so the client cannot mistake it for a complete export"
+    thrown(IOException)
+
+    cleanup: "restore the export settings and remove the attribute"
+    restoreExportSettings()
+    if (asset != null) {
+      removeAttribute(asset.id, attributeName)
+    }
+  }
+
+  /**
+   * Restores the export settings a feature may change, and frees the export slot in case a feature
+   * left an export running.
+   */
+  private void restoreExportSettings() {
+    assetDatapointService.datapointExportLimit = AssetDatapointService.OR_DATA_POINTS_EXPORT_LIMIT_DEFAULT
+    assetDatapointService.datapointExportTimeoutMillis = AssetDatapointService.OR_DATA_POINTS_EXPORT_TIMEOUT_MS_DEFAULT
+    assetDatapointService.@runningExport.set(null)
+  }
+
+  /** Removes an attribute a feature added to a fixture asset, and its datapoints. */
+  private void removeAttribute(String assetId, String attributeName) {
+    deleteDatapoints(persistenceService, assetId, [attributeName])
+    def currentAsset = assetStorageService.find(assetId, true)
+    if (currentAsset != null && currentAsset.getAttributes().has(attributeName)) {
+      currentAsset.getAttributes().remove(attributeName)
+      assetStorageService.merge(currentAsset)
     }
   }
 

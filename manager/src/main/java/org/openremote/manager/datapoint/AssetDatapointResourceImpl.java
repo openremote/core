@@ -22,12 +22,12 @@ import static org.openremote.model.syslog.SyslogCategory.DATA;
 import static org.openremote.model.util.ValueUtil.JSON;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import io.undertow.servlet.handlers.ServletRequestContext;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.NotSupportedException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.container.AsyncResponse;
-import jakarta.ws.rs.container.ConnectionCallback;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
@@ -237,33 +237,31 @@ public class AssetDatapointResourceImpl extends ManagerWebResource
       PipedInputStream pipedInputStream =
           assetDatapointService.exportDatapoints(attributeRefs, fromTimestamp, toTimestamp, format);
 
-      asyncResponse.register(
-          (ConnectionCallback)
-              disconnected -> {
-                try {
-                  pipedInputStream.close();
-                } catch (IOException e) {
-                  DATA_EXPORT_LOG.log(Level.SEVERE, "Could not close input stream: ", e);
-                  throw new RuntimeException(e);
-                }
-              });
+      // Headers must be set before the body is written
+      response.setContentType("application/zip");
+      response.setHeader(
+          HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dataexport.zip\"");
 
-      try (InputStream fin = pipedInputStream;
-          ZipOutputStream zipOut = new ZipOutputStream(response.getOutputStream())) {
-
+      // RESTEasy does not invoke a ConnectionCallback, so a client that goes away is only noticed
+      // when a write to it fails; the export timeout ends the export if that never happens.
+      // Closing the stream cancels the export in the database.
+      try (InputStream fin = pipedInputStream) {
+        // Only closed once the export is complete: closing it finishes the ZIP, which would make
+        // an incomplete export look complete
+        ZipOutputStream zipOut = new ZipOutputStream(response.getOutputStream());
         String fileName = UniqueIdentifierGenerator.generateId() + ".csv";
         ZipEntry zipEntry = new ZipEntry(fileName);
         zipOut.putNextEntry(zipEntry);
         IOUtils.copy(fin, zipOut);
         zipOut.closeEntry();
+        zipOut.close();
       } catch (IOException ex) {
+        // The export failed or timed out, or the client went away
+        DATA_EXPORT_LOG.log(Level.WARNING, "Datapoint export was not completed: ", ex);
+        abortResponse();
         asyncResponse.resume(new WebApplicationException(Response.Status.INTERNAL_SERVER_ERROR));
-        DATA_EXPORT_LOG.log(Level.SEVERE, "Zip exception: ", ex);
+        return;
       }
-
-      response.setContentType("application/zip");
-      response.setHeader(
-          HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"dataexport.zip\"");
 
       asyncResponse.resume(response);
     } catch (JsonProcessingException ex) {
@@ -271,10 +269,49 @@ public class AssetDatapointResourceImpl extends ManagerWebResource
     } catch (DatapointQueryTooLargeException dqex) {
       asyncResponse.resume(
           new WebApplicationException(dqex, Response.Status.REQUEST_ENTITY_TOO_LARGE));
+    } catch (DatapointExportInProgressException ex) {
+      asyncResponse.resume(
+          new WebApplicationException(
+              ex,
+              Response.status(Response.Status.TOO_MANY_REQUESTS)
+                  .header(HttpHeaders.RETRY_AFTER, getExportRetryAfterSeconds())
+                  .build()));
     } catch (IOException ex) {
       asyncResponse.resume(new WebApplicationException(Response.Status.INTERNAL_SERVER_ERROR));
       DATA_EXPORT_LOG.log(Level.SEVERE, "Failed to create piped output stream: ", ex);
     }
+  }
+
+  /**
+   * Makes sure a client cannot mistake an incomplete export for a complete one. While nothing has
+   * been sent yet, the response is reset so the error status replaces it. Once the status has been
+   * sent, the body is left incomplete and the connection is closed (HTTP/1.1) or the stream is
+   * reset (HTTP/2), which clients report as a failed download.
+   */
+  private void abortResponse() {
+    if (!response.isCommitted()) {
+      response.reset();
+      return;
+    }
+    ServletRequestContext requestContext = ServletRequestContext.current();
+    if (requestContext == null) {
+      DATA_EXPORT_LOG.warning("Could not abort the response of an incomplete datapoint export");
+      return;
+    }
+    try {
+      requestContext.getExchange().getConnection().close();
+    } catch (IOException e) {
+      DATA_EXPORT_LOG.log(Level.FINE, "Failed to close the connection of a datapoint export", e);
+    }
+  }
+
+  /**
+   * The running export ends at the latest when the export timeout expires, so that is when a client
+   * can retry. Returns {@code null}, which leaves out the header, when there is no timeout.
+   */
+  private Integer getExportRetryAfterSeconds() {
+    int timeoutMillis = assetDatapointService.datapointExportTimeoutMillis;
+    return timeoutMillis > 0 ? Math.ceilDiv(timeoutMillis, 1000) : null;
   }
 
   private void checkRestrictedAttributeRead(Attribute<?> attribute) {
