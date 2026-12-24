@@ -947,7 +947,7 @@ class ModbusTcpTest extends Specification implements ManagerContainerTrait {
                     }
                     )
                     )
-            )
+    )
     device = assetStorageService.merge(device)
 
     then: "the attribute should be linked"
@@ -1015,7 +1015,7 @@ class ModbusTcpTest extends Specification implements ManagerContainerTrait {
                     }
                     )
                     )
-            )
+    )
     device = assetStorageService.merge(device)
 
     then: "the periodic write should send the filtered value"
