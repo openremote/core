@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, type PropertyValues, unsafeCSS } from "lit";
+import { css, html, type PropertyValues, unsafeCSS, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query } from "lit/decorators.js";
 import { MDCSnackbar, type MDCSnackbarCloseEvent } from "@material/snackbar";
@@ -143,7 +143,7 @@ export class OrMwcSnackbar extends OrElement {
     }
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       <div
         id="mdc-snackbar"

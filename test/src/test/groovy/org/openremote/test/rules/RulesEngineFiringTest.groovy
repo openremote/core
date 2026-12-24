@@ -47,7 +47,7 @@ import static org.openremote.model.rules.Ruleset.Lang.GROOVY
 class RulesEngineFiringTest extends Specification implements ManagerContainerTrait {
 
   /*
-   * See https://github.com/openremote/openremote/issues/1953
+   * See https://github.com/openremote/core/issues/1953
    * When rules evaluation takes longer than the firing period AND an attribute event occurs during that time,
    * the rules engine would fire even if rules where still being evaluated.
    */
@@ -76,7 +76,7 @@ class RulesEngineFiringTest extends Specification implements ManagerContainerTra
             .setRealm(Constants.MASTER_REALM)
             .addAttributes(
             new Attribute<>("count", ValueType.INTEGER, null).addMeta(new MetaItem<>(MetaItemType.RULE_STATE)),
-            )
+    )
     counterAsset = assetStorageService.merge(counterAsset)
 
     expect: "the rule engines to become available and be running"
@@ -167,7 +167,7 @@ class RulesEngineFiringTest extends Specification implements ManagerContainerTra
   /*
    The exact timing issue is:
    - fireTimer triggers and is executing the rules (fireAllDeployments)
-   - stop is called, cancelling the fireTimer and setting it to null
+   - stop is called, canceling the fireTimer and setting it to null
    - start is called, creating a new fireTimer
    - in this case, that new timer does not fire yet and fireAllDeployments returns,
    the fire lambda sets fireTimer to null and creates a new timer
@@ -198,7 +198,7 @@ class RulesEngineFiringTest extends Specification implements ManagerContainerTra
             .setRealm(Constants.MASTER_REALM)
             .addAttributes(
             new Attribute<>("count", ValueType.INTEGER, null).addMeta(new MetaItem<>(MetaItemType.RULE_STATE)),
-            )
+    )
     counterAsset = assetStorageService.merge(counterAsset)
 
     expect: "the rule engines to become available and be running"
@@ -253,7 +253,7 @@ class RulesEngineFiringTest extends Specification implements ManagerContainerTra
   /*
    The exact timing issue is:
    - fireTimer triggers and is executing the rules (fireAllDeployments)
-   - stop is called, cancelling the fireTimer and setting it to null
+   - stop is called, canceling the fireTimer and setting it to null
    - start is called, creating a new fireTimer
    - in this case, that new timer already fires while fireAllDeployments is still running
    As a result, the newly created timer triggers while the original rules execution is still happening
@@ -283,7 +283,7 @@ class RulesEngineFiringTest extends Specification implements ManagerContainerTra
             .setRealm(Constants.MASTER_REALM)
             .addAttributes(
             new Attribute<>("count", ValueType.INTEGER, null).addMeta(new MetaItem<>(MetaItemType.RULE_STATE)),
-            )
+    )
     counterAsset = assetStorageService.merge(counterAsset)
 
     expect: "the rule engines to become available and be running"

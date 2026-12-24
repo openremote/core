@@ -5,7 +5,7 @@ metadata:
   name: ${CLUSTER_NAME}
   region: ${AWS_REGION}
   # Kubernetes version to use for cluster, good idea to keep up to date
-  version: "1.35"
+  version: "1.37"
 
 availabilityZones:
   - ${AWS_REGION}a
@@ -29,6 +29,12 @@ nodeGroups:
       - ${AWS_REGION}a
 
 addons:
+  - name: vpc-cni
+    version: latest
+    attachPolicyARNs:
+      - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+    configurationValues: '{"enableNetworkPolicy":"true"}'
+    resolveConflicts: overwrite
   - name: aws-ebs-csi-driver
     version: latest
     wellKnownPolicies:

@@ -20,7 +20,6 @@ package org.openremote.model.gateway;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.openremote.model.attribute.MetaMap;
 
 /**
@@ -92,22 +91,5 @@ public class GatewayAssetSyncRule {
   public GatewayAssetSyncRule setAccessPublicRead(Boolean accessPublicRead) {
     this.accessPublicRead = accessPublicRead;
     return this;
-  }
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (o == null || getClass() != o.getClass()) return false;
-    GatewayAssetSyncRule that = (GatewayAssetSyncRule) o;
-    return Objects.equals(accessPublicRead, that.accessPublicRead)
-        && Objects.equals(excludeAttributes, that.excludeAttributes)
-        && Objects.equals(excludeAttributeMeta, that.excludeAttributeMeta)
-        && Objects.equals(addAttributeMeta, that.addAttributeMeta);
-  }
-
-  @Override
-  public int hashCode() {
-    return Objects.hash(
-        accessPublicRead, excludeAttributes, excludeAttributeMeta, addAttributeMeta);
   }
 }

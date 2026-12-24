@@ -313,7 +313,6 @@ public abstract class AbstractModbusProtocol<
     int writeAddress =
         AgentLink.getOrThrowAgentLinkProperty(
             Optional.ofNullable(agentLink.getWriteAddress()), "write address");
-    int registersCount = Optional.ofNullable(agentLink.getRegistersAmount()).orElse(1);
 
     // Convert 1-based user address to 0-based protocol address
     int protocolAddress = writeAddress - 1;
@@ -337,6 +336,7 @@ public abstract class AbstractModbusProtocol<
                   + value);
         }
         case HOLDING -> {
+          int registersCount = agentLink.resolveRegisterCount();
           if (registersCount == 1) {
             int value = processedValue instanceof Number ? ((Number) processedValue).intValue() : 0;
             pdu = ModbusPduBuilder.buildWriteSingleRegisterPDU(protocolAddress, value);
@@ -470,9 +470,7 @@ public abstract class AbstractModbusProtocol<
       for (Map.Entry<AttributeRef, ModbusAgentLink> entry : sortedAttributes) {
         ModbusAgentLink link = entry.getValue();
         int address = Optional.ofNullable(link.getReadAddress()).orElse(0);
-        int registerCount =
-            Optional.ofNullable(link.getRegistersAmount())
-                .orElse(link.getReadValueType().getRegisterCount());
+        int registerCount = link.resolveRegisterCount();
 
         if (currentBatch != null) {
           boolean hasIllegalInGap = false;
@@ -714,9 +712,7 @@ public abstract class AbstractModbusProtocol<
         }
 
         try {
-          int registerCount =
-              Optional.ofNullable(agentLink.getRegistersAmount())
-                  .orElse(agentLink.getReadValueType().getRegisterCount());
+          int registerCount = agentLink.resolveRegisterCount();
           ModbusAgentLink.ModbusDataType dataType = agentLink.getReadValueType();
 
           LOG.fine(
@@ -800,9 +796,7 @@ public abstract class AbstractModbusProtocol<
     scheduledExecutorService.execute(
         () -> {
           try {
-            int registerCount =
-                Optional.ofNullable(agentLink.getRegistersAmount())
-                    .orElse(agentLink.getReadValueType().getRegisterCount());
+            int registerCount = agentLink.resolveRegisterCount();
             BatchReadRequest batch =
                 new BatchReadRequest(agentLink.getReadAddress(), registerCount);
             batch.addAttribute(ref, 0);
@@ -903,9 +897,7 @@ public abstract class AbstractModbusProtocol<
     scheduledExecutorService.execute(
         () -> {
           try {
-            int registerCount =
-                Optional.ofNullable(agentLink.getRegistersAmount())
-                    .orElse(agentLink.getReadValueType().getRegisterCount());
+            int registerCount = agentLink.resolveRegisterCount();
             BatchReadRequest batch =
                 new BatchReadRequest(agentLink.getReadAddress(), registerCount);
             batch.addAttribute(ref, 0);

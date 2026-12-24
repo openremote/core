@@ -19,10 +19,10 @@
     "test": "echo \"No tests\" && exit 0"
   },
   "author": "OpenRemote",
-  "repository": "https://github.com/openremote/openremote",
+  "repository": "https://github.com/openremote/core",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
-    "@vaadin/vaadin-lumo-styles": "~25.3.0",
+    "@vaadin/vaadin-lumo-styles": "~25.3.5",
     "inter-ui": "^4.1.1"
   },
   "devDependencies": {

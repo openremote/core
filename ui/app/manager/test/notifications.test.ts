@@ -16,16 +16,19 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { expect } from "@openremote/test";
+import { type Page, expect } from "@openremote/test";
 import {
   type Asset,
   ClientRole,
   type EmailNotificationMessage,
+  type LocalizedNotificationMessage,
   type Notification,
   NotificationTargetType,
+  type PushNotificationMessage,
 } from "@openremote/model";
 import type { AxiosRequestConfig } from "axios";
 import { type Manager, adminStatePath, test } from "./fixtures/manager.js";
+import { users } from "./fixtures/data/users.js";
 
 test.use({ storageState: adminStatePath });
 
@@ -127,6 +130,45 @@ async function createConsoleForUser(
     config
   );
   await linkUsersToAsset(manager, realm, consoleId, [userId], config);
+}
+
+/**
+ * Serve the manager app config with `languages` declared for the realm's notifications, the way a deployment
+ * states which languages its notifications support, without persisting a config the other specs would see.
+ */
+async function withNotificationLanguages(page: Page, realm: string, languages: string[]) {
+  await page.route("**/api/master/configuration/manager", async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    config.realms = { ...config.realms, [realm]: { ...config.realms?.[realm], notifications: { languages } } };
+    await route.fulfill({ response, json: config });
+  });
+}
+
+/**
+ * Persist a localized notification via REST, holding the given message per language, for a freshly provisioned
+ * user with an email and a push-registered console, so a message of either type resolves to a target.
+ */
+async function seedLocalizedNotification(
+  manager: Manager,
+  defaultLanguage: string,
+  languages: { [language: string]: PushNotificationMessage | EmailNotificationMessage },
+  stamp: number
+) {
+  const config = await manager.adminConfig();
+  const username = `e2e-localized-${stamp}`;
+  const user = await manager.provisionUser("master", { username, email: `${username}@openremote.local` }, config);
+  expect(user?.id).toBeTruthy();
+  await createConsoleForUser(manager, "master", user!.id!, username, config);
+
+  await manager.api.NotificationResource.sendNotification(
+    {
+      name: username,
+      message: { type: "localized", defaultLanguage, languages } as LocalizedNotificationMessage,
+      targets: [{ type: NotificationTargetType.USER, id: user!.id! }],
+    } as Notification,
+    config
+  );
 }
 
 /** Format a Date as the local `YYYY-MM-DDTHH:mm` string the date-range pickers use. */
@@ -271,6 +313,158 @@ test("should show the correct data in the notification details dialog", async ({
 
   await notificationsPage.getDetailsCloseButton().click();
   await expect(details).not.toBeVisible();
+});
+
+test.describe("Localized Notifications", () => {
+  // A notification can hold a language it was never translated into; the push handler rejects a message
+  // without a title or data, so such a language can only carry data.
+  const untranslated: PushNotificationMessage = { type: "push", data: {} };
+
+  // Switching the language through the UI also stores it as the user's locale, which the other specs expect in English
+  test.afterEach(async ({ manager }) => {
+    await manager.resetLocale("master", "admin", users.admin.password);
+  });
+
+  /**
+   * @given Logged into the "master" realm as "admin"
+   * @and A localized notification translated into English (its default language) and Dutch, supporting German
+   * @when Navigated to the "Notifications" page
+   * @then The row shows the English message
+   * @when The manager language is switched to Dutch
+   * @then The row shows the Dutch message, under the icon of the message's own type
+   * @when The details dialog is opened and another language is selected
+   * @then The content follows the selected language, and German shows as untranslated
+   */
+  test("should show the user's language and switch language in the details dialog", async ({
+    manager,
+    notificationsPage,
+  }) => {
+    const stamp = Date.now();
+    const enTitle = `E2E localized en ${stamp}`;
+    const nlTitle = `E2E localized nl ${stamp}`;
+    await seedLocalizedNotification(
+      manager,
+      "en",
+      {
+        en: { type: "push", title: enTitle, body: "English body" },
+        nl: { type: "push", title: nlTitle, body: "Nederlandse tekst" },
+        de: untranslated,
+      },
+      stamp
+    );
+
+    await manager.goToRealmStartPage("master");
+    await notificationsPage.goto();
+    await expect(notificationsPage.getRowByText(enTitle)).toBeVisible();
+
+    await manager.switchLanguage("Dutch");
+    // the column titles follow the switch too, which shows it has been applied
+    await expect(notificationsPage.getTable()).toContainText("Gestuurd op");
+
+    // the viewer's language is translated, so the row shows it instead of the default language, and follows a
+    // language switch without reloading the page
+    const row = notificationsPage.getRowByText(nlTitle);
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Nederlandse tekst");
+    await expect(notificationsPage.getRowByText(enTitle)).toHaveCount(0);
+
+    // the title and body used to be empty, and the icon fell back to the generic bell, as "localized" is
+    // neither of the message types the table knew
+    await expect(row.locator("or-icon.type-icon")).toHaveAttribute("icon", "cellphone-message");
+
+    await notificationsPage.openDetailsByText(nlTitle);
+    const details = notificationsPage.getDetailsForm();
+    await expect(details.locator("#notificationTitle input")).toHaveValue(nlTitle);
+
+    // the dialog switches language (its labels are Dutch here, as the app is)
+    await notificationsPage.selectMessageLanguage("Engels");
+    await expect(details.locator("#notificationTitle input")).toHaveValue(enTitle);
+    await expect(details.locator("#notificationBody textarea")).toHaveValue("English body");
+
+    // a supported language without a translation has nothing to show
+    await notificationsPage.selectMessageLanguage("Duits");
+    await expect(details.locator("#notificationTitle input")).toHaveValue("");
+    await expect(details.locator("#notificationBody textarea")).toHaveValue("");
+  });
+
+  /**
+   * @given Logged into the "master" realm as "admin", with the manager language switched to Dutch
+   * @and A localized notification translated into English only, in a realm whose config supports Dutch too
+   * @when Navigated to the "Notifications" page and the details dialog is opened
+   * @then English is shown, and the Dutch the realm supports can be selected to see it carries no message
+   */
+  test("should offer the languages the realm supports but the notification never held", async ({
+    manager,
+    notificationsPage,
+    page,
+  }) => {
+    const stamp = Date.now();
+    const enTitle = `E2E realm languages ${stamp}`;
+    await seedLocalizedNotification(
+      manager,
+      "en",
+      { en: { type: "push", title: enTitle, body: "English body" } },
+      stamp
+    );
+    await withNotificationLanguages(page, "master", ["en", "nl"]);
+
+    await manager.goToRealmStartPage("master");
+    await notificationsPage.goto();
+    await manager.switchLanguage("Dutch");
+    await expect(notificationsPage.getTable()).toContainText("Gestuurd op");
+    await notificationsPage.openDetailsByText(enTitle);
+    const details = notificationsPage.getDetailsForm();
+
+    // the notification only holds English, so that is shown although the app is Dutch
+    await expect(details.locator("#notificationTitle input")).toHaveValue(enTitle);
+
+    // Dutch is offered because the realm supports it, and shows that the notification has no Dutch message
+    await notificationsPage.selectMessageLanguage("Nederlands");
+    await expect(details.locator("#notificationTitle input")).toHaveValue("");
+  });
+
+  /**
+   * @given Logged into the "master" realm as "admin", with the manager language switched to Dutch
+   * @and A localized email translated into English (its default language) only, holding Dutch
+   * @when Navigated to the "Notifications" page
+   * @then The row shows the English message, as the viewer's language has no translation
+   * @and The details dialog opens on English and shows Dutch as untranslated
+   */
+  test("should show the default language when the user's language has no translation", async ({
+    manager,
+    notificationsPage,
+  }) => {
+    const stamp = Date.now();
+    const enSubject = `E2E default only ${stamp}`;
+    await seedLocalizedNotification(
+      manager,
+      "en",
+      // the email handler accepts any email message, so the untranslated language carries nothing at all
+      { en: { type: "email", subject: enSubject, html: "<p>English body</p>" }, nl: { type: "email" } },
+      stamp
+    );
+
+    await manager.goToRealmStartPage("master");
+    await notificationsPage.goto();
+    await manager.switchLanguage("Dutch");
+    await expect(notificationsPage.getTable()).toContainText("Gestuurd op");
+
+    // the default language stands in for the viewer's untranslated one, rather than showing an empty row
+    const row = notificationsPage.getRowByText(enSubject);
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("English body");
+    await expect(row.locator("or-icon.type-icon")).toHaveAttribute("icon", "email-outline");
+
+    await notificationsPage.openDetailsByText(enSubject);
+    const details = notificationsPage.getDetailsForm();
+    await expect(details.locator("#notificationSubject input")).toHaveValue(enSubject);
+    await expect(details.locator("#notificationEmailBody textarea")).toHaveValue("<p>English body</p>");
+
+    // the untranslated language is still offered, and shows that it carries no message
+    await notificationsPage.selectMessageLanguage("Nederlands");
+    await expect(details.locator("#notificationSubject input")).toHaveValue("");
+    await expect(details.locator("#notificationEmailBody textarea")).toHaveValue("");
+  });
 });
 
 /**
@@ -447,7 +641,7 @@ test.describe("Role-Based Access Control", () => {
   /**
    * @given A notification seeded into "smartcity" (REST) and a "smartcity" user with read:notifications only
    * @when That user opens the notification's details dialog
-   * @then The recipient type is shown, but the recipient's identity is sanitised away (shown as "-")
+   * @then The recipient type is shown, but the recipient's identity is sanitized away (shown as "-")
    */
   test("should hide the recipient identity for a viewer without user/asset read permission", async ({
     manager,

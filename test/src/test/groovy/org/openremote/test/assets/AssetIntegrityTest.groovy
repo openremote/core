@@ -18,14 +18,18 @@
  */
 package org.openremote.test.assets
 
+import jakarta.persistence.EntityManager
 import jakarta.ws.rs.WebApplicationException
 import org.jboss.resteasy.api.validation.ViolationReport
 import org.openremote.container.timer.TimerService
+import org.openremote.manager.asset.AssetProcessingService
 import org.openremote.manager.asset.AssetStorageService
 import org.openremote.manager.datapoint.AssetDatapointService
+import org.openremote.manager.event.AttributeEventInterceptor
 import org.openremote.manager.event.ClientEventService
 import org.openremote.manager.gateway.GatewayService
 import org.openremote.manager.setup.SetupService
+import org.openremote.model.asset.Asset
 import org.openremote.model.asset.AssetResource
 import org.openremote.model.asset.impl.GatewayAsset
 import org.openremote.model.asset.impl.GroupAsset
@@ -34,8 +38,10 @@ import org.openremote.model.asset.impl.ThingAsset
 import org.openremote.model.attribute.Attribute
 import org.openremote.model.attribute.AttributeState
 import org.openremote.model.attribute.AttributeEvent
+import org.openremote.model.attribute.MetaItem
 import org.openremote.model.query.AssetQuery
 import org.openremote.model.util.UniqueIdentifierGenerator
+import org.openremote.model.value.MetaItemType
 import org.openremote.model.value.ValueType
 import org.openremote.setup.integration.KeycloakTestSetup
 import org.openremote.setup.integration.ManagerTestSetup
@@ -52,6 +58,81 @@ import static org.openremote.model.Constants.*
 
 class AssetIntegrityTest extends Specification implements ManagerContainerTrait {
 
+  def setupSpec() {
+    startContainer(defaultConfig(), defaultServices())
+  }
+
+  def "creating assets from a reused template returns independent persisted instances"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def template = new ThingAsset("First").setRealm(MASTER_REALM)
+
+    when:
+    def first = storage.merge(template)
+    def firstId = first.id
+    template.setId(null).setName("Second")
+    def second = storage.merge(template)
+
+    then:
+    !first.is(template)
+    !second.is(template)
+    first.id == firstId
+    first.id != second.id
+    first.name == "First"
+    storage.find(first.id, true).name == "First"
+    storage.find(second.id, true).name == "Second"
+
+    cleanup:
+    def createdIds = [first?.id, second?.id].findAll { it != null }
+    if (!createdIds.empty) {
+      storage.deleteUntilFinished(createdIds).join()
+    }
+  }
+
+  def "attribute interceptors can change in-memory state without persisting asset changes"() {
+    given:
+    def storage = container.getService(AssetStorageService)
+    def processing = container.getService(AssetProcessingService)
+    def attribute = new Attribute<>("temperature", ValueType.NUMBER, 20d)
+            .addMeta(new MetaItem<>(MetaItemType.STORE_DATA_POINTS, false))
+    def asset = storage.merge(new ThingAsset("Original name").setRealm(MASTER_REALM)
+            .addOrReplaceAttributes(attribute))
+    def originalVersion = asset.version
+    def originalTimestamp = asset.getAttribute("temperature").get().timestamp.get()
+    boolean interceptorCalled = false
+    AttributeEventInterceptor interceptor = { EntityManager em, AttributeEvent event ->
+      if (event.id == asset.id) {
+        interceptorCalled = true
+        event.meta.remove(MetaItemType.STORE_DATA_POINTS)
+        em.find(Asset, asset.id).setName("Temporary name")
+      }
+      false
+    }
+    processing.addEventInterceptor(interceptor)
+
+    when:
+    def processed = processing.processAttributeEvent(
+            new AttributeEvent(asset.id, "temperature", 21d, originalTimestamp + 1L))
+    def stored = storage.find(asset.id, true)
+    def temperature = stored.getAttribute("temperature").get()
+
+    then:
+    processed
+    interceptorCalled
+    stored.name == "Original name"
+    stored.version == originalVersion
+    temperature.hasMeta(MetaItemType.STORE_DATA_POINTS)
+    temperature.value.get() == 21d
+
+    cleanup:
+    if (interceptor != null) {
+      processing.eventInterceptors.remove(interceptor)
+    }
+    if (asset != null) {
+      storage.deleteUntilFinished([asset.id]).join()
+    }
+  }
+
   def "Test asset changes as superuser"() {
     given: "the server container is started"
     def container = startContainer(defaultConfig(), defaultServices())
@@ -65,7 +146,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "the asset resource"
     def serverUri = serverUri(serverPort)
@@ -86,7 +167,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
     testAsset = assetResource.get(null, testAsset.getId())
     testAsset.addOrReplaceAttributes(
             new Attribute<>("illegal- Attribute:name&&&", ValueType.TEXT)
-            )
+    )
     assetResource.update(null, testAsset.getId(), testAsset)
 
     then: "the request should fail validation and return a validation report indicating the failure(s)"
@@ -104,7 +185,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
     testAsset = assetResource.get(null, testAsset.getId())
     testAsset.addOrReplaceAttributes(
             new Attribute<>("foo", ValueType.TEXT, "bar")
-            )
+    )
     assetResource.update(null, testAsset.id, testAsset)
     testAsset = assetResource.get(null, testAsset.getId())
 
@@ -230,7 +311,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there's an asset in the master realm"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -258,7 +339,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there's an asset in the master realm"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -286,7 +367,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there's an asset in the master realm"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -314,7 +395,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there are assets in the master and building realms"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -344,7 +425,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there's an asset in the master realm"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -379,7 +460,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there is an asset hierarchy in the master realm"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -410,7 +491,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there is a group parent that only accepts room assets"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -441,7 +522,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there is a locally registered gateway asset in the building realm"
     GatewayAsset gateway = assetStorageService.merge(new GatewayAsset("Test gateway")
@@ -478,7 +559,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "there is a locally registered gateway asset and a gateway descendant in the building realm"
     GatewayAsset gateway = assetStorageService.merge(new GatewayAsset("Test gateway")
@@ -494,7 +575,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             false,
             gateway,
             null
-            )
+    )
 
     when: "an updateNoneParent call tries to clear the parent of the gateway descendant"
     def assetResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(AssetResource.class)
@@ -559,7 +640,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
     childAsset.setName("Restored pending delete child")
     def restoredChildAsset = assetStorageService.merge(childAsset)
 
-    then: "the child deletion is cancelled and the asset is visible again"
+    then: "the child deletion is canceled and the asset is visible again"
     restoredChildAsset.id == childAsset.id
     restoredChildAsset.name == "Restored pending delete child"
     !restoredChildAsset.isDeletePending()
@@ -597,7 +678,7 @@ class AssetIntegrityTest extends Specification implements ManagerContainerTrait 
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "the asset resource"
     def serverUri = serverUri(serverPort)

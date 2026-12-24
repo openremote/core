@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html } from "lit";
+import { html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
@@ -228,7 +228,7 @@ export class EditorWorkspace extends translate(i18next)(OrElement) {
     }
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     return html`
       ${repeat(
         project.nodes,

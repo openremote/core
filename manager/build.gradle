@@ -37,6 +37,7 @@ dependencies {
   implementation libs.angusMail
   implementation libs.swaggerJaxrs2Jakarta
   implementation libs.camelUndertow
+  implementation libs.twelveMonkeysImageIoBmp
 
   // Indirect dep from org.apache.activemq:artemis-mqtt-protocol
   api(libs.nettyCodecMqtt) {
@@ -66,6 +67,7 @@ dependencies {
 
   implementation libs.sshdNetty
 
+  implementation libs.opentelemetryApi
   otelJavaAgent libs.opentelemetryJavaagent
 
   testImplementation libs.groovyAll
@@ -78,7 +80,7 @@ dependencies {
 
 sourceSets {
   test {
-    groovy.srcDirs = ['test/src/groovy']
+    groovy.srcDirs = ['src/test/groovy', 'test/src/groovy']
   }
 }
 
@@ -183,7 +185,7 @@ publishing {
       pom {
         name = 'OpenRemote Manager'
         description = 'Provides core container services and is the main component of the OpenRemote backend; add maven {url "https://repo.osgeo.org/repository/release/"} and maven {url "https://pkgs.dev.azure.com/OpenRemote/OpenRemote/_packaging/OpenRemote/maven/v1"} to resolve all dependencies'
-        url = 'https://github.com/openremote/openremote'
+        url = 'https://github.com/openremote/core'
         licenses {
           license {
             name = 'GNU Affero General Public License v3.0'
@@ -200,9 +202,9 @@ publishing {
           }
         }
         scm {
-          connection = 'scm:git:git://github.com/openremote/openremote.git'
-          developerConnection = 'scm:git:ssh://github.com:openremote/openremote.git'
-          url = 'https://github.com/openremote/openremote/tree/master'
+          connection = 'scm:git:git://github.com/openremote/core.git'
+          developerConnection = 'scm:git:ssh://github.com:openremote/core.git'
+          url = 'https://github.com/openremote/core/tree/main'
         }
       }
     }

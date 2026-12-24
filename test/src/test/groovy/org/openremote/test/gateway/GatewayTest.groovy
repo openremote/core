@@ -61,12 +61,14 @@ import org.openremote.model.value.ValueFormat
 import org.openremote.setup.integration.ManagerTestSetup
 import org.openremote.test.ManagerContainerTrait
 import spock.lang.Ignore
+import spock.lang.Shared
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
 import javax.net.ssl.SSLSession
 import java.nio.file.Paths
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -74,7 +76,6 @@ import java.util.function.Consumer
 import java.util.stream.Collectors
 import java.util.stream.IntStream
 
-import static org.openremote.manager.gateway.GatewayConnector.mapAssetId
 import static org.openremote.manager.gateway.GatewayService.getGatewayClientId
 import static org.openremote.manager.security.ManagerIdentityProvider.OR_ADMIN_PASSWORD
 import static org.openremote.manager.security.ManagerIdentityProvider.OR_ADMIN_PASSWORD_DEFAULT
@@ -85,6 +86,13 @@ import static org.openremote.model.value.MetaItemType.*
 import static org.openremote.model.value.ValueType.*
 
 class GatewayTest extends Specification implements ManagerContainerTrait {
+
+  private static String mapAssetId(String gatewayId, String assetId, boolean outbound) {
+    GatewayConnector.mapAssetId(gatewayId, assetId, outbound, 2)
+  }
+
+  @Shared
+  Map<String, GatewayDisconnectEvent.Reason> gatewayDisconnectReasons = new ConcurrentHashMap<>()
 
   def setupSpec() {
     // Mock the GatewayClientService so we can use a different port for authentication on the GatewayClientConnector
@@ -102,7 +110,18 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
       callRealMethod()
     }
 
-    // Start the container with the spy service
+    // Capture all gateway disconnects, including ALREADY_CONNECTED for an existing session,
+    // because asynchronous delivery can race with socket closure.
+    def clientEventServiceIndex = services.findIndexOf {it instanceof ClientEventService}
+    def clientEventService = services.removeAt(clientEventServiceIndex) as ClientEventService
+    def spyClientEventService = Spy(clientEventService)
+    services.add(clientEventServiceIndex, spyClientEventService)
+    spyClientEventService.sendToWebsocketSession(_ as String, _ as GatewayDisconnectEvent) >> { String sessionId, GatewayDisconnectEvent event ->
+      callRealMethod()
+      gatewayDisconnectReasons.put(sessionId, event.reason)
+    }
+
+    // Start the container with the spy services
     startContainer(defaultConfig(), services)
   }
 
@@ -115,6 +134,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     def assetStorageService = container.getService(AssetStorageService.class)
     def agentService = container.getService(AgentService.class)
     def gatewayService = container.getService(GatewayService.class)
+    def clientEventService = container.getService(ClientEventService.class)
     def managerTestSetup = container.getService(SetupService.class).getTaskOfType(ManagerTestSetup.class)
     def identityProvider = container.getService(ManagerIdentityService.class).identityProvider as ManagerKeycloakIdentityProvider
 
@@ -152,7 +172,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             managerTestSetup.realmBuildingName,
             gateway.getClientId().orElse(""),
             gateway.getClientSecret().orElse("")
-            )
+    )
     def assetResource = getClientApiTarget(serverUri(serverPort), managerTestSetup.realmBuildingName, accessToken).proxy(AssetResource.class)
 
     and: "the realm assets are requested"
@@ -258,7 +278,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
                         .setPath("")),
                         new MetaItem<>(UNITS, Constants.units(UNITS_CELSIUS))
                         )
-                )
+        )
 
         assets.add(roomAsset)
       }
@@ -274,7 +294,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
               new Attribute<>(Asset.LOCATION, new GeoJSONPoint(10, 11)).addMeta(
                       new MetaItem<>(ACCESS_PUBLIC_READ)
                       )
-              )
+      )
 
       assets.add(buildingAsset)
     }
@@ -577,7 +597,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
                     .setPath("")),
                     new MetaItem<>(UNITS, Constants.units(UNITS_CELSIUS))
                     )
-            )
+    )
 
     gatewayClient.sendMessage(SharedEvent.MESSAGE_PREFIX + ValueUtil.asJSON(new AssetEvent(AssetEvent.Cause.CREATE, building1Room5Asset, null)).get())
 
@@ -602,7 +622,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
                     new MetaItem<>(UNITS, Constants.units(UNITS_PART_PER_MILLION)),
                     new MetaItem<>(AGENT_LINK, new HTTPAgentLink(agentAssetIds[0]).setPath(""))
                     )
-            )
+    )
     gatewayClient.sendMessage(SharedEvent.MESSAGE_PREFIX + ValueUtil.asJSON(new AssetEvent(AssetEvent.Cause.UPDATE, building1Room5Asset, (String[]) ["name", "attributes"].toArray(new String[0]))).get())
 
     then: "the asset should also be updated in the local manager"
@@ -684,29 +704,48 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
       [new AbstractNettyIOClient.MessageToMessageDecoder<String>(String.class, rogueGatewayClient)].toArray(new ChannelHandler[0])
     })
 
-    and: "we add callback consumers to the rogue client"
-    List<ConnectionStatus> rogueConnectionStatuses = new CopyOnWriteArrayList<>()
+    and: "we observe the manager's rejection of the rogue session"
+    gatewayDisconnectReasons.clear()
+    def registeredGatewayConnector = gatewayService.gatewayConnectorMap.get(gateway.getId().toLowerCase(Locale.ROOT))
+    def legitimateSessionId = registeredGatewayConnector.getSessionId()
+    def legitimateDisconnect = registeredGatewayConnector.requestDisconnect
+    assert legitimateSessionId != null
+    def sessionKeysBeforeRogue = new HashSet<>(clientEventService.sessionStates.keySet())
+
+    and: "we record messages received by the rogue client"
     List<String> rogueClientReceivedMessages = new CopyOnWriteArrayList<>()
     rogueGatewayClient.addMessageConsumer({message ->
       getLOG().info("Message received from central manager: $message")
       rogueClientReceivedMessages.add(message as String)
     })
-    rogueGatewayClient.addConnectionStatusConsumer({status ->
-      getLOG().info("Rouge gateway client connection staus changed: $status")
-      rogueConnectionStatuses.add(status)
-    })
 
     and: "the rogue client connects"
     rogueGatewayClient.connect()
 
-    then: "the rogue netty client status should continually connect as legitimate gateway client ALREADY_CONNECTED"
+    then: "the manager rejects the rogue session and finishes processing its closure"
+    // Removal from sessionStates follows both the session open and close handlers.
     conditions.eventually {
-      assert rogueConnectionStatuses.count(ConnectionStatus.CONNECTING) > 5
-      assert rogueConnectionStatuses.count(ConnectionStatus.CONNECTED) > 5
+      assert gatewayDisconnectReasons.any { sessionId, reason ->
+        reason == GatewayDisconnectEvent.Reason.UNRECOGNISED && !clientEventService.sessionStates.containsKey(sessionId)
+      }
     }
 
-    then: "the rogue client is disconnected"
+    and: "the legitimate gateway session is preserved and the rogue client cannot start synchronization"
+    assert registeredGatewayConnector.getSessionId() == legitimateSessionId
+    assert registeredGatewayConnector.requestDisconnect.is(legitimateDisconnect)
+    assert gatewayClient.connectionStatus == ConnectionStatus.CONNECTED
+    assert assetStorageService.find(gateway.id).getGatewayStatus().orElse(null) == ConnectionStatus.CONNECTED
+    assert !gatewayDisconnectReasons.containsKey(legitimateSessionId)
+    assert !clientReceivedMessages.any {it.contains(GatewayDisconnectEvent.TYPE)}
+    assert !rogueClientReceivedMessages.any {it.contains(GatewayInitStartEvent.TYPE)}
+
+    when: "the rogue client is disconnected"
     rogueGatewayClient.disconnect()
+
+    then: "all its session events are processed before testing another connection attempt"
+    conditions.eventually {
+      assert clientEventService.sessionStates.keySet() == sessionKeysBeforeRogue
+    }
 
     when: "time advances"
     advancePseudoClock(1, TimeUnit.SECONDS, container)
@@ -738,13 +777,13 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             new Attribute<>(Asset.LOCATION, new GeoJSONPoint(10, 11)).addMeta(
                     new MetaItem<>(ACCESS_PUBLIC_READ)
                     )
-            )
+    )
     assetStorageService.merge(failedAsset)
 
     then: "an error should occur"
     thrown(IllegalStateException)
 
-    when: "gateway assets are modified whilst the gateway is disconnected (building1Room5 re-added, building5 and descendants removed and building1 modified and building1Room1 attribute updated)"
+    when: "gateway assets are modified while the gateway is disconnected (building1Room5 re-added, building5 and descendants removed and building1 modified and building1Room1 attribute updated)"
     assets[4].setName("Test Building 1 Updated")
     assets[4].setVersion(2L)
     assets[0].getAttribute("temp").ifPresent { it.setValue(10) }
@@ -764,23 +803,40 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
       assert !gatewayService.gatewayConnectorMap.get(gateway.getId().toLowerCase(Locale.ROOT)).disabled
     }
 
+    and: "the legitimate gateway session is fully closed"
+    conditions.eventually {
+      assert !clientEventService.sessionStates.containsKey(legitimateSessionId)
+    }
+
     when: "the rogue client connects now the legitimate gateway client is disconnected"
-    rogueConnectionStatuses.clear()
+    sessionKeysBeforeRogue = new HashSet<>(clientEventService.sessionStates.keySet())
+    gatewayDisconnectReasons.clear()
+    rogueClientReceivedMessages.clear()
     rogueGatewayClient.connect()
 
-    then: "the gateway connector disconnect runnable should not be set"
-    assert gatewayService.gatewayConnectorMap.get(gateway.getId().toLowerCase(Locale.ROOT)).requestDisconnect == null
-
-    and: "the gateway netty client status should still continually connect as it's rogue"
+    then: "the manager rejects the new rogue session and finishes processing its closure"
     conditions.eventually {
-      assert rogueConnectionStatuses.count(ConnectionStatus.CONNECTING) > 5
-      assert rogueConnectionStatuses.count(ConnectionStatus.CONNECTED) > 5
+      assert gatewayDisconnectReasons.any { sessionId, reason ->
+        reason == GatewayDisconnectEvent.Reason.UNRECOGNISED && !clientEventService.sessionStates.containsKey(sessionId)
+      }
     }
+
+    and: "the rogue client cannot establish a gateway session or start synchronization"
+    assert registeredGatewayConnector.getSessionId() == null
+    assert !registeredGatewayConnector.connected
+    assert registeredGatewayConnector.requestDisconnect == null
+    assert assetStorageService.find(gateway.id).getGatewayStatus().orElse(null) == ConnectionStatus.DISCONNECTED
+    assert !rogueClientReceivedMessages.any {it.contains(GatewayInitStartEvent.TYPE)}
 
     when: "the rogue client is disconnected"
     rogueGatewayClient.disconnect()
 
-    and: "the gateway asset client secret attribute is updated"
+    then: "all its session events are processed"
+    conditions.eventually {
+      assert clientEventService.sessionStates.keySet() == sessionKeysBeforeRogue
+    }
+
+    when: "the gateway asset client secret attribute is updated"
     def newSecret = UUID.randomUUID().toString()
     assetProcessingService.sendAttributeEvent(new AttributeEvent(gateway.getId(), GatewayAsset.CLIENT_SECRET, newSecret))
 
@@ -883,7 +939,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
                     .setPath("")),
                     new MetaItem<>(UNITS, Constants.units(UNITS_CELSIUS))
                     )
-            )
+    )
 
     gatewayClient.sendMessage(SharedEvent.MESSAGE_PREFIX + ValueUtil.asJSON(new AssetEvent(AssetEvent.Cause.CREATE, building2Room5Asset, null)).get())
 
@@ -1020,7 +1076,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
 
     and: "the gateway client resource"
@@ -1060,7 +1116,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             null,
             Map.of("test", new GatewayAssetSyncRule()),
             false
-            )
+    )
     gatewayClientResource.setConnection(null, managerTestSetup.realmCityName, gatewayConnection)
 
     then: "the gateway client should become connected"
@@ -1106,7 +1162,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     microphone1.setName("Microphone 1 Updated")
     microphone1.addAttributes(
             new Attribute<>("test", NUMBER, 100d)
-            )
+    )
     microphone1 = assetStorageService.merge(microphone1)
 
     then: "the mirrored asset under the gateway should have also been updated"
@@ -1130,7 +1186,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             .setParentId(managerTestSetup.area1Id)
             .addAttributes(
             new Attribute<>("test", TEXT, "testValue")
-            )
+    )
     microphone2 = assetStorageService.merge(microphone2)
 
     then: "the new asset should have been created in the gateway and also mirrored under the gateway asset"
@@ -1162,7 +1218,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             new BuildingAsset("UnknownAssetType")
             .setId(UniqueIdentifierGenerator.generateId()),
             null
-            )
+    )
     msgEvent.asset.type = "CustomBuildingAsset"
     gatewayClientService.connectionRealmMap.get(gatewayConnection.getLocalRealm()).sendCentralManagerMessage(msgEvent)
 
@@ -1254,7 +1310,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     def oldConnector = gatewayClientService.connectionRealmMap.get(gatewayConnection.getLocalRealm())
     gatewayClientResource.setConnection(null, managerTestSetup.realmCityName, gatewayConnection)
 
-    then: "the gateway connection IO client should have been replaced and synchronisation should be complete"
+    then: "the gateway connection IO client should have been replaced and synchronization should be complete"
     conditions.eventually {
       assert gatewayClientService.connectionRealmMap.get(gatewayConnection.getLocalRealm()) != null
       assert gatewayClientService.connectionRealmMap.get(gatewayConnection.getLocalRealm()) != oldConnector
@@ -1405,7 +1461,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "the gateway client resource"
     def gatewayClientResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM, accessToken).proxy(GatewayClientResource.class)
@@ -1463,7 +1519,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
               ]).setExcludeAttributes([LightAsset.COLOUR_RGB.name]).setAccessPublicRead(false)
             ] as Map<String, GatewayAssetSyncRule>,
             false
-            )
+    )
     gatewayClientResource.setConnection(null, managerTestSetup.realmCityName, gatewayConnection)
 
     then: "the gateway client should become connected"
@@ -1541,13 +1597,13 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             new User().setUsername("gatewayrealmtunnelreader").setEnabled(true),
             "gatewayrealmtunnelreader",
             true
-            )
+    )
     identityProvider.updateUserClientRoles(
             managerTestSetup.realmBuildingName,
             tunnelReader.id,
             KEYCLOAK_CLIENT_ID,
             READ_TUNNELS_ROLE
-            )
+    )
 
     and: "an authenticated session for that user"
     def accessToken = authenticate(
@@ -1556,7 +1612,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             KEYCLOAK_CLIENT_ID,
             "gatewayrealmtunnelreader",
             "gatewayrealmtunnelreader"
-            )
+    )
 
     and: "the gateway service resource"
     def gatewayResource = getClientApiTarget(serverUri(serverPort), managerTestSetup.realmBuildingName, accessToken).proxy(GatewayServiceResource.class)
@@ -1564,7 +1620,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
     when: "a fake tunnel for a fake gateway ID in the smart city realm is injected into the gateway service"
     gatewayService.@tunnelInfos.put("fake-tunnel-id",
             new GatewayTunnelInfo(managerTestSetup.realmCityName, "fake-gateway-id", GatewayTunnelInfo.Type.HTTPS, "127.0.0.1", 443)
-            )
+    )
 
     and: "the building user then retrieves the list of tunnels for the fake gateway ID"
     def activeTunnels = gatewayResource.getGatewayActiveTunnelInfos(null, managerTestSetup.realmBuildingName, "fake-gateway-id")
@@ -1624,7 +1680,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             null,
             Map.of("test", new GatewayAssetSyncRule()),
             false
-            )
+    )
     gatewayClientService.setConnection(gatewayConnection)
 
     then: "the gateway client connector should be created"
@@ -1801,7 +1857,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
 
     and: "the gateway client resource"
     def gatewayResource = getClientApiTarget(serverUri((isCentralInstanceSecure), centralInstanceHostname, centralInstancePort), MASTER_REALM, accessToken).proxy(GatewayServiceResource.class)
@@ -1819,7 +1875,7 @@ class GatewayTest extends Specification implements ManagerContainerTrait {
             null,
             Map.of("test", new GatewayAssetSyncRule()),
             false
-            )
+    )
 
     gatewayClientService.setConnection(gatewayConnection)
 

@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { i18next, translate } from "@openremote/or-translate";
-import { html, type PropertyValues } from "lit";
+import { html, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { style } from "./or-rule-viewer";
@@ -52,7 +52,7 @@ export class OrRuleGroupViewer extends translate(i18next)(OrElement) {
     return super.willUpdate(changedProps);
   }
 
-  render() {
+  render(): TemplateResult {
     return html`
       <div id="main-wrapper" class="wrapper">
         <div id="rule-header">

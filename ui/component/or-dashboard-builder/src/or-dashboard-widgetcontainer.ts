@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, type PropertyValues } from "lit";
+import { html, type PropertyValues, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { when } from "lit/directives/when.js";
@@ -137,7 +137,7 @@ export class OrDashboardWidgetContainer extends OrElement {
   }
 
   protected initializeWidgetElem(manifest: WidgetManifest, config: WidgetConfig) {
-    console.debug(`Initialising ${manifest.displayName} widget..`);
+    console.debug(`Initializing ${manifest.displayName} widget..`);
     if (this.orWidget) {
       this.orWidget.remove();
     }
@@ -152,7 +152,7 @@ export class OrDashboardWidgetContainer extends OrElement {
     });
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     const showHeader = !!this.widget.displayName;
     return html`
       <div

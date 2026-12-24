@@ -17,7 +17,15 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { pageProvisioningProvider } from "./pages/page-provisioning";
-import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import {
+  combineReducers,
+  configureStore,
+  type EnhancedStore,
+  type StoreEnhancer,
+  type ThunkDispatch,
+  type Tuple,
+  type UnknownAction,
+} from "@reduxjs/toolkit";
 import "@openremote/or-app";
 import themeCss from "@openremote/theme";
 import {
@@ -26,9 +34,11 @@ import {
   type HeaderConfig,
   type HeaderItem,
   OrApp,
+  OrAppLoading,
   type PageProvider,
   type RealmAppConfig,
 } from "@openremote/or-app";
+import { Util } from "@openremote/core";
 import {
   headerItemAccount,
   headerItemAssets,
@@ -50,9 +60,14 @@ import {
   headerItemUsers,
 } from "./headers";
 import "./pages/page-map";
-import { type PageMapConfig, pageMapProvider, pageMapReducer } from "./pages/page-map";
+import { type MapStateKeyed, type PageMapConfig, pageMapProvider, pageMapReducer } from "./pages/page-map";
 import "./pages/page-assets";
-import { type PageAssetsConfig, pageAssetsProvider, pageAssetsReducer } from "./pages/page-assets";
+import {
+  type AssetsStateKeyed,
+  type PageAssetsConfig,
+  pageAssetsProvider,
+  pageAssetsReducer,
+} from "./pages/page-assets";
 import "./pages/page-gateway";
 import { pageGatewayProvider } from "./pages/page-gateway";
 import "./pages/page-insights";
@@ -76,7 +91,7 @@ import { pageConfigurationProvider } from "./pages/page-configuration";
 import { pageAlarmsProvider } from "./pages/page-alarms";
 import type { ManagerAppConfig } from "@openremote/model";
 import { pageGatewayTunnelProvider } from "./pages/page-gateway-tunnel";
-import { pageNotificationsProvider } from "./pages/page-notifications";
+import { type PageNotificationsConfig, pageNotificationsProvider } from "./pages/page-notifications";
 import "./pages/page-notifications";
 
 declare let MANAGER_URL: string | undefined;
@@ -87,9 +102,15 @@ const rootReducer = combineReducers({
   assets: pageAssetsReducer,
 });
 
-type RootState = ReturnType<typeof rootReducer>;
+type RootState = MapStateKeyed & AssetsStateKeyed;
+type AppStore = EnhancedStore<
+  RootState,
+  UnknownAction,
+  Tuple<[StoreEnhancer<{ dispatch: ThunkDispatch<RootState, undefined, UnknownAction> }>, StoreEnhancer]>
+>;
 
-export const store = configureStore({
+// Typed explicitly so the published declarations only reference @reduxjs/toolkit
+export const store: AppStore = configureStore({
   reducer: rootReducer,
   // Disable serializableCheck to improve performance in developement (normally disabled in production)
   middleware: (getDefaultMiddleware) => getDefaultMiddleware({ serializableCheck: false }),
@@ -161,17 +182,21 @@ const managerURL =
     window.location.pathname.replace(/\/[^/]+\/?$/, "");
 const configURL = managerURL + "/api/master/configuration/manager";
 
-fetch(configURL)
-  .then<ManagerAppConfig>(async (result) => {
-    let appConfig: ManagerAppConfig;
+// Shown until the app takes over
+const loading = new OrAppLoading();
+document.body.appendChild(loading);
 
-    if (result.status === 200) {
-      appConfig = (await result.json()) as ManagerAppConfig;
-    }
+Util.retryWithBackoff<ManagerAppConfig>(async () => {
+  const result = await fetch(configURL);
 
-    return { ...appConfig };
-  })
-  .then((appConfig: ManagerAppConfig) => {
+  // A reverse proxy answers with a 5xx while the manager restarts, any other status means there is no config
+  if (result.status >= 500) {
+    throw new Error("The manager app config request failed with status " + result.status);
+  }
+
+  return { ...(result.status === 200 ? ((await result.json()) as ManagerAppConfig) : undefined) };
+}).then(
+  (appConfig: ManagerAppConfig) => {
     // Set locales and load path
     if (!appConfig.manager) {
       appConfig.manager = {};
@@ -195,6 +220,10 @@ fetch(configURL)
         appConfig.manager.applyConfigToAdmin !== undefined ? appConfig.manager.applyConfigToAdmin : true;
 
       if ((!isAdmin || applyConfigToAdmin) && appConfig.pages) {
+        // The rules and notifications pages both read the notification languages each realm supports
+        const notificationConfigs = Object.fromEntries(
+          Object.entries(appConfig.realms || {}).map(([realm, realmConfig]) => [realm, realmConfig.notifications])
+        );
         // Replace any supplied page configs
         pages = pages.map((pageProvider) => {
           const config: { [p: string]: any } | undefined = appConfig.pages[pageProvider.name];
@@ -213,11 +242,17 @@ fetch(configURL)
                 rules: {},
               }) as PageRulesConfig;
               if (!newConfig.rules?.notifications) {
-                newConfig.rules.notifications = Object.fromEntries(
-                  Object.entries(appConfig.realms).map((entry) => [entry[0], entry[1].notifications])
-                );
+                newConfig.rules.notifications = notificationConfigs;
               }
               pageProvider = pageRulesProvider(store, newConfig);
+              break;
+            }
+            case "notifications": {
+              const newConfig = (config || {}) as PageNotificationsConfig;
+              if (!newConfig.notifications) {
+                newConfig.notifications = notificationConfigs;
+              }
+              pageProvider = pageNotificationsProvider(store, newConfig);
               break;
             }
             case "insights": {
@@ -306,7 +341,7 @@ fetch(configURL)
               }
             })
             .catch((reason) => {
-              console.error("Failed to initialise app: " + reason);
+              console.error("Failed to initialize app: " + reason);
             });
         }
       });
@@ -322,4 +357,10 @@ fetch(configURL)
 
     // Load app
     document.body.appendChild(orApp);
-  });
+    loading.remove();
+  },
+  (reason) => {
+    console.error("Failed to load the manager app config", reason);
+    loading.failed = true;
+  }
+);

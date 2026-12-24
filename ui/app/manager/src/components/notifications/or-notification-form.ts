@@ -16,17 +16,19 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, state } from "lit/decorators.js";
 import { when } from "lit/directives/when.js";
 import { classMap } from "lit/directives/class-map.js";
 import { i18next } from "@openremote/or-translate";
-import manager, { Util } from "@openremote/core";
+import manager, { DEFAULT_LANGUAGES, Util } from "@openremote/core";
 import {
   type Asset,
   ClientRole,
   type EmailNotificationMessage,
+  type LocalizedNotificationMessage,
+  type ManagerAppRealmNotificationConfig,
   type Notification,
   NotificationTargetType,
   type PushNotificationButton,
@@ -34,6 +36,8 @@ import {
   PushNotificationMessageMessagePriority,
   type SentNotification,
   type User,
+  getNotificationLanguages,
+  resolveNotificationMessage,
 } from "@openremote/model";
 import { showSnackbar } from "@openremote/or-mwc-components/or-mwc-snackbar";
 import type { OrAssetTree, OrAssetTreeSelectionEvent } from "@openremote/or-asset-tree";
@@ -45,7 +49,7 @@ import "@openremote/or-vaadin-components/or-vaadin-text-field";
 import "@openremote/or-vaadin-components/or-vaadin-text-area";
 import "@openremote/or-vaadin-components/or-vaadin-toggle";
 
-export type NotificationMessage = PushNotificationMessage | EmailNotificationMessage;
+type NotificationMessage = PushNotificationMessage | EmailNotificationMessage;
 
 // Requires a scheme (e.g. https://) before the rest of the URL; shared by the actionUrl field's pattern attribute
 // and the create-validation check. The hyphen is escaped so it's valid under the pattern attribute's `v` flag.
@@ -215,6 +219,13 @@ export class OrNotificationForm extends OrElement {
   @state()
   protected _message: NotificationMessage = { type: "push" };
 
+  // The language of the message being displayed; only set for a localized notification, which holds one per language
+  @state()
+  protected _messageLanguage?: string;
+
+  // The messages of a localized notification, to switch the displayed language between
+  protected _messageLanguages?: LocalizedNotificationMessage["languages"];
+
   @state()
   protected _targetType: NotificationTargetType = this._defaultTargetType();
 
@@ -248,6 +259,10 @@ export class OrNotificationForm extends OrElement {
   // The realm to load target data for; supplied by the page from the store so it stays in sync with the app realm
   @property({ type: String })
   public realm?: string;
+
+  // The realm's notification config, which decides the languages a localized notification can be shown for
+  @property({ type: Object })
+  public notificationConfig?: ManagerAppRealmNotificationConfig;
 
   async firstUpdated() {
     // In readonly (details) mode the form only displays an existing notification's stored values; the
@@ -433,7 +448,10 @@ export class OrNotificationForm extends OrElement {
   private async _populateFromNotification() {
     if (!this.notification) return;
 
-    this._message = (this.notification.message || { type: "push" }) as NotificationMessage;
+    const { message, language, languages } = resolveNotificationMessage(this.notification.message, i18next.language);
+    this._message = message || { type: "push" };
+    this._messageLanguage = language;
+    this._messageLanguages = languages;
     this._targetType = this.notification.target || NotificationTargetType.ASSET;
     this._targets = this.notification.targetId ? [this.notification.targetId] : [];
 
@@ -487,7 +505,7 @@ export class OrNotificationForm extends OrElement {
     };
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     const inputDisabled = this.disabled || this.readonly;
     const hasActions = this._message.type === "push";
     const gridClasses = {
@@ -507,7 +525,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderPropertiesContainer() {
+  protected _renderPropertiesContainer(): "" | TemplateResult {
     if (!this.notification) return "";
 
     const canReadUsers = manager.hasRole(ClientRole.READ_USERS) || manager.hasRole(ClientRole.READ_ADMIN);
@@ -533,7 +551,7 @@ export class OrNotificationForm extends OrElement {
   }
 
   // TODO: Make the Target field similar to the cell in the table: icon with asset/user/realm name instead of ID
-  protected _renderTargetContainer(inputDisabled: boolean) {
+  protected _renderTargetContainer(inputDisabled: boolean): TemplateResult {
     if (inputDisabled) {
       const canSeeTargetId =
         manager.hasRole(ClientRole.READ_ADMIN) ||
@@ -635,7 +653,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderMessageContentContainer(inputDisabled: boolean) {
+  protected _renderMessageContentContainer(inputDisabled: boolean): TemplateResult {
     const messageTypeOptions: SelectItem[] = [
       { label: i18next.t("notifications.types.push"), value: "push" },
       { label: i18next.t("notifications.types.email"), value: "email" },
@@ -654,6 +672,7 @@ export class OrNotificationForm extends OrElement {
         >
           <or-translate slot="label" value="type"></or-translate>
         </or-vaadin-select>
+        ${when(this._messageLanguage, () => this._renderMessageLanguageSelect())}
         ${
           this._message.type === "push"
             ? this._renderPushContent(this._message as PushNotificationMessage, inputDisabled)
@@ -663,7 +682,41 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderPushContent(message: PushNotificationMessage, inputDisabled: boolean) {
+  /**
+   * Picks which language of a localized notification is shown. Stays enabled while the rest of the form is
+   * readonly, as it selects between stored messages instead of editing one; a language that is supported but
+   * not translated shows empty content.
+   */
+  protected _renderMessageLanguageSelect(): TemplateResult {
+    const items: SelectItem[] = getNotificationLanguages(this.notificationConfig, this.notification?.message).map(
+      (language) => ({
+        label: i18next.t(DEFAULT_LANGUAGES[language] || language),
+        value: language,
+      })
+    );
+
+    return html`
+      <or-vaadin-select
+        id="messageLanguage"
+        .items="${items}"
+        value="${this._messageLanguage}"
+        @change="${(ev: Event) => this._onMessageLanguageChanged((ev.currentTarget as OrVaadinSelect).value)}"
+      >
+        <or-translate slot="label" value="language"></or-translate>
+      </or-vaadin-select>
+    `;
+  }
+
+  protected _onMessageLanguageChanged(language: string) {
+    if (language === this._messageLanguage) {
+      return;
+    }
+    this._messageLanguage = language;
+    // A supported language the notification was never translated into holds no message of its own
+    this._message = (this._messageLanguages?.[language] as NotificationMessage) || { type: this._message.type };
+  }
+
+  protected _renderPushContent(message: PushNotificationMessage, inputDisabled: boolean): TemplateResult {
     return html`
       <or-vaadin-text-field
         id="notificationTitle"
@@ -689,7 +742,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderEmailContent(message: EmailNotificationMessage, inputDisabled: boolean) {
+  protected _renderEmailContent(message: EmailNotificationMessage, inputDisabled: boolean): TemplateResult {
     return html`
       <or-vaadin-text-field
         id="notificationSubject"
@@ -715,7 +768,7 @@ export class OrNotificationForm extends OrElement {
     `;
   }
 
-  protected _renderActionButtonContainer(inputDisabled: boolean) {
+  protected _renderActionButtonContainer(inputDisabled: boolean): TemplateResult {
     const message = this._message as PushNotificationMessage;
     const priorityOptions: SelectItem[] = [
       { label: i18next.t("normal"), value: PushNotificationMessageMessagePriority.NORMAL },
@@ -791,7 +844,7 @@ export class OrNotificationForm extends OrElement {
     this._updateMessage({ buttons: buttons as PushNotificationButton[] });
   }
 
-  protected _renderReadOnlyField(label: string, value: string | undefined) {
+  protected _renderReadOnlyField(label: string, value: string | undefined): TemplateResult {
     return html`
       <or-vaadin-text-field readonly value="${value || "-"}">
         <or-translate slot="label" value="${label}"></or-translate>

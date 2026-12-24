@@ -81,7 +81,7 @@ public final class MetaItemType {
 
   /**
    * Marks the attribute as read-only for UI purposes only; this does not offer any
-   * authorisation/security.
+   * authorization/security.
    */
   public static final MetaItemDescriptor<Boolean> READ_ONLY =
       new MetaItemDescriptor<>("readOnly", ValueType.BOOLEAN);
@@ -97,13 +97,15 @@ public final class MetaItemType {
       new MetaItemDescriptor<>("storeDataPoints", ValueType.BOOLEAN);
 
   /**
-   * How long to store attribute values in time series database (data older than this will be
-   * automatically purged).
+   * Previously set how long to store attribute values in the time series database (data older than
+   * this would have been automatically purged).
    *
    * @deprecated Per-attribute retention is no longer supported. Purging now uses TimescaleDB
    *     drop_chunks with a global week-based retention period configured via
-   *     OR_DATA_POINTS_MAX_AGE_WEEKS. This meta item is retained for backward compatibility but has
-   *     no effect.
+   *     OR_DATA_POINTS_MAX_AGE_WEEKS. For backward compatibility, the largest value of this meta
+   *     item across all attributes (rounded up to whole weeks) is used as a minimum for the global
+   *     retention period, so it can only extend how long data is kept for all attributes; it never
+   *     shortens it and has no effect when purging is disabled.
    */
   @Deprecated
   public static final MetaItemDescriptor<Integer> DATA_POINTS_MAX_AGE_DAYS =
@@ -158,7 +160,7 @@ public final class MetaItemType {
   /**
    * Indicates the units associated with the value, there's some special handling for {@link
    * Boolean} and {@link Date} values but otherwise the value type should be numeric. Units are
-   * intended for UI usage and should support internationalisation, custom unit types can be
+   * intended for UI usage and should support internationalization, custom unit types can be
    * composed e.g. ["kilo", "metre", "per", "hour"] => "km/h" see {@link
    * org.openremote.model.Constants} for well known units that UIs should support as a minimum.
    * Currencies get special handling and should be represented using the upper case 3 letter

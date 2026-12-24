@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------------------------------------------------
 # This workflow handles creation of AWS member accounts by calling (.ci_cd/aws/provision_account.sh)
-# You need to be a member of the CI/CD github team to use this action as it will incur costs for the organisation.
+# You need to be a member of the CI/CD github team to use this action as it will incur costs for the organization.
 # ---------------------------------------------------------------------------------------------------------------------
 
 name: Provision Account
@@ -27,7 +27,7 @@ on:
         type: boolean
         required: false
       OU:
-        description: "Organisational unit to use for account"
+        description: "Organizational unit to use for account"
         type: string
         default: Custom
 
@@ -38,7 +38,7 @@ jobs:
 
     steps:
       - name: Check CI/CD team membership
-        uses: tspascoal/get-user-teams-membership@b2546c5affc730fd8e3d8483ae9ad3621938c2f9 # v4.0.2
+        uses: tspascoal/get-user-teams-membership@239f45b779d25e70c2e669134c6ed90826f008a1 # v4.0.3
         id: checkUserMember
         with:
           username: ${{ github.actor }}

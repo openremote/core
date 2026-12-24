@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property, query } from "lit/decorators.js";
 import type { NodeSocket } from "@openremote/model";
@@ -139,7 +139,7 @@ export class FlowNodeSocket extends translate(i18next)(OrElement) {
     this.linkIdentity();
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     const color = `var(--${this.socketTypeString})`;
 
     const socket = html`<div class="socket">

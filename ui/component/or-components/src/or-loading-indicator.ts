@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 
@@ -87,7 +87,7 @@ export class OrLoadingIndicator extends OrElement {
     `;
   }
 
-  render() {
+  render(): TemplateResult {
     const loader = html` <div class="loader">
       <svg
         version="1.1"

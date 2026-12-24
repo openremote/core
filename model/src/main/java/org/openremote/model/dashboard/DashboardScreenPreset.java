@@ -25,7 +25,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.WebApplicationException;
-import java.util.Objects;
 
 public class DashboardScreenPreset {
 
@@ -92,21 +91,5 @@ public class DashboardScreenPreset {
 
   public String getRedirectDashboardId() {
     return redirectDashboardId;
-  }
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof DashboardScreenPreset that)) return false;
-    return breakpoint == that.breakpoint
-        && Objects.equals(id, that.id)
-        && Objects.equals(displayName, that.displayName)
-        && scalingPreset == that.scalingPreset
-        && Objects.equals(redirectDashboardId, that.redirectDashboardId);
-  }
-
-  @Override
-  public int hashCode() {
-    return Objects.hash(id, displayName, breakpoint, scalingPreset, redirectDashboardId);
   }
 }

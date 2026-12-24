@@ -15,25 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up JDK 21 and Gradle cache
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: "temurin"
           java-version: "21"
           cache: "gradle"
       - name: Check for outdated translations
         timeout-minutes: 20
-        run: |
-          # Check Outdated Translations
-          ./gradlew -p ui/app/shared processTranslations --no-parallel
-
-          out=$(git status --porcelain | grep "ui/app/shared/locales" || true)
-          if [[ -z "$out" ]]; then
-            echo "✅ No pipeline changes detected."
-          else
-            echo "❌ Pipeline files have changed. Please run:
-            \`\`\`sh
-            ./gradlew -p ui/app/shared processTranslations --no-parallel
-            \`\`\`
-            $out" >> $GITHUB_STEP_SUMMARY
-            exit 1
-          fi
+        run: ./gradlew :ui:app:shared:checkTranslations --no-parallel

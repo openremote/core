@@ -31,8 +31,11 @@ export class AssetsPage implements BasePage {
     this.manager.navigateToTab("Assets");
   }
 
+  /**
+   * Navigate to an asset's page, as when opening its URL in a new tab.
+   */
   async gotoAssetId(realm: string, id: string, editor = false) {
-    this.page.goto(this.manager.getAppUrl(realm) + `#/assets/${editor}/${id}`);
+    await this.page.goto(this.manager.getAppUrl(realm) + `#/assets/${editor}/${id}`);
   }
 
   /**
@@ -50,7 +53,7 @@ export class AssetsPage implements BasePage {
     await this.shared.interceptResponse<Asset>("**/asset", (asset) => {
       if (asset) this.manager.assets.push(asset);
     });
-    await this.page.click("#add-btn");
+    await this.page.getByRole("dialog").getByRole("button", { name: "Create asset" }).click();
   }
 
   /**

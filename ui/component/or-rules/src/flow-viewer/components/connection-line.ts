@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { html, css } from "lit";
+import { html, css, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import type { NodeConnection } from "@openremote/model";
 import { IdentityDomLink, IdentityAssigner, NodeUtilities } from "../node-structure";
@@ -60,7 +60,7 @@ export class ConnectionLine extends SelectableElement {
     if (elem) this.setHandle(elem);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (this.isInvalid) {
       const fromSocket = NodeUtilities.getSocketFromID(this.connection.from!, project.nodes);
       const toSocket = NodeUtilities.getSocketFromID(this.connection.to!, project.nodes);

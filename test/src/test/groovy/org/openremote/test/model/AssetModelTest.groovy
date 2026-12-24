@@ -97,11 +97,15 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     def assetTypeInfoStr = AssetModelService.JSON.writeValueAsString(assetTypeInfo)
     Files.writeString(storageDir.resolve("CustomAsset"), assetTypeInfoStr, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
     startContainer(defaultConfig(), defaultServices())
-    // Ensure the asset model is re-initialised (just in case container is reused)
+    // Ensure the asset model is re-initialized (just in case container is reused)
     container.getService(AssetModelService).initDynamicModel()
     ValueUtil.doInitialise()
     assetModelResource = getClientApiTarget(serverUri(serverPort), MASTER_REALM).proxy(AssetModelResource.class)
     assetStorageService = container.getService(AssetStorageService.class)
+  }
+
+  def cleanupSpec() {
+    Files.deleteIfExists(Paths.get(PersistenceService.OR_STORAGE_DIR_DEFAULT, AssetModelService.DIRECTORY_NAME, CUSTOM_ASSET_TYPE))
   }
 
   def "Check AttributeMap equality checking"() {
@@ -119,7 +123,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     Objects.equals(attributes1, attributes2)
   }
 
-  def "Serialise/Deserialise asset and attribute events and test validation"() {
+  def "Serialize/Deserialize asset and attribute events and test validation"() {
 
     given: "an authenticated admin user"
     def accessToken = authenticate(
@@ -128,7 +132,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
             KEYCLOAK_CLIENT_ID,
             MASTER_REALM_ADMIN_USER,
             getString(container.getConfig(), OR_ADMIN_PASSWORD, OR_ADMIN_PASSWORD_DEFAULT)
-            )
+    )
     stopPseudoClock()
 
     and: "the asset resource"
@@ -202,7 +206,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
             new Attribute<>("custom2", ValueType.GEO_JSON_POINT, new GeoJSONPoint(1.234, 5.678)).addMeta(
                     new MetaItem<>(MetaItemType.CONSTRAINTS, ValueConstraint.constraints(new ValueConstraint.NotNull()))
                     )
-            )
+    )
     def updatedModelTestAsset = assetResource.update(null, modelTestAsset.id, modelTestAsset)
 
     then: "the save should succeed and correct values should be stored"
@@ -442,10 +446,10 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     and: "we simulate a value descriptor being removed on a custom attribute (by changing the type name of the attribute)"
     ((ObjectNode)((ObjectNode)assetObjectNode.get("attributes")).get("custom1")).put("type", "missingType2")
 
-    and: "we deserialise the object back into an Asset"
+    and: "we deserialize the object back into an Asset"
     modelTestAsset = ValueUtil.parse(assetObjectNode.toString(), Asset).orElse(null) as ModelTestAsset
 
-    then: "the attribute with the missing attribute descriptor should still have the correct value type and value should have deserialised correctly"
+    then: "the attribute with the missing attribute descriptor should still have the correct value type and value should have deserialized correctly"
     modelTestAsset.getAttribute("missingAttr").map {it.type}.orElse(null) == ValueType.TIMESTAMP
     modelTestAsset.getAttribute("missingAttr").flatMap {it.value}.orElse(null) instanceof Long
 
@@ -527,7 +531,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
             .addAttributes(
             new Attribute<>("attr1", ValueType.TIMESTAMP, getClockTimeOf(container)),
             new Attribute<>("attr2", ValueType.POSITIVE_INTEGER, 3)
-            )
+    )
     customAsset.type = CUSTOM_ASSET_TYPE
     customAsset = assetResource.create(null, customAsset)
 
@@ -552,7 +556,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     when: "the issue is resolved"
     customAsset.addAttributes(
             new Attribute<>("dynamic1", dynamicValueDescriptors[0], "value1")
-            )
+    )
     customAsset = assetResource.create(null, customAsset)
 
     then: "it should have been persisted"
@@ -615,7 +619,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     when: "all value descriptors are retrieved"
     def valueDescriptors = assetModelResource.getValueDescriptors(null, null)
 
-    then: "the value descriptors should be correctly serialised/deserialised"
+    then: "the value descriptors should be correctly serialized/deserialized"
     valueDescriptors.size() > 0
     valueDescriptors.every {
       it.value.name == it.key && it.value.type != null & it.value.jsonType != null
@@ -634,7 +638,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     when: "all meta item descriptors are retrieved"
     def metaItemDescriptors = assetModelResource.getMetaItemDescriptors(null, null)
 
-    then: "the meta item descriptors should be correctly serialised/deserialised"
+    then: "the meta item descriptors should be correctly serialized/deserialized"
     metaItemDescriptors.size() > 0
 
     when: "represented as JSON"
@@ -704,14 +708,14 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
                     .setPath("test_path")
                     .setPagingMode(true))
                     )
-            )
+    )
     asset.getAttribute(LightAsset.COLOUR_RGB).ifPresent({
       it.addOrReplaceMeta(
-              new MetaItem<>(MetaItemType.AGENT_LINK, new DefaultAgentLink("agent_id")
-              .setValueFilters(
-                      [new SubStringValueFilter(0,10)] as ValueFilter[]
+                      new MetaItem<>(MetaItemType.AGENT_LINK, new DefaultAgentLink("agent_id")
+                      .setValueFilters(
+                              [new SubStringValueFilter(0,10)] as ValueFilter[]
+                              )
                       )
-              )
               )
     })
     // Inject properties which are normally done by the backend on retrieval
@@ -725,7 +729,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     asset.getColourRGB().map{it.getG()}.orElse(null) == 100I
     asset.getColourRGB().map{it.getB()}.orElse(null) == 200I
 
-    when: "the asset is serialised using default object mapper"
+    when: "the asset is serialized using default object mapper"
     def assetStr = ValueUtil.asJSON(asset).orElse(null)
 
     then: "the string should be valid JSON"
@@ -840,9 +844,7 @@ class AssetModelTest extends Specification implements ManagerContainerTrait {
     Objects.equals(result.schema(), expected)
 
     and: "the hash to be the same"
-    if (!hash.empty) {
-      Objects.equals(result.hash(), hash)
-    }
+    hash.empty || result.hash() == hash
 
     where:
     name | clazz | hash

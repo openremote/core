@@ -3,7 +3,7 @@
 #                    !!!!!!!!! MUST BE RUN FROM THE REPO ROOT DIR !!!!!!!!!
 #
 # Script that handles packaging deployment files and executing stack down/up via SCP/SSH; between stack down/up the
-# host init script is executed (see .ci_cd/host_init/init.sh) this initialises the host and configures any standard
+# host init script is executed (see .ci_cd/host_init/init.sh) this initializes the host and configures any standard
 # deployment maintenance tasks (daily restart, daily backups, etc.).
 #
 # If AWS CLI authentication variables are configured then this script can use the AWS CLI to perform AWS specific
@@ -48,9 +48,9 @@ HOST="$OR_HOSTNAME"
 
 # Copy CI/CD files into temp dir
 echo "Copying CI/CD files into temp dir"
-if [ "$IS_MAIN_REPO" == 'false' ]; then
-  cp -r openremote/.ci_cd/host_init temp/
-  cp -r openremote/.ci_cd/aws temp/
+if [ "$IS_CORE_REPO" == 'false' ]; then
+  cp -r core/.ci_cd/host_init temp/
+  cp -r core/.ci_cd/aws temp/
 fi
 if [ -d ".ci_cd/host_init" ]; then
   cp -r .ci_cd/host_init temp/
@@ -100,7 +100,7 @@ fi
 if [ "$SKIP_SSH_WHITELIST" != 'true' ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
 
   echo "Granting AWS SSH access to github runner"
-  
+
   source temp/aws/login.sh
 
   if [ -n "$CIDR" ]; then
@@ -217,6 +217,139 @@ fi
 if [ -f "temp/deployment.tar.gz" ]; then
   echo "Loading deployment docker image"
   docker load < temp/deployment.tar.gz
+fi
+
+
+# Calculate container memory limits; any of OR_RAM, OR_KC_RAM and OR_DB_RAM already set (e.g. in temp/env) is kept
+# and the memory left after an OS reserve and the limits of all other services is shared between the others.
+
+toMb() {
+  printf '%s\n' "\$1" | awk '{
+    v = tolower(\$0)
+    if (v !~ /^[0-9]+(\.[0-9]+)?([bkmg]b?)?\$/) exit 1
+    n = v + 0; u = v; gsub(/[0-9.]/, "", u); u = substr(u, 1, 1)
+    if (u == "g") n *= 1024; else if (u == "k") n /= 1024; else if (u != "m") n /= 1048576
+    if (n < 1) exit 1
+    printf "%d\n", n
+  }'
+}
+
+# Optional: only needed if overrides live in temp/.env (docker compose reads it, but this shell does not)
+for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
+  if [ -z "\${!var}" ] && [ -f temp/.env ]; then
+    val=\$(grep -E "^\${var}=" temp/.env | tail -1 | cut -d= -f2- | tr -d "\"'")
+    [ -n "\$val" ] && export "\$var=\$val"
+  fi
+done
+
+for var in OR_RAM OR_KC_RAM OR_DB_RAM; do
+  if [ -n "\${!var}" ] && ! toMb "\${!var}" > /dev/null; then
+    echo "\$var has an invalid memory value '\${!var}' (use e.g. 768M or 2G, minimum 1M)"
+    exit 1
+  fi
+done
+
+mgrSet=\$(toMb "\$OR_RAM")
+kcSet=\$(toMb "\$OR_KC_RAM")
+dbSet=\$(toMb "\$OR_DB_RAM")
+
+# OS reserve: 512 MB + 5% of host memory, at most 1 GB.
+hostRam=\$(free -m | awk '/^Mem:/{print \$2}')
+osRam=\$(( r = 512 + hostRam * 5 / 100, r > 1024 ? 1024 : r ))
+
+# 'config --format json' needs Compose v2, so prefer the plugin and fall back to the standalone binary
+if docker compose version > /dev/null 2>&1; then
+  composeCmd="docker compose"
+else
+  composeCmd="docker-compose"
+fi
+
+composeJson=\$(\$composeCmd -f temp/docker-compose.yml config --format json) || {
+  echo "Failed to read temp/docker-compose.yml with '\$composeCmd config --format json' (requires Compose v2)"
+  exit 1
+}
+
+# Memory limits of all other services; services without a limit are warned about, but not counted.
+otherRam=\$(printf '%s' "\$composeJson" | python3 -c '
+import json
+import re
+import sys
+
+UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
+
+def to_mb(value):
+    if isinstance(value, (int, float)):
+        return int(value) // 1048576
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([bkmg]?)b?", str(value).strip().lower())
+    if not m:
+        raise ValueError(value)
+    return int(float(m.group(1)) * UNITS[m.group(2)]) // 1048576
+
+total = 0
+
+for name, service in json.load(sys.stdin).get("services", {}).items():
+    if name in ("manager", "keycloak", "postgresql"):
+        continue
+
+    limit = (
+        ((service.get("deploy") or {}).get("resources") or {})
+        .get("limits")
+        or {}
+    ).get("memory") or service.get("mem_limit")
+
+    if not limit:
+        print("WARNING: service %s has no memory limit, excluding it from the memory budget" % name, file=sys.stderr)
+        continue
+
+    try:
+        total += to_mb(limit)
+    except ValueError:
+        print("WARNING: service %s has unparseable memory limit %r, excluding it" % (name, limit), file=sys.stderr)
+
+print(total)
+')
+
+if [ -z "\$otherRam" ]; then
+  echo "Failed to calculate other service memory limits from temp/docker-compose.yml"
+  exit 1
+fi
+
+availableRam=\$(( hostRam - osRam - otherRam ))
+
+if (( availableRam <= 0 )); then
+  echo "ERROR: no memory available after OS reserve and other service limits"
+  exit 1
+fi
+
+# Keycloak: 15% (768 MB to 1 GB). Manager: 55% of the remainder (at least 768 MB). PostgreSQL: the rest.
+# If the manager or PostgreSQL limit is set, the other gets what remains.
+kcRam=\${kcSet:-\$(( k = availableRam * 15 / 100, k < 768 ? 768 : (k > 1024 ? 1024 : k) ))}
+remainderRam=\$(( availableRam - kcRam ))
+
+if [ -n "\$mgrSet" ]; then
+  mgrRam=\$mgrSet
+elif [ -n "\$dbSet" ]; then
+  mgrRam=\$(( m = remainderRam - dbSet, m < 768 ? 768 : m ))
+else
+  mgrRam=\$(( m = remainderRam * 55 / 100, m < 768 ? 768 : m ))
+fi
+
+dbRam=\${dbSet:-\$(( d = remainderRam - mgrRam, d < 512 ? 512 : d ))}
+
+export OR_RAM="\${OR_RAM:-\${mgrRam}M}"
+export OR_KC_RAM="\${OR_KC_RAM:-\${kcRam}M}"
+export OR_DB_RAM="\${OR_DB_RAM:-\${dbRam}M}"
+
+echo "Host memory: \${hostRam} MB, OS reserve: \${osRam} MB, other services: \${otherRam} MB, available: \${availableRam} MB"
+echo "Memory limits: manager \${OR_RAM}, Keycloak \${OR_KC_RAM}, PostgreSQL \${OR_DB_RAM}"
+
+if (( mgrRam + kcRam + dbRam > availableRam )); then
+  echo "WARNING: memory limits exceed the available memory by \$(( mgrRam + kcRam + dbRam - availableRam )) MB"
+fi
+
+# Login to Private ECR Registry to download restricted images
+if [ -n "$OR_AWS_ECR_ACCOUNT_ID" ] && [ -n "$OR_AWS_ECR_REGION" ]; then
+  aws ecr get-login-password --region $OR_AWS_ECR_REGION | docker login --username AWS --password-stdin $OR_AWS_ECR_ACCOUNT_ID.dkr.ecr.$OR_AWS_ECR_REGION.amazonaws.com &>/dev/null
 fi
 
 # Make sure we have correct keycloak, proxy and postgres images
@@ -358,6 +491,11 @@ set +a
 if [ -f "temp/deployment.tar.gz" ]; then
   echo "Loading deployment docker image"
   docker load < temp/deployment.tar.gz
+fi
+
+# Login to Private ECR Registry to download restricted images
+if [ -n "$OR_AWS_ECR_ACCOUNT_ID" ] && [ -n "$OR_AWS_ECR_REGION" ]; then
+  aws ecr get-login-password --region $OR_AWS_ECR_REGION | docker login --username AWS --password-stdin $OR_AWS_ECR_ACCOUNT_ID.dkr.ecr.$OR_AWS_ECR_REGION.amazonaws.com &>/dev/null
 fi
 
 # Make sure we have correct keycloak, proxy and postgres images

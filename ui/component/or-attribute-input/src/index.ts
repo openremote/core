@@ -66,6 +66,8 @@ import { agentIdRendererRegistryEntry } from "./renderers/agent-link";
 import { schedulerRendererRegistryEntry } from "./renderers/scheduler";
 import { replayDataRendererRegistryEntry } from "./renderers/replay-data";
 
+export { addAgentsChangedListener, getAgentOptions, loadAgents } from "./renderers/agent-link";
+
 export class OrAttributeInputChangedEvent extends CustomEvent<OrAttributeInputChangedEventDetail> {
   public static readonly NAME = "or-attribute-input-changed";
 
@@ -348,10 +350,11 @@ export class OrAttributeInput extends subscribe(manager)(translate(i18next)(OrEl
 
         #wrapper or-map {
           min-height: 250px;
+          aspect-ratio: 3/1 !important;
         }
 
         #wrapper .long-press-msg {
-          display: none;
+          display: none !important;
         }
 
         #wrapper {

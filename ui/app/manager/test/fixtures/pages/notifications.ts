@@ -191,9 +191,16 @@ export class NotificationsPage implements BasePage {
       .locator("input, textarea");
   }
 
+  /** Pick the language a localized notification's content is shown for (by visible label). */
+  async selectMessageLanguage(label: string) {
+    await this.getDetailsForm().locator("#messageLanguage").click();
+    await this.pickOverlayOption(label);
+  }
+
   /** Open the details dialog for the (first) row containing the given text. */
   async openDetailsByText(text: string) {
-    await this.getRowByText(text).first().click();
+    // The row's center can fall on the target cell's link, so click the cell holding the text
+    await this.getRowByText(text).first().locator("td", { hasText: text }).first().click();
     await expect(this.getDetailsForm()).toBeVisible();
   }
 

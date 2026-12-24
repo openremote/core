@@ -23,12 +23,11 @@ import {
   DashboardScalingPreset,
   type DashboardScreenPreset,
 } from "@openremote/model";
-import { css, html } from "lit";
+import { css, html, type TemplateResult } from "lit";
 import { OrElement } from "@openremote/or-element";
 import { customElement, property } from "lit/decorators.js";
 import { style } from "./style";
 import { i18next, translate } from "@openremote/or-translate";
-import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { when } from "lit/directives/when.js";
 import { dashboardAccessToString, scalingPresetToString, sortScreenPresets } from ".";
 import type { OrVaadinSelect, SelectItem } from "@openremote/or-vaadin-components/or-vaadin-select";
@@ -79,7 +78,7 @@ export class OrDashboardBoardsettings extends translate(i18next)(OrElement) {
     this.forceParentUpdate(false);
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     if (this.dashboard.template?.screenPresets != null) {
       const screenPresets = sortScreenPresets(this.dashboard.template.screenPresets, true);
       const accessOptions: SelectItem[] = [DashboardAccess.PRIVATE, DashboardAccess.SHARED, DashboardAccess.PUBLIC].map(
@@ -224,11 +223,10 @@ export class OrDashboardBoardsettings extends translate(i18next)(OrElement) {
   scalingPresetTemplate(screenPresets: DashboardScreenPreset[], scalingPresets: SelectItem[]) {
     return html`
       ${screenPresets.map((preset) => {
+        const [before, after] = i18next.t("dashboard.onScreenMyBoardShould").split("{{size}}");
         return html`
           <div style="margin-bottom: ${screenPresets.length > 1 ? "24px" : "16px"}">
-            <div class="label">
-              ${unsafeHTML(i18next.t("dashboard.onScreenMyBoardShould").replace("{{size}}", "<b>" + i18next.t(preset.displayName!) + "</b>"))}
-            </div>
+            <div class="label">${before}<b>${i18next.t(preset.displayName!)}</b>${after}</div>
             <or-vaadin-select
               .items=${scalingPresets}
               value=${preset.scalingPreset}

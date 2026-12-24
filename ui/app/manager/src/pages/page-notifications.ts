@@ -16,7 +16,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { css, html, unsafeCSS } from "lit";
+import { css, html, unsafeCSS, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { type AppStateKeyed, Page, type PageProvider } from "@openremote/or-app";
 import type { Store } from "@reduxjs/toolkit";
@@ -28,7 +28,9 @@ import {
   NotificationTargetType,
   type SentNotification,
   SentNotificationSortField,
+  type ManagerAppRealmNotificationConfig,
   type User,
+  getRealmNotificationConfig,
 } from "@openremote/model";
 import manager, { DefaultColor3 } from "@openremote/core";
 import { i18next } from "@openremote/or-translate";
@@ -191,6 +193,7 @@ export interface PageNotificationsConfig {
   targetType?: string;
   fromTimestamp?: number;
   toTimestamp?: number;
+  notifications?: { [realm: string]: ManagerAppRealmNotificationConfig };
 }
 
 export function pageNotificationsProvider(
@@ -201,7 +204,7 @@ export function pageNotificationsProvider(
     name: "notifications",
     routes: ["notifications"],
     pageCreator: () => {
-      return new PageNotifications(store);
+      return new PageNotifications(store, config);
     },
   };
 }
@@ -340,7 +343,10 @@ export class PageNotifications extends Page<AppStateKeyed> {
 
   protected notificationService: NotificationService;
 
-  constructor(store: Store<AppStateKeyed>) {
+  constructor(
+    store: Store<AppStateKeyed>,
+    protected config?: PageNotificationsConfig
+  ) {
     super(store);
     this.notificationService = new NotificationService();
 
@@ -485,7 +491,7 @@ export class PageNotifications extends Page<AppStateKeyed> {
     );
   }
 
-  protected render() {
+  protected render(): TemplateResult {
     const writeNotifications = manager.hasRole(ClientRole.WRITE_NOTIFICATIONS);
     const hasRecipientType =
       manager.hasRole(ClientRole.READ_ADMIN) ||
@@ -501,7 +507,7 @@ export class PageNotifications extends Page<AppStateKeyed> {
     `;
   }
 
-  protected _renderCreateDialog() {
+  protected _renderCreateDialog(): TemplateResult {
     return html`
       <or-vaadin-dialog
         id="createDialog"
@@ -530,7 +536,7 @@ export class PageNotifications extends Page<AppStateKeyed> {
         ${dialogRenderer(() => this._renderCreateForm(), [this.realm])}
         ${dialogFooterRenderer(
           () => html`
-            <or-vaadin-button theme="tertiary" @click="${() => this._cancelCreateDialog()}">
+            <or-vaadin-button theme="tertiary contrast" @click="${() => this._cancelCreateDialog()}">
               <or-translate value="cancel"></or-translate>
             </or-vaadin-button>
             <or-vaadin-button
@@ -548,7 +554,7 @@ export class PageNotifications extends Page<AppStateKeyed> {
     `;
   }
 
-  protected _renderDetailsDialog() {
+  protected _renderDetailsDialog(): TemplateResult {
     return html`
       <or-vaadin-dialog
         id="detailsDialog"
@@ -578,7 +584,7 @@ export class PageNotifications extends Page<AppStateKeyed> {
   // The form stays mounted across opens (so closing the dialog doesn't visibly clear it before it animates out);
   // _showCreateDialog calls form.reset() on each open instead, which clears prior input and reloads the active
   // realm's users/assets/realms.
-  protected _renderCreateForm() {
+  protected _renderCreateForm(): TemplateResult {
     return html`
       <or-notification-form
         id="notificationForm"
@@ -589,9 +595,15 @@ export class PageNotifications extends Page<AppStateKeyed> {
     `;
   }
 
-  protected _renderDetailsForm(notification?: SentNotification) {
+  protected _renderDetailsForm(notification?: SentNotification): TemplateResult {
     return html`
-      <or-notification-form .realm=${this.realm} .notification=${notification} readonly> </or-notification-form>
+      <or-notification-form
+        .realm="${this.realm}"
+        .notification="${notification}"
+        .notificationConfig="${getRealmNotificationConfig(this.config?.notifications, this.realm)}"
+        readonly
+      >
+      </or-notification-form>
     `;
   }
 
@@ -603,7 +615,7 @@ export class PageNotifications extends Page<AppStateKeyed> {
     }
   }
 
-  protected _renderHeader(writeNotifications: boolean, hasRecipientType: boolean = true) {
+  protected _renderHeader(writeNotifications: boolean, hasRecipientType: boolean = true): TemplateResult {
     const sourceOptions: SelectItem[] = [
       { label: i18next.t("notifications.sources.ALL_SOURCES"), value: "ALL_SOURCES" },
       ...sources.map((s) => ({ label: i18next.t(`notifications.sources.${s}`), value: s as string })),
@@ -673,7 +685,7 @@ export class PageNotifications extends Page<AppStateKeyed> {
     `;
   }
 
-  protected _renderNotificationsTable() {
+  protected _renderNotificationsTable(): TemplateResult {
     const notifications = this._data || [];
     return html`
       <or-notifications-table

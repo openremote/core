@@ -36,7 +36,7 @@ publishing {
       pom {
         name = 'OpenRemote Swagger UI'
         description = 'Provides a Swagger UI configured for use with OpenRemote'
-        url = 'https://github.com/openremote/openremote'
+        url = 'https://github.com/openremote/core'
         licenses {
           license {
             name = 'GNU Affero General Public License v3.0'
@@ -53,9 +53,9 @@ publishing {
           }
         }
         scm {
-          connection = 'scm:git:git://github.com/openremote/openremote.git'
-          developerConnection = 'scm:git:ssh://github.com:openremote/openremote.git'
-          url = 'https://github.com/openremote/openremote/tree/master'
+          connection = 'scm:git:git://github.com/openremote/core.git'
+          developerConnection = 'scm:git:ssh://github.com:openremote/core.git'
+          url = 'https://github.com/openremote/core/tree/main'
         }
       }
     }
@@ -82,6 +82,8 @@ signing {
     sign publishing.publications.maven
   }
 }
+
+gradle.startParameter.excludedTaskNames += ["${project.path}:test".toString()]
 
 tasks.register('generateSources', Copy) {
   // Copy Swagger UI resources from the WebJars dependency
@@ -115,6 +117,6 @@ tasks.register('installDist', Copy) {
   into project(':manager').layout.buildDirectory.dir("install/manager/web/${project.name}")
 }
 
-jar.dependsOn(generateSources)
-
-gradle.startParameter.excludedTaskNames += ["${project.path}:test".toString()]
+tasks.named('jar') {
+  dependsOn generateSources
+}

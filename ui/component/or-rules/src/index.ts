@@ -29,6 +29,7 @@ import manager, {
   DefaultColor6,
   Util,
 } from "@openremote/core";
+import type { GenericAxiosResponse } from "@openremote/rest";
 import { i18next, translate } from "@openremote/or-translate";
 import "@openremote/or-icon";
 import {
@@ -40,6 +41,7 @@ import {
   ClientRole,
   type JsonRule,
   type LogicGroup,
+  type ManagerAppRealmNotificationConfig,
   type NotificationTargetType,
   type RuleActionUnion,
   type RuleCondition,
@@ -165,12 +167,7 @@ export interface RulesConfig {
     then?: RuleActionUnion;
     otherwise?: RuleActionUnion;
   };
-  notifications?: {
-    [realm: string]: {
-      defaultLanguage?: string;
-      languages?: string[];
-    };
-  };
+  notifications?: { [realm: string]: ManagerAppRealmNotificationConfig };
 }
 
 export interface RulesDescriptorSection {
@@ -977,8 +974,8 @@ export class OrRules extends translate(i18next)(OrElement) {
 
   /**
    * HTML event callback on when a "rule (or group) selection is requested".
-   * It is a cancellable event that can prompt a user "to discard changes" if they have been made.
-   * @param event - The cancellable selection event
+   * It is a cancelable event that can prompt a user "to discard changes" if they have been made.
+   * @param event - The cancelable selection event
    */
   protected _onRuleSelectionRequested(event: OrRulesRequestSelectionEvent) {
     const isModified = this._viewer?.modified;
@@ -1172,7 +1169,7 @@ export class OrRules extends translate(i18next)(OrElement) {
           if (node.ruleset) {
             moveAndSave(node.ruleset, groupId)
               ?.then(() => {
-                this._rulesTree?.moveNodesToGroup([node], ev.detail.groupNode); // move the nodes again, as the initial event got cancelled.
+                this._rulesTree?.moveNodesToGroup([node], ev.detail.groupNode); // move the nodes again, as the initial event got canceled.
                 showSnackbar(undefined, "ruleDragSuccess!");
               })
               .catch(() => {
@@ -1268,7 +1265,7 @@ export class OrRules extends translate(i18next)(OrElement) {
    * Utility function that returns a promise for saving the ruleset, based on its type.
    * @param ruleset - The ruleset to be saved
    */
-  protected async _saveRuleset(ruleset: RulesetUnion) {
+  protected async _saveRuleset(ruleset: RulesetUnion): Promise<GenericAxiosResponse<void> | undefined> {
     if (this._isLegacyJavascriptRuleset(ruleset)) {
       throw new Error(i18next.t("rulesLegacyJavaScriptUpdate"));
     }

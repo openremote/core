@@ -87,7 +87,7 @@ public class RulesetDeployment {
      */
     groovyShell =
         new GroovyShell(
-            // See https://github.com/openremote/openremote/issues/2843, can't use
+            // See https://github.com/openremote/core/issues/2843, can't use
             // SandboxTransformer until it's Groovy 5 compatible
             //                new CompilerConfiguration().addCompilationCustomizers(new
             // SandboxTransformer())
@@ -290,7 +290,7 @@ public class RulesetDeployment {
     return status != COMPILATION_ERROR && status != DISABLED && status != RulesetStatus.EXPIRED;
   }
 
-  /** Called when a ruleset is started (allows for initialisation tasks) */
+  /** Called when a ruleset is started (allows for initialization tasks) */
   public boolean start(RulesFacts facts) {
     if (!canStart()) {
       return false;

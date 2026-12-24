@@ -25,17 +25,14 @@ plugins {
   id 'org.jetbrains.gradle.plugin.idea-ext' version "$ideaExtPluginVersion" apply false
 }
 
-rootProject.name = "openremote"
+rootProject.name = "core"
 
 // Include sub-projects dynamically, every directory with a build.gradle (and no .buildignore)
 fileTree(
         dir: rootDir,
         include: "**/build.gradle",
         excludes: [
-          ".git/**",
-          "**/.git/**",
-          ".gradle/**",
-          "**/.gradle/**",
+          "**/.*/**",
           "**/build/**",
           "**/node_modules/**",
           "**/generic_app/**",
@@ -47,7 +44,7 @@ fileTree(
         .filter { !new File(it.parentFile, ".buildignore").exists() }
         .each {
           include it.parentFile.canonicalPath
-          .replace(rootDir.canonicalPath, "")
-          .replace("\\", ":")
-          .replace("/", ":")
+                  .replace(rootDir.canonicalPath, "")
+                  .replace("\\", ":")
+                  .replace("/", ":")
         }

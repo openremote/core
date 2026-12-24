@@ -7,8 +7,12 @@ updates:
       - "/.github/actions/*/"
     schedule:
       interval: "daily"
+    groups:
+      anchore-scan-action:
+        patterns:
+          - "anchore/scan-action*"
     ignore:
-      - dependency-name: "openremote/openremote"
+      - dependency-name: "openremote/core"
 
   # Maintain npm/Yarn dependencies
   - package-ecosystem: "npm"
@@ -52,7 +56,6 @@ updates:
   # Maintain Docker base images
   - package-ecosystem: "docker"
     directories:
-      - "/balena"
       - "/manager"
     schedule:
       interval: "weekly"

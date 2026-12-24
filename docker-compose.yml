@@ -14,6 +14,10 @@ services:
   proxy:
     image: openremote/proxy:${PROXY_VERSION:-latest}
     restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 256m
     depends_on:
       manager:
         condition: service_healthy
@@ -34,15 +38,23 @@ services:
       #HAPROXY_CONFIG: '/data/proxy/haproxy.cfg'
 
   postgresql:
-    restart: always
     image: openremote/postgresql:${POSTGRESQL_VERSION:-latest-slim}
-    shm_size: 128mb
+    restart: always
+    shm_size: 156m
+    deploy:
+      resources:
+        limits:
+          memory: ${OR_DB_RAM:-768m}
     volumes:
       - postgresql-data:/var/lib/postgresql/data
 
   keycloak:
-    restart: always
     image: openremote/keycloak:${KEYCLOAK_VERSION:-latest}
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: ${OR_KC_RAM:-768m}
     depends_on:
       postgresql:
         condition: service_healthy
@@ -54,8 +66,12 @@ services:
 
   manager:
     #    privileged: true
-    restart: always
     image: openremote/manager:${MANAGER_VERSION:-latest}
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: ${OR_RAM:-1g}
     depends_on:
       keycloak:
         condition: service_healthy
@@ -81,7 +97,7 @@ services:
 
       # Opt-in OpenTelemetry tracing to a local Alloy OTLP/HTTP receiver.
       OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED:-false}
-      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-openremote-manager}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-manager}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
       OTEL_EXPORTER_OTLP_ENDPOINT:
       OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}

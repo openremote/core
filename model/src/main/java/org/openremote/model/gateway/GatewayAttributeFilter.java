@@ -18,6 +18,7 @@
  */
 package org.openremote.model.gateway;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.Optional;
 import org.openremote.model.attribute.Attribute;
 import org.openremote.model.query.AssetQuery;
@@ -55,6 +56,7 @@ public class GatewayAttributeFilter {
   /** Do not send any updates for matching attributes */
   protected Boolean skipAlways;
 
+  @JsonIgnore
   @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
   protected Optional<Long> durationParsedMillis;
 

@@ -21,10 +21,12 @@
   ],
   "scripts": {
     "analyze": "npx cem analyze --config ../custom-elements-manifest.config.mjs",
+    "build": "npx tsc -b",
     "test": "echo \"No tests\" && exit 0",
     "prepack": "npx rspack"
   },
   "author": "OpenRemote",
+  "repository": "https://github.com/openremote/core",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
     "@mdi/js": "^5.9.55",
@@ -37,7 +39,7 @@
     "@openremote/or-vaadin-components": "workspace:*",
     "lit": "^3.3.1",
     "lodash.debounce": "^4.0.8",
-    "qs": "^6.16.0"
+    "qs": "^6.16.1"
   },
   "devDependencies": {
     "@openremote/util": "workspace:*",
