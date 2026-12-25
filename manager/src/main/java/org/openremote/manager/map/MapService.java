@@ -81,7 +81,7 @@ public class MapService implements ContainerService {
 
   // Shared SQL connection is fine concurrently in SQLite
   protected Connection connection;
-  protected Metadata metadata;
+  protected Metadata metadata = new Metadata();
   protected ObjectNode mapConfig;
   protected ConcurrentMap<String, ObjectNode> mapSettings = new ConcurrentHashMap<>();
   protected ConcurrentMap<String, ObjectNode> mapSettingsJs = new ConcurrentHashMap<>();
@@ -313,6 +313,7 @@ public class MapService implements ContainerService {
       LOG.log(Level.WARNING, "Could not close existing connection", e);
     }
 
+    metadata = new Metadata();
     Path connectedFile = null;
 
     if (!skipCustom) {
@@ -370,13 +371,11 @@ public class MapService implements ContainerService {
       }
     }
 
-    if (connectedFile == null) {
-      return null;
-    }
-
     mapConfig = configurationService.getMapConfig();
+    mapSettings.clear();
 
-    if (mapConfig == null) {
+    // Without map tiles there is no metadata to complete the options with
+    if (mapConfig == null || connectedFile == null) {
       return connectedFile;
     }
 
@@ -434,14 +433,14 @@ public class MapService implements ContainerService {
         mapSettings.computeIfAbsent(
             realmUriKey,
             r -> {
-              if (metadata.isValid() && !mapConfig.isEmpty()) {
+              if (!mapConfig.isEmpty()) {
                 // Use config as a settings base and convert URLs
                 return mapConfig.deepCopy();
               }
               return mapConfig.objectNode();
             });
 
-    if (!metadata.isValid() || mapConfig.isEmpty()) {
+    if (mapConfig.isEmpty()) {
       return settings;
     }
 
@@ -459,10 +458,12 @@ public class MapService implements ContainerService {
               }
               vectorTilesObj.remove("url");
 
-              vectorTilesObj.put("attribution", metadata.attribution);
-              vectorTilesObj.put("maxzoom", metadata.maxZoom);
-              vectorTilesObj.put("minzoom", metadata.minZoom);
-              vectorTilesObj.replace("vector_layers", metadata.vectorLayers);
+              if (metadata.isValid()) {
+                vectorTilesObj.put("attribution", metadata.attribution);
+                vectorTilesObj.put("maxzoom", metadata.maxZoom);
+                vectorTilesObj.put("minzoom", metadata.minZoom);
+                vectorTilesObj.replace("vector_layers", metadata.vectorLayers);
+              }
 
               Optional.ofNullable(mapConfig.get("center"))
                   .ifPresent(
@@ -546,6 +547,10 @@ public class MapService implements ContainerService {
   }
 
   public byte[] getMapTile(int zoom, int column, int row) {
+    if (!metadata.isValid()) {
+      return null;
+    }
+
     // Flip y, oh why
     row = Double.valueOf(Math.pow(2, zoom) - 1 - row).intValue();
 
