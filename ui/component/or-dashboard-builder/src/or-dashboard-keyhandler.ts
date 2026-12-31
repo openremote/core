@@ -29,6 +29,9 @@ export class DashboardKeyEmitter extends EventEmitter {
 
   private onkeydown = (e: KeyboardEvent) => {
     if (e.key == "Delete") {
+      if (this.isTextField(e.composedPath()[0])) {
+        return; // Delete text, as the browser does by default
+      }
       e.preventDefault();
       this.emit("delete", e);
     } else if (e.key == "Escape") {
@@ -39,4 +42,11 @@ export class DashboardKeyEmitter extends EventEmitter {
       this.emit("save", e);
     }
   };
+
+  private isTextField(target: EventTarget | undefined): boolean {
+    return (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.matches("textarea, input:not([type='checkbox'], [type='radio'])"))
+    );
+  }
 }
