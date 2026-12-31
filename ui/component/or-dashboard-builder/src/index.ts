@@ -59,7 +59,11 @@ import { TableWidget } from "./widgets/table-widget";
 import { GatewayWidget } from "./widgets/gateway-widget";
 import { BarChartWidget } from "./widgets/barchart-widget";
 import type { OrVaadinTextField } from "@openremote/or-vaadin-components/or-vaadin-text-field";
-import { getConfirmDialogContent, showConfirmDialog } from "@openremote/or-vaadin-components/or-vaadin-confirm-dialog";
+import {
+  getConfirmDialogContent,
+  showConfirmDialog,
+  type OrVaadinConfirmDialog,
+} from "@openremote/or-vaadin-components/or-vaadin-confirm-dialog";
 import { isAxiosError } from "@openremote/rest";
 export { intervalToMillis } from "./controls/dashboard-refresh-controls";
 export { OrDashboardPreview } from "./or-dashboard-preview";
@@ -325,6 +329,7 @@ export class OrDashboardBuilder extends translate(i18next)(OrElement) {
 
   protected refreshTimer?: ReturnType<typeof setInterval>;
   private readonly keyEmitter: DashboardKeyEmitter = new DashboardKeyEmitter();
+  private deleteWidgetDialog?: OrVaadinConfirmDialog;
 
   /* ------------- */
 
@@ -347,14 +352,7 @@ export class OrDashboardBuilder extends translate(i18next)(OrElement) {
       if (this.selectedWidgetId) {
         const selectedWidget = this.selectedDashboard?.template?.widgets?.find((w) => w.id == this.selectedWidgetId);
         if (selectedWidget) {
-          showConfirmDialog(
-            this.shadowRoot!,
-            html`
-              <or-vaadin-confirm-dialog @confirm=${() => this.deleteWidget(selectedWidget)}>
-                ${getConfirmDialogContent("error", "areYouSure", "dashboard.deleteWidgetWarning", "delete", "cancel")}
-              </or-vaadin-confirm-dialog>
-            `
-          );
+          this.showDeleteWidgetDialog(selectedWidget);
         }
       }
     });
@@ -495,6 +493,20 @@ export class OrDashboardBuilder extends translate(i18next)(OrElement) {
     }
     tempTemplate.widgets.push(widget);
     this.currentTemplate = tempTemplate;
+  }
+
+  protected showDeleteWidgetDialog(widget: DashboardWidget) {
+    if (this.deleteWidgetDialog?.opened) {
+      return;
+    }
+    this.deleteWidgetDialog = showConfirmDialog(
+      this.shadowRoot!,
+      html`
+        <or-vaadin-confirm-dialog @confirm=${() => this.deleteWidget(widget)}>
+          ${getConfirmDialogContent("error", "areYouSure", "dashboard.deleteWidgetWarning", "delete", "cancel")}
+        </or-vaadin-confirm-dialog>
+      `
+    );
   }
 
   deleteWidget(widget: DashboardWidget) {
@@ -930,18 +942,7 @@ export class OrDashboardBuilder extends translate(i18next)(OrElement) {
                                       <div id="sidebar-widget-headeractions">
                                         <or-vaadin-button
                                           theme="icon"
-                                          @click=${() => {
-                                            showConfirmDialog(
-                                              this.shadowRoot!,
-                                              html`
-                                                <or-vaadin-confirm-dialog
-                                                  @confirm=${() => this.deleteWidget(selectedWidget!)}
-                                                >
-                                                  ${getConfirmDialogContent("error", "areYouSure", "dashboard.deleteWidgetWarning", "delete", "cancel")}
-                                                </or-vaadin-confirm-dialog>
-                                              `
-                                            );
-                                          }}
+                                          @click=${() => this.showDeleteWidgetDialog(selectedWidget!)}
                                         >
                                           <or-icon icon="delete"></or-icon>
                                         </or-vaadin-button>
